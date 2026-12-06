@@ -6,6 +6,20 @@
   --a2ui-chart-4: oklch(0.76 0.16 80);
   --a2ui-chart-5: oklch(0.62 0.2 320);
   --a2ui-chart-6: oklch(0.56 0.12 230);
+  --a2ui-diagram-surface: var(--card);
+  --a2ui-diagram-subtle: color-mix(in oklch, var(--muted) 45%, var(--background));
+  --a2ui-diagram-border: color-mix(in oklch, var(--border) 90%, var(--foreground) 10%);
+  --a2ui-diagram-edge: color-mix(in oklch, var(--muted-foreground) 72%, var(--border));
+  --a2ui-diagram-ink: var(--foreground);
+  --a2ui-diagram-muted: var(--muted-foreground);
+  --a2ui-diagram-accent: oklch(0.58 0.17 255);
+  --a2ui-diagram-accent-bg: oklch(0.95 0.035 255);
+  --a2ui-diagram-positive: oklch(0.55 0.14 155);
+  --a2ui-diagram-positive-bg: oklch(0.95 0.035 155);
+  --a2ui-diagram-warning: oklch(0.62 0.14 55);
+  --a2ui-diagram-warning-bg: oklch(0.95 0.04 55);
+  --a2ui-diagram-danger: oklch(0.58 0.18 25);
+  --a2ui-diagram-danger-bg: oklch(0.95 0.035 25);
   container: a2ui / inline-size;
   min-width: 0;
   color: var(--foreground);
@@ -16,15 +30,20 @@
   --a2ui-chart-1: oklch(0.72 0.19 38);
   --a2ui-chart-2: oklch(0.72 0.13 183);
   --a2ui-chart-3: oklch(0.71 0.14 265);
+  --a2ui-diagram-subtle: color-mix(in oklch, var(--muted) 35%, var(--background));
+  --a2ui-diagram-border: color-mix(in oklch, var(--border) 82%, var(--foreground) 18%);
+  --a2ui-diagram-edge: color-mix(in oklch, var(--muted-foreground) 78%, var(--border));
+  --a2ui-diagram-accent: oklch(0.72 0.15 255);
+  --a2ui-diagram-accent-bg: oklch(0.28 0.06 255);
+  --a2ui-diagram-positive: oklch(0.72 0.13 155);
+  --a2ui-diagram-positive-bg: oklch(0.27 0.05 155);
+  --a2ui-diagram-warning: oklch(0.76 0.12 60);
+  --a2ui-diagram-warning-bg: oklch(0.29 0.05 55);
+  --a2ui-diagram-danger: oklch(0.72 0.16 25);
+  --a2ui-diagram-danger-bg: oklch(0.28 0.06 25);
 }
 .a2ui-surface {
   min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: 1.25rem;
-  padding: clamp(1rem, 2.5cqi, 2rem);
-  background-color: color-mix(in oklch, var(--muted) 26%, var(--background));
-  background-image: radial-gradient(color-mix(in oklch, var(--muted-foreground) 12%, transparent) 1px, transparent 1px);
-  background-size: 24px 24px;
   transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out);
 }
 @starting-style {
@@ -91,6 +110,61 @@
 .a2ui-tabs-panel { min-width: 0; padding: clamp(1rem, 3cqi, 1.5rem); }
 .a2ui-tabs-panel[data-active="false"] { position: absolute; inset-inline-start: 0; top: 0; width: 100%; }
 .a2ui-tabs-panel[hidden] { display: none; }
+
+/* Diagram & controlled Svg */
+.a2ui-visual-header { display: flex; flex-direction: row; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
+.a2ui-visual-expand { flex: none; color: var(--muted-foreground); }
+.a2ui-visual-expand-floating { position: absolute; top: 0.75rem; inset-inline-end: 0.75rem; z-index: 2; }
+.a2ui-diagram-card, .a2ui-svg-card { position: relative; --card-spacing: 1.25rem; }
+.a2ui-diagram-content, .a2ui-svg-content { position: relative; min-width: 0; }
+.a2ui-diagram-scroll { min-width: 0; overflow-x: auto; padding: 0.25rem 0; }
+.a2ui-diagram-scroll-lightbox { max-width: 100%; overflow: auto; }
+.a2ui-diagram-canvas { position: relative; min-width: 0; width: 100%; padding: 0.25rem; }
+.a2ui-diagram-canvas[data-direction="LR"] { width: max-content; min-width: 100%; }
+.a2ui-diagram-edges { position: absolute; inset: 0; pointer-events: none; overflow: visible; z-index: 0; }
+.a2ui-diagram-edge-label { font-size: 0.75rem; font-weight: 500; fill: var(--a2ui-diagram-muted); paint-order: stroke; stroke: var(--a2ui-diagram-surface); stroke-width: 5px; stroke-linejoin: round; }
+.a2ui-diagram-layers { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 2.25rem; width: 100%; }
+.a2ui-diagram-layers[data-direction="LR"] { flex-direction: row; align-items: stretch; justify-content: center; gap: 2.5rem; }
+.a2ui-diagram-group-layers { gap: 1.25rem; }
+.a2ui-diagram-layer { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: center; gap: 1rem; width: 100%; }
+.a2ui-diagram-layers[data-direction="LR"] > .a2ui-diagram-layer { flex-direction: column; width: auto; min-width: 11rem; }
+.a2ui-diagram-group { display: flex; flex-direction: column; gap: 0.875rem; min-width: 0; flex: 1 1 18rem; width: 100%; padding: 1rem 1.125rem; border: 1.5px solid var(--a2ui-diagram-border); border-radius: 0.875rem; background: var(--a2ui-diagram-surface); }
+.a2ui-diagram-group[data-diagram-tone="accent"] { border-color: var(--a2ui-diagram-accent); background: color-mix(in oklch, var(--a2ui-diagram-accent-bg) 35%, var(--a2ui-diagram-surface)); }
+.a2ui-diagram-group[data-diagram-tone="positive"] { border-color: var(--a2ui-diagram-positive); background: color-mix(in oklch, var(--a2ui-diagram-positive-bg) 35%, var(--a2ui-diagram-surface)); }
+.a2ui-diagram-group[data-diagram-tone="warning"] { border-color: var(--a2ui-diagram-warning); background: color-mix(in oklch, var(--a2ui-diagram-warning-bg) 35%, var(--a2ui-diagram-surface)); }
+.a2ui-diagram-group[data-diagram-tone="danger"] { border-color: var(--a2ui-diagram-danger); background: color-mix(in oklch, var(--a2ui-diagram-danger-bg) 35%, var(--a2ui-diagram-surface)); }
+.a2ui-diagram-group-header { display: flex; align-items: center; gap: 0.5rem; }
+.a2ui-diagram-heading-text { min-width: 0; }
+.a2ui-diagram-group-title { font-size: 0.9375rem; font-weight: 650; letter-spacing: -0.02em; color: var(--a2ui-diagram-ink); }
+.a2ui-diagram-node { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.375rem; min-width: min(100%, 12rem); max-width: 100%; flex: 0 1 auto; padding: 0.875rem 1.25rem; border: 1.5px solid var(--a2ui-diagram-border); border-radius: 0.75rem; background: var(--a2ui-diagram-subtle); text-align: center; }
+.a2ui-diagram-group .a2ui-diagram-node { flex: 1 1 13rem; background: color-mix(in oklch, var(--a2ui-diagram-subtle) 80%, var(--a2ui-diagram-surface)); }
+.a2ui-diagram-node[data-diagram-tone="accent"] { border-color: var(--a2ui-diagram-accent); background: var(--a2ui-diagram-accent-bg); }
+.a2ui-diagram-node[data-diagram-tone="positive"] { border-color: var(--a2ui-diagram-positive); background: var(--a2ui-diagram-positive-bg); }
+.a2ui-diagram-node[data-diagram-tone="warning"] { border-color: var(--a2ui-diagram-warning); background: var(--a2ui-diagram-warning-bg); }
+.a2ui-diagram-node[data-diagram-tone="danger"] { border-color: var(--a2ui-diagram-danger); background: var(--a2ui-diagram-danger-bg); }
+.a2ui-diagram-node-header { display: flex; align-items: center; justify-content: center; gap: 0.4rem; min-width: 0; }
+.a2ui-diagram-node-title { font-size: 0.9375rem; font-weight: 600; color: var(--a2ui-diagram-ink); overflow-wrap: anywhere; }
+.a2ui-diagram-node-subtitle { font-size: 0.8125rem; color: var(--a2ui-diagram-muted); overflow-wrap: anywhere; }
+.a2ui-diagram-badges { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.375rem; margin-top: 0.25rem; }
+.a2ui-diagram-badge { display: inline-flex; align-items: center; padding: 0.1875rem 0.625rem; border-radius: 0.375rem; font-size: 0.75rem; font-weight: 600; color: var(--a2ui-diagram-ink); background: color-mix(in oklch, var(--muted) 80%, var(--background)); border: 1px solid color-mix(in oklch, var(--border) 75%, transparent); }
+.a2ui-diagram-badge[data-diagram-tone="accent"] { background: var(--a2ui-diagram-accent-bg); border-color: color-mix(in oklch, var(--a2ui-diagram-accent) 35%, transparent); }
+.a2ui-diagram-badge[data-diagram-tone="positive"] { background: var(--a2ui-diagram-positive-bg); border-color: color-mix(in oklch, var(--a2ui-diagram-positive) 35%, transparent); }
+.a2ui-diagram-badge[data-diagram-tone="warning"] { background: var(--a2ui-diagram-warning-bg); border-color: color-mix(in oklch, var(--a2ui-diagram-warning) 35%, transparent); }
+.a2ui-diagram-badge[data-diagram-tone="danger"] { background: var(--a2ui-diagram-danger-bg); border-color: color-mix(in oklch, var(--a2ui-diagram-danger) 35%, transparent); }
+.a2ui-diagram-node-child { width: 100%; min-width: 0; margin-top: 0.375rem; }
+.a2ui-svg-stage { display: flex; justify-content: center; align-items: center; width: 100%; min-width: 0; padding: 0.25rem; }
+.a2ui-svg-inline { display: flex; justify-content: center; align-items: center; width: 100%; min-width: 0; }
+.a2ui-svg-graphic { display: block; width: 100%; height: auto; max-width: 100%; max-height: 20rem; }
+.a2ui-svg-card[data-max-height="compact"] .a2ui-svg-graphic,
+.a2ui-svg-inline[data-max-height="compact"] .a2ui-svg-graphic { max-height: 10rem; }
+.a2ui-svg-card[data-max-height="tall"] .a2ui-svg-graphic,
+.a2ui-svg-inline[data-max-height="tall"] .a2ui-svg-graphic { max-height: 30rem; }
+.a2ui-svg-lightbox-stage { display: flex; justify-content: center; align-items: center; width: 100%; }
+.a2ui-svg-graphic-lightbox { max-height: 75vh; max-width: 100%; }
+.a2ui-lightbox-panel { display: flex; flex-direction: column; width: min(92vw, 72rem); max-height: 88vh; overflow: hidden; border: 1px solid var(--border); border-radius: 1rem; background: var(--background); box-shadow: 0 24px 64px oklch(0 0 0 / 0.35); }
+.a2ui-lightbox-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.875rem 1rem 0.875rem 1.25rem; border-bottom: 1px solid var(--border); }
+.a2ui-lightbox-title { font-size: 0.9375rem; font-weight: 600; color: var(--foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.a2ui-lightbox-body { overflow: auto; padding: 1.5rem; }
 @media (hover: hover) and (pointer: fine) {
   .a2ui-tabs-trigger:hover { color: var(--foreground); }
   .a2ui-image-frame:enabled:hover { border-color: var(--ring); }
@@ -103,8 +177,10 @@
   .a2ui-grid:not([data-columns="1"]) { grid-template-columns: minmax(0, 1fr); }
   .a2ui-heading h2 { font-size: 1.5rem; }
   .a2ui-subtitle { font-size: 0.9375rem; }
-  .a2ui-surface { padding: 1rem; }
   .a2ui-chart-card { --card-spacing: 0.875rem; }
+  .a2ui-diagram-card, .a2ui-svg-card { --card-spacing: 0.875rem; }
+  .a2ui-diagram-group { padding: 0.75rem; }
+  .a2ui-diagram-node { width: 100%; min-width: 0; padding: 0.75rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .a2ui-surface, .a2ui-answer button, .a2ui-image-frame img { transition: none; transform: none; }

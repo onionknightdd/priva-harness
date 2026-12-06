@@ -18,6 +18,8 @@ import { DashboardTabs } from "./tabs"
 import { DashboardImage } from "./image"
 import { DashboardIcon } from "./icons"
 import { DashboardImageGallery } from "./gallery"
+import { DashboardDiagram } from "./diagram"
+import { DashboardSvg } from "./svg"
 
 function displayText(value: unknown): string {
   if (typeof value !== "string") throw new Error("A2UI text must resolve to a string.")
@@ -119,6 +121,42 @@ export const a2uiCatalog = new Catalog(A2UI_CATALOG_ID, "1.0", [
     }))}
   />),
   createComponentImplementation(definitions.Icon, ({ props }) => <DashboardIcon {...props} />),
+  createComponentImplementation(definitions.Diagram, ({ props, buildChild }) => <DashboardDiagram
+    title={props.title === undefined ? undefined : displayText(props.title)}
+    description={props.description === undefined ? undefined : displayText(props.description)}
+    direction={props.direction}
+    nodes={props.nodes.map((node) => ({
+      id: node.id,
+      label: displayText(node.label),
+      ...(node.subtitle === undefined ? {} : { subtitle: displayText(node.subtitle) }),
+      ...(node.kind === undefined ? {} : { kind: node.kind }),
+      ...(node.parent === undefined ? {} : { parent: node.parent }),
+      ...(node.tone === undefined ? {} : { tone: node.tone }),
+      ...(node.icon === undefined ? {} : { icon: node.icon }),
+      ...(node.badges === undefined ? {} : {
+        badges: node.badges.map((badge) => ({
+          text: displayText(badge.text),
+          ...(badge.tone === undefined ? {} : { tone: badge.tone }),
+        })),
+      }),
+      ...(node.child === undefined ? {} : { child: node.child }),
+    }))}
+    edges={props.edges?.map((edge) => ({
+      from: edge.from,
+      to: edge.to,
+      ...(edge.label === undefined ? {} : { label: displayText(edge.label) }),
+      ...(edge.style === undefined ? {} : { style: edge.style }),
+      ...(edge.arrow === undefined ? {} : { arrow: edge.arrow }),
+    }))}
+    buildChild={buildChild}
+  />),
+  createComponentImplementation(definitions.Svg, ({ props }) => <DashboardSvg
+    viewBox={props.viewBox}
+    description={displayText(props.description)}
+    markup={props.markup}
+    title={props.title === undefined ? undefined : displayText(props.title)}
+    maxHeight={props.maxHeight}
+  />),
   createComponentImplementation(definitions.BarChart, ({ props }) => <CartesianChart {...props} title={displayText(props.title)} labels={props.labels.map(displayText)} kind="bar" />),
   createComponentImplementation(definitions.LineChart, ({ props }) => <CartesianChart {...props} title={displayText(props.title)} labels={props.labels.map(displayText)} kind="line" />),
   createComponentImplementation(definitions.AreaChart, ({ props }) => <CartesianChart {...props} title={displayText(props.title)} labels={props.labels.map(displayText)} kind="area" />),

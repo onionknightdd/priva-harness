@@ -8,11 +8,12 @@ import { allChartsSource } from '../../../fixtures/a2ui/all-charts.source.js'
 import { tabsSource } from '../../../fixtures/a2ui/tabs.source.js'
 import { mediaSource } from '../../../fixtures/a2ui/media.source.js'
 import { gallerySource } from '../../../fixtures/a2ui/gallery.source.js'
+import { diagramsSource } from '../../../fixtures/a2ui/diagrams.source.js'
 
 describe('A2UI compiler', () => {
   it.each([
     ['form-action', formActionSource], ['all-charts', allChartsSource],
-    ['tabs', tabsSource], ['media', mediaSource], ['gallery', gallerySource],
+    ['tabs', tabsSource], ['media', mediaSource], ['gallery', gallerySource], ['diagrams', diagramsSource],
   ])('keeps the real compiled %s browser fixture current', (name, source) => {
     const fixture: unknown = JSON.parse(readFileSync(
       new URL(`../../../../../../../agent-ui/tests/fixtures/a2ui/${name}.json`, import.meta.url), 'utf8',
@@ -216,6 +217,25 @@ describe('A2UI compiler', () => {
     ['$/title = "Ready"\nroot = Heading(text=$title)', /relative binding/],
     ['$/items = [1]\nroot = Column(children=_template($/items,item))\nitem = Text(text="Item")', /dynamic list template/],
     ['$/region = "Unknown"\nroot = Select(label="Region", value=$/region, options=[{label:"Europe",value:"Europe"}])', /match one of the option values/],
+    ['root = Diagram(nodes=[{id:"a",label:"A"},{id:"a",label:"B"}])', /duplicate node id/],
+    ['root = Diagram(nodes=[{id:"a",label:"A",parent:"missing"}])', /missing parent/],
+    ['root = Diagram(nodes=[{id:"a",label:"A"},{id:"b",label:"B",parent:"a"}])', /kind="group"/],
+    ['root = Diagram(nodes=[{id:"g1",label:"G1",kind:"group",parent:"g2"},{id:"g2",label:"G2",kind:"group",parent:"g1"}])', /circular parent/],
+    ['root = Diagram(nodes=[{id:"g1",label:"G1",kind:"group"},{id:"g2",label:"G2",kind:"group",parent:"g1"},{id:"g3",label:"G3",kind:"group",parent:"g2"},{id:"n",label:"N",parent:"g3"}])', /maximum group nesting depth/],
+    ['root = Diagram(nodes=[{id:"a",label:"A"}], edges=[{from:"a",to:"missing"}])', /unknown node/],
+    ['root = Diagram(nodes=[{id:"a",label:"A"}], edges=[{from:"a",to:"a"}])', /self-loop/],
+    ['root = Diagram(nodes=[{id:"a",label:"A",child:missing}])', /missing/],
+    ['root = Diagram(nodes=[{id:"a",label:"A",child:root}])', /cycle|circular|self-reference/i],
+    ['$/bad = 42\nroot = Diagram(nodes=[{id:"a",label:$/bad}])', /initialized string/],
+    ['$/bad = 42\nroot = Diagram(nodes=[{id:"a",label:"A"},{id:"b",label:"B"}], edges=[{from:"a",to:"b",label:$/bad}])', /initialized string/],
+    ['root = Svg(viewBox="0 0 0 100", description="Bad", markup="<rect x=\'0\' y=\'0\' width=\'10\' height=\'10\'/>")', /positive numbers/],
+    ['root = Svg(viewBox="0 0 100 100", description="Bad", markup="<script>alert(1)</script>")', /<script> is not allowed/],
+    ['root = Svg(viewBox="0 0 100 100", description="Bad", markup="<foreignObject width=\'10\' height=\'10\'/>")', /<foreignObject> is not allowed/],
+    ['root = Svg(viewBox="0 0 100 100", description="Bad", markup="<rect x=\'0\' y=\'0\' width=\'10\' height=\'10\' onclick=\'alert(1)\'/>")', /Attribute "onclick" is not allowed/],
+    ['root = Svg(viewBox="0 0 100 100", description="Bad", markup="<rect x=\'0\' y=\'0\' width=\'10\' height=\'10\' style=\'fill:red\'/>")', /Attribute "style" is not allowed/],
+    ['root = Svg(viewBox="0 0 100 100", description="Bad", markup="<rect x=\'0\' y=\'0\' width=\'10\' height=\'10\' fill=\'url(https://evil.test/a.svg#x)\'/>")', /forbidden URL/],
+    ['root = Svg(viewBox="0 0 100 100", description="Bad", markup="<rect x=\'0\' y=\'0\' width=\'10\' height=\'10\' fill=\'url(#missing)\'/>")', /undefined local id/],
+    ['root = Svg(viewBox="0 0 100 100", description="Bad", markup="<image href=\'https://evil.test/x.png\'/>")', /<image> is not allowed/],
   ])('rejects invalid source %s with an actionable error', (source, error) => {
     expect(() => compileA2uiSource(source)).toThrow(error)
   })

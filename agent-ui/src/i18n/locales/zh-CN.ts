@@ -392,6 +392,7 @@ export const zhCN = {
     dashboardRepair: "让助手修复",
     dashboardRepairRequest: "请修复上一条回复中的看板 {{embedId}}。渲染器报告：{{error}}。请返回包含完整源码的修正版 Markdown 看板。",
     dashboardCompileFailed: "看板编译失败，请检查连接后重试。",
+    dashboardExpandVisual: "放大查看 {{name}}",
     canvasOpenPreview: "打开预览",
     gallery: {
       label: "图片集",

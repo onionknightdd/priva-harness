@@ -369,6 +369,258 @@ The host always creates the main surface: assign `root = Component(...)`; never 
     ],
     "unevaluatedProperties": false
   },
+  "Diagram": {
+    "type": "object",
+    "properties": {
+      "component": {
+        "const": "Diagram"
+      },
+      "title": {
+        "$ref": "common_types.json#/$defs/DynamicString",
+        "description": "Represents a string"
+      },
+      "description": {
+        "$ref": "common_types.json#/$defs/DynamicString",
+        "description": "Represents a string"
+      },
+      "direction": {
+        "type": "string",
+        "enum": [
+          "TB",
+          "LR"
+        ],
+        "description": "Layout flow direction: TB (top-to-bottom, default) or LR (left-to-right)."
+      },
+      "nodes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+              "description": "Unique node or group identifier within this diagram."
+            },
+            "label": {
+              "$ref": "common_types.json#/$defs/DynamicString",
+              "description": "Represents a string"
+            },
+            "subtitle": {
+              "$ref": "common_types.json#/$defs/DynamicString",
+              "description": "Represents a string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "node",
+                "group"
+              ],
+              "description": "Use group for a container holding child nodes via parent."
+            },
+            "parent": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+              "description": "Optional id of a group node containing this item. Max nesting depth is 2."
+            },
+            "tone": {
+              "type": "string",
+              "enum": [
+                "neutral",
+                "accent",
+                "positive",
+                "warning",
+                "danger"
+              ],
+              "description": "Semantic emphasis: neutral (default), accent, positive, warning, or danger."
+            },
+            "icon": {
+              "type": "string",
+              "enum": [
+                "activity",
+                "arrow-down",
+                "arrow-left",
+                "arrow-right",
+                "arrow-up",
+                "bell",
+                "calendar",
+                "chart-column",
+                "chart-line",
+                "chart-pie",
+                "check",
+                "circle-check",
+                "circle-help",
+                "circle-x",
+                "clock",
+                "credit-card",
+                "dollar-sign",
+                "download",
+                "file-text",
+                "folder",
+                "globe",
+                "heart",
+                "house",
+                "image",
+                "info",
+                "mail",
+                "map-pin",
+                "package",
+                "percent",
+                "search",
+                "settings",
+                "shopping-cart",
+                "star",
+                "target",
+                "trending-down",
+                "trending-up",
+                "triangle-alert",
+                "upload",
+                "user",
+                "users",
+                "x"
+              ]
+            },
+            "badges": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "$ref": "common_types.json#/$defs/DynamicString",
+                    "description": "Represents a string"
+                  },
+                  "tone": {
+                    "type": "string",
+                    "enum": [
+                      "neutral",
+                      "accent",
+                      "positive",
+                      "warning",
+                      "danger"
+                    ]
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 6,
+              "description": "Optional compact tags inside the node, e.g. DOCX, XLSX, PPTX."
+            },
+            "child": {
+              "$ref": "common_types.json#/$defs/ComponentId",
+              "description": "The unique identifier for a component, used for both definitions and references within the same surface."
+            }
+          },
+          "required": [
+            "id",
+            "label"
+          ],
+          "additionalProperties": false
+        },
+        "minItems": 1,
+        "maxItems": 30
+      },
+      "edges": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+            },
+            "to": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+            },
+            "label": {
+              "$ref": "common_types.json#/$defs/DynamicString",
+              "description": "Represents a string"
+            },
+            "style": {
+              "type": "string",
+              "enum": [
+                "solid",
+                "dashed"
+              ]
+            },
+            "arrow": {
+              "type": "string",
+              "enum": [
+                "forward",
+                "both",
+                "none"
+              ]
+            }
+          },
+          "required": [
+            "from",
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        "maxItems": 40
+      }
+    },
+    "required": [
+      "component",
+      "nodes"
+    ],
+    "unevaluatedProperties": false
+  },
+  "Svg": {
+    "type": "object",
+    "properties": {
+      "component": {
+        "const": "Svg"
+      },
+      "viewBox": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "Explicit SVG viewBox with four finite numbers 'minX minY width height' (width and height > 0)."
+      },
+      "description": {
+        "$ref": "common_types.json#/$defs/DynamicString",
+        "description": "Represents a string"
+      },
+      "markup": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 16000,
+        "description": "Controlled inline SVG markup using geometric/text elements and theme variables (var(--a2ui-diagram-*)). No scripts, foreignObject, external URLs, or event attributes."
+      },
+      "title": {
+        "$ref": "common_types.json#/$defs/DynamicString",
+        "description": "Represents a string"
+      },
+      "maxHeight": {
+        "type": "string",
+        "enum": [
+          "compact",
+          "medium",
+          "tall"
+        ],
+        "description": "Maximum displayed height: compact (160px), medium (320px, default), or tall (480px)."
+      }
+    },
+    "required": [
+      "component",
+      "viewBox",
+      "description",
+      "markup"
+    ],
+    "unevaluatedProperties": false
+  },
   "Stat": {
     "type": "object",
     "properties": {

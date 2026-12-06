@@ -1,8 +1,11 @@
 import { A2uiValidationError, type SurfaceModel } from '@a2ui/agent'
 
+import { validateControlledSvg } from './svg-validation.js'
+
 export const MAX_A2UI_SOURCE_LENGTH = 64_000
 const MAX_COMPONENTS = 200
 const MAX_RENDERED_NODES = 1_000
+const MAX_DIAGRAM_GROUP_DEPTH = 2
 
 function objectValue(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -104,6 +107,86 @@ export function validateA2uiSurface(surface: SurfaceModel): void {
         const url = resolveStringBinding(image?.['url'], surface, `${location}.url`)
         if (!isImageUrl(url)) {
           throw new A2uiValidationError(`ImageGallery ${location}: url must be an HTTP(S) URL or sandbox:/absolute/path to an existing image. Relative paths, file, data and blob URLs are not supported.`)
+        }
+      }
+    }
+    if (component.type === 'Svg') {
+      const viewBox = properties['viewBox']
+      const markup = properties['markup']
+      if (typeof viewBox !== 'string' || typeof markup !== 'string') {
+        throw new A2uiValidationError(`Svg ${component.id}: viewBox and markup must be literal strings.`)
+      }
+      try {
+        validateControlledSvg(viewBox, markup)
+      } catch (error) {
+        throw new A2uiValidationError(`Svg ${component.id}: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+    if (component.type === 'Diagram') {
+      const nodes = arrayValue(properties['nodes'])
+      const edges = arrayValue(properties['edges'])
+      const nodeMap = new Map<string, { kind: 'node' | 'group'; parent: string | undefined }>()
+      for (const [index, entry] of nodes.entries()) {
+        const node = objectValue(entry)
+        const location = `${component.id}.nodes[${index}]`
+        const id = node?.['id']
+        if (typeof id !== 'string') {
+          throw new A2uiValidationError(`Diagram ${location}: id is required.`)
+        }
+        if (nodeMap.has(id)) {
+          throw new A2uiValidationError(`Diagram ${component.id}: duplicate node id "${id}".`)
+        }
+        resolveStringBinding(node?.['label'], surface, `${location}.label`)
+        if (node?.['subtitle'] !== undefined) {
+          resolveStringBinding(node['subtitle'], surface, `${location}.subtitle`)
+        }
+        for (const [badgeIndex, badgeEntry] of arrayValue(node?.['badges']).entries()) {
+          const badge = objectValue(badgeEntry)
+          resolveStringBinding(badge?.['text'], surface, `${location}.badges[${badgeIndex}].text`)
+        }
+        const kind = node?.['kind'] === 'group' ? 'group' : 'node'
+        const parent = typeof node?.['parent'] === 'string' ? node['parent'] : undefined
+        nodeMap.set(id, { kind, parent })
+      }
+      for (const [id, info] of nodeMap.entries()) {
+        let depth = 0
+        let current = info.parent
+        const seen = new Set<string>([id])
+        while (current !== undefined) {
+          if (seen.has(current)) {
+            throw new A2uiValidationError(`Diagram ${component.id}: circular parent reference involving "${id}".`)
+          }
+          const parentInfo = nodeMap.get(current)
+          if (parentInfo === undefined) {
+            throw new A2uiValidationError(`Diagram ${component.id}: node "${id}" references missing parent "${current}".`)
+          }
+          if (parentInfo.kind !== 'group') {
+            throw new A2uiValidationError(`Diagram ${component.id}: parent "${current}" of node "${id}" must have kind="group".`)
+          }
+          depth += 1
+          if (depth > MAX_DIAGRAM_GROUP_DEPTH) {
+            throw new A2uiValidationError(`Diagram ${component.id}: node "${id}" exceeds maximum group nesting depth of ${MAX_DIAGRAM_GROUP_DEPTH}.`)
+          }
+          seen.add(current)
+          current = parentInfo.parent
+        }
+      }
+      for (const [index, entry] of edges.entries()) {
+        const edge = objectValue(entry)
+        const location = `${component.id}.edges[${index}]`
+        const from = edge?.['from']
+        const to = edge?.['to']
+        if (typeof from !== 'string' || !nodeMap.has(from)) {
+          throw new A2uiValidationError(`Diagram ${location}: edge "from" references unknown node "${String(from)}".`)
+        }
+        if (typeof to !== 'string' || !nodeMap.has(to)) {
+          throw new A2uiValidationError(`Diagram ${location}: edge "to" references unknown node "${String(to)}".`)
+        }
+        if (from === to) {
+          throw new A2uiValidationError(`Diagram ${location}: self-loop edge on "${from}" is not supported.`)
+        }
+        if (edge?.['label'] !== undefined) {
+          resolveStringBinding(edge['label'], surface, `${location}.label`)
         }
       }
     }

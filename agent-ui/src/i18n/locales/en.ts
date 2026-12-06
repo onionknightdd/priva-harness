@@ -393,6 +393,7 @@ export const en = {
     dashboardRepair: "Ask the assistant to fix it",
     dashboardRepairRequest: "Fix dashboard {{embedId}} in your previous reply. The renderer reported: {{error}}. Return a complete corrected Markdown dashboard with its source.",
     dashboardCompileFailed: "The dashboard could not be compiled. Check the connection and try again.",
+    dashboardExpandVisual: "Expand {{name}}",
     canvasOpenPreview: "Open preview",
     gallery: {
       label: "Image gallery",

@@ -1,6 +1,6 @@
 ---
 name: agent-dashboard
-description: Show interactive dashboards, charts, cards, tables, forms, tabbed views, images, image galleries and icons inside conversation replies using the registered A2UI components.
+description: Show interactive dashboards, charts, cards, tables, forms, tabbed views, architecture diagrams, controlled SVG schematics, images, image galleries and icons inside conversation replies using the registered A2UI components.
 ---
 
 # Agent dashboard
@@ -27,6 +27,7 @@ Write the source directly over multiple lines. Do not URL-encode or Base64-encod
 - The host creates a fresh `main` surface for each embed. Do not issue `surface(...)` or delete operations, select another surface, or refer to components in another embed.
 - Use only the components and properties in [resource/catalog.md](resource/catalog.md). Unknown properties are rejected. Read the relevant example before composing an unfamiliar component.
 - Only Image and ImageGallery accept image URLs: use an existing HTTP(S) image or `sandbox:/absolute/path`, with a required accessible description for each image. Use only image sources supplied by the user or verified in tool results. Do not invent image URLs or paths, or embed image bytes. Icon uses the catalog's Lucide names, not arbitrary SVG or image URLs.
+- Use `Diagram` for architecture, workflow and system topology views with automatic layered layout, nested groups and orthogonal connectors. Use `Svg` for controlled inline vector schematics or compact UI wireframes (standalone or embedded inside a `Diagram` node via `child`). `Svg.markup` allows only geometric/text SVG tags and theme variables (`var(--a2ui-diagram-*)`), never scripts, `foreignObject`, external URLs, `style` or `on*` handlers.
 - Initialize bindings with `$/path = value`, then bind string properties with `text=$/path`. Only absolute initialized bindings and explicit children lists are supported. TextField and Select values must bind to initialized strings.
 - Keep each source under 64,000 characters and 200 components. Repeated subtrees are limited to 1,000 rendered nodes. Split larger results into independent embeds.
 
@@ -39,6 +40,7 @@ Write the source directly over multiple lines. Do not URL-encode or Base64-encod
 - [resource/tabs.md](resource/tabs.md): related views in one container, with local tab switching and preserved form values.
 - [resource/media.md](resource/media.md): responsive images, accessible descriptions and the supported static Lucide icons.
 - [resource/gallery.md](resource/gallery.md): a local Coverflow gallery for 1 to 12 known images, with original-image previews.
+- [resource/diagrams.md](resource/diagrams.md): declarative layered architecture diagrams, nested groups, orthogonal connectors, and controlled inline SVG schematics/wireframes.
 - [resource/dashboard.md](resource/dashboard.md): sales dashboard with heading, metrics and chart.
 
 Tabs switch locally without calling the model or sending a message. The selected tab and bound form values survive tab changes while the visual remains mounted; reloading the visual resets them to the first tab and the source's initial values.

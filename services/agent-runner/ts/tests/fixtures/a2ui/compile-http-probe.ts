@@ -8,6 +8,7 @@ import type * as BuiltinPluginsModule from '../../../src/core/plugin/builtin-plu
 import { salesDashboardSource } from './sales-dashboard.source.js'
 import { mediaSource } from './media.source.js'
 import { gallerySource } from './gallery.source.js'
+import { diagramsSource } from './diagrams.source.js'
 
 const buildDirectory = path.resolve(process.argv[2] ?? 'dist')
 const routes = await import(pathToFileURL(path.join(buildDirectory, 'transport/http/route/a2ui.js')).href) as typeof A2uiRoutesModule
@@ -16,7 +17,7 @@ const [plugin] = registry.resolveBuiltinPlugins(['agent-dashboard'])
 assert.ok(plugin)
 assert.equal(plugin.rootDir, path.join(buildDirectory, 'resources/plugins/agent-dashboard'))
 const examples: { resource: string; source: string }[] = []
-for (const resource of ['plugin.json', '.claude-plugin/plugin.json', 'skills/agent-dashboard/SKILL.md', ...['catalog', 'cards', 'charts', 'tables', 'interactions', 'tabs', 'media', 'gallery', 'dashboard'].map((name) => `skills/agent-dashboard/resource/${name}.md`)]) {
+for (const resource of ['plugin.json', '.claude-plugin/plugin.json', 'skills/agent-dashboard/SKILL.md', ...['catalog', 'cards', 'charts', 'tables', 'interactions', 'tabs', 'media', 'gallery', 'diagrams', 'dashboard'].map((name) => `skills/agent-dashboard/resource/${name}.md`)]) {
   const actual: string = await readFile(path.join(plugin.rootDir, resource), 'utf8')
   const expected: string = await readFile(new URL(`../../../src/resources/plugins/agent-dashboard/${resource}`, import.meta.url), 'utf8')
   assert.equal(actual, expected, `Packaged resource differs: ${resource}`)
@@ -26,12 +27,13 @@ for (const resource of ['plugin.json', '.claude-plugin/plugin.json', 'skills/age
   }
 }
 assert.ok(examples.some((example) => example.resource === 'skills/agent-dashboard/resource/gallery.md'))
+assert.ok(examples.some((example) => example.resource === 'skills/agent-dashboard/resource/diagrams.md'))
 
 const server = Fastify()
 await server.register(routes.a2uiRoutes)
 const address = await server.listen({ host: '127.0.0.1', port: 0 })
 try {
-  for (const [name, source] of Object.entries({ 'sales-dashboard': salesDashboardSource, media: mediaSource, gallery: gallerySource })) {
+  for (const [name, source] of Object.entries({ 'sales-dashboard': salesDashboardSource, media: mediaSource, gallery: gallerySource, diagrams: diagramsSource })) {
     const response = await fetch(`${address}/api/sandbox/a2ui/compile`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source }),
     })

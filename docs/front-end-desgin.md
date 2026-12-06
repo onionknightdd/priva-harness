@@ -3598,7 +3598,7 @@ Zod 4 不降级。无 force、legacy-peer-deps、SDK patch 或协议版本改写
 组件目录的唯一源是 `a2ui/catalog-definition.ts`。生成器只导入 schema，不将
 React/DOM 引入 Runner；生成 `core/a2ui/catalog.generated.ts`，Skill 的组件目录同样
 由真实 catalog 生成并验证。支持 Column/Row/Grid、Heading/Text/Stat/Card/Badge/Table、
-Bar/Line/Area/Donut、Button/TextField/Select、Tabs、Image、Icon 和 ImageGallery，共 20 个组件。模型直接赋值 `root`；host 为每个嵌入创建
+Bar/Line/Area/Donut、Button/TextField/Select、Tabs、Image、Icon、ImageGallery、Diagram 和 Svg，共 22 个组件。模型直接赋值 `root`；host 为每个嵌入创建
 独立 `main` surface，不教授手动 `surface(...)` 或跨消息更新。
 
 2026-11-17：Agent dashboard 新增 Tabs，布局经用户确认，视觉参考
@@ -3690,6 +3690,12 @@ SVG 路径；静态映射由类型系统检查与模型目录一致，不引入�
 拖动保留浏览器纵向滚动，触控板纵向滚动和缩放手势也保持浏览器原有行为；拖动结束不误触放大。
 减少动态效果和键盘操作立即切换。
 模型示例见 Skill 的 `resource/gallery.md`。
+
+2026-12-06：按用户反馈去掉 `.a2ui-surface` 最外层的边框、圆角、内边距与浅点阵底框，避免与卡片、Diagram、Svg、Tabs、ImageGallery 等自带容器边框的组件形成双层套框，直接与对话正文齐平渲染。
+
+2026-12-06：Agent dashboard 新增声明式结构图 `Diagram` 与受控内联矢量图 `Svg`，架构与桌面/窄屏布局经用户确认。
+`Diagram(title?, description?, direction?, nodes, edges?)` 负责分层拓扑、嵌套分组（`kind="group"` + `parent`，最多 2 层）、语义色徽章与正交折线/标签（DOM 节点 + `ResizeObserver` 测量 + SVG 叠加层），并允许节点通过官方 `child: ComponentId` 嵌入 `Svg` 等子组件；
+`Svg(viewBox, description, markup, title?, maxHeight?)` 在编译器与渲染端双向做严格白名单 AST 解析（无 `dangerouslySetInnerHTML`，禁用脚本、`foreignObject`、外链、`style` 与事件属性，自动隔离 `<defs>` 本地 ID 前缀），并共用 `.a2ui-answer` 的 `--a2ui-diagram-*` 深浅色语义 token。在 `Diagram` 节点内渲染时自动进入紧凑无边框模式；独立卡片与 `Diagram` 卡片均支持点击放大到 Lightbox 查看细节，不接管聊天滚轮或发送额外消息。模型示例见 Skill 的 `resource/diagrams.md`。
 
 动作字段与 `{version:1,pluginId:"agent-dashboard",messageId,embedId,action}` 来源封套
 保存为 `<priva-a2ui-action>` 提示后缀，通过现有会话队列发给模型。用户气泡只显示文案，

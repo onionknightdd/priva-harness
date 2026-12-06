@@ -9,6 +9,8 @@ export const A2UI_CATALOG_ID = "https://priva.app/a2ui/catalog/v1"
 const text = CommonSchemas.DynamicString
 const children = CommonSchemas.ChildList
 const tone = z.enum(["default", "muted", "positive", "negative"])
+const diagramTone = z.enum(["neutral", "accent", "positive", "warning", "danger"])
+const diagramNodeId = z.string().min(1).max(64).regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/)
 const chartProperties = {
   title: text.describe("A concise chart title."),
   labels: z.array(z.string()).min(1).max(60).describe("Category labels, in display order."),
@@ -82,6 +84,45 @@ export const componentDefinitions = {
       label: text.optional().describe("Accessible label when the icon conveys meaning on its own. Omit for decoration beside text."),
     }).strict().describe("A static Lucide icon. Sizes small, medium (default) and large are 16, 20 and 32 pixels. No click action."),
   },
+  Diagram: {
+    name: "Diagram",
+    schema: z.object({
+      title: text.optional(),
+      description: text.optional(),
+      direction: z.enum(["TB", "LR"]).optional().describe("Layout flow direction: TB (top-to-bottom, default) or LR (left-to-right)."),
+      nodes: z.array(z.object({
+        id: diagramNodeId.describe("Unique node or group identifier within this diagram."),
+        label: text,
+        subtitle: text.optional(),
+        kind: z.enum(["node", "group"]).optional().describe("Use group for a container holding child nodes via parent."),
+        parent: diagramNodeId.optional().describe("Optional id of a group node containing this item. Max nesting depth is 2."),
+        tone: diagramTone.optional().describe("Semantic emphasis: neutral (default), accent, positive, warning, or danger."),
+        icon: z.enum(DASHBOARD_ICON_NAMES).optional(),
+        badges: z.array(z.object({
+          text,
+          tone: diagramTone.optional(),
+        }).strict()).max(6).optional().describe("Optional compact tags inside the node, e.g. DOCX, XLSX, PPTX."),
+        child: CommonSchemas.ComponentId.optional(),
+      }).strict()).min(1).max(30),
+      edges: z.array(z.object({
+        from: diagramNodeId,
+        to: diagramNodeId,
+        label: text.optional(),
+        style: z.enum(["solid", "dashed"]).optional(),
+        arrow: z.enum(["forward", "both", "none"]).optional(),
+      }).strict()).max(40).optional(),
+    }).strict().describe("Declarative architecture, workflow, or system diagram with automatic layered layout, nested groups, orthogonal connectors, and optional embedded Svg/component node bodies."),
+  },
+  Svg: {
+    name: "Svg",
+    schema: z.object({
+      viewBox: z.string().min(1).max(64).describe("Explicit SVG viewBox with four finite numbers 'minX minY width height' (width and height > 0)."),
+      description: text,
+      markup: z.string().min(1).max(16_000).describe("Controlled inline SVG markup using geometric/text elements and theme variables (var(--a2ui-diagram-*)). No scripts, foreignObject, external URLs, or event attributes."),
+      title: text.optional(),
+      maxHeight: z.enum(["compact", "medium", "tall"]).optional().describe("Maximum displayed height: compact (160px), medium (320px, default), or tall (480px)."),
+    }).strict().describe("Controlled inline vector graphic for UI wireframes, custom schematics, or non-DAG visuals. Can render standalone or inside a Diagram node via child."),
+  },
   Stat: {
     name: "Stat",
     schema: z.object({
@@ -149,6 +190,6 @@ export const a2uiCatalogDefinition = new Catalog(
   undefined,
   "Use one root. Use Column for a single view or Tabs for related views. Lead dashboards with Heading, a Grid of Stats, charts, then a Row of optional actions. " +
     "Keep titles short, supply full category names, and ensure chart values align with labels. " +
-    "Use the provided components; do not emit HTML, CSS, JavaScript or unknown component types. URLs are allowed only in Image.url or ImageGallery.images[].url as an existing HTTP(S) image or sandbox:/absolute/path. " +
+    "Use the provided components; do not emit raw HTML, CSS, JavaScript or unknown component types. Use Diagram for architecture/flow structures and Svg for controlled vector illustrations or embedded node wireframes. URLs are allowed only in Image.url or ImageGallery.images[].url as an existing HTTP(S) image or sandbox:/absolute/path. " +
     "All inputs must bind to initialized data-model paths; button event.context can reference those paths.",
 ).toJson()
