@@ -1626,7 +1626,8 @@ FileBrowserPage (full / compact)
   -> RichFilePreview
      -> FilePreviewToolbar
         +-- BeUI file tabs: file ID / underline / 2px track
-        +-- BeUI mode tabs: source / render / edit
+        +-- BeUI mode tabs: source / render / office / edit
+             office: edit and save a workspace DOCX / XLSX / PPTX
              edit visibility: selected .pptx/.docx/.html/.htm/.xhtml/.pdf
              edit enabled: loaded HTML / DOCX / PPTX
              edit renderer: HTML finder picker / Office element picker
@@ -2137,6 +2138,24 @@ XLSX / CSV grid -----------+
 ```
 
 ### Office 文件预览
+
+工作区和独立文件浏览器共用「编辑」模式。打开已存在的 `.docx`、`.xlsx`、`.pptx`
+后，点击「编辑」才加载 `@p10node/office-engine@0.20.0` 和浏览器 Worker。
+通过编辑器内的「保存」或 Ctrl/⌘+S 写回原路径。切到其他文件或预览模式会保留未保存的
+编辑内容。离开文件浏览器后，在同一浏览器标签页重新打开同一路径即可继续编辑；
+关闭带有未保存标记的文件标签时可选择继续编辑或放弃修改。保存后，预览和 Agent 协助
+按新版本读取文件；历史选区继续使用原始字节的 SHA-256 判断能否定位。
+
+```text
+工作区文件 -> 编辑 -> GET /api/sandbox/files/content?path=… -> 文件字节 + 强 ETag
+                     保存 -> PUT 同一地址，If-Match 携带该 ETag
+                             +-- 204 + 新 ETag -> 可继续编辑和保存
+                             +-- 412 -> 保留草稿，可下载修改副本
+```
+
+Runner 在工作区内按实际路径串行写入，以同目录临时文件替换原件。编辑上限沿用
+Runner 的上传大小限制。终端和 Agent 直接修改磁盘文件时，保存前会重新读取原件核对版本。
+多人实时编辑、旧版 Office 格式转换不在此模式内。
 
 2026-10-13：当前支持的 DOCX / DOTX、XLSX 系列、PPTX 系列和 CSV 预览统一使用
 `@silurus/ooxml@0.88.0`。XLSX / CSV 共用顶部公式栏、底部工作表标签，以及单元格 /
@@ -4114,6 +4133,10 @@ node --test agent-ui/tests/features/file-browser/file-tree-content-width.test.ts
 ```
 
 后端 `POST /api/sandbox/files/exists` 的单元与 HTTP 集成用例包含在 Runner 的 `npm test` 中。
+
+验证在线编辑时，在开发工作区打开 DOCX、XLSX、PPTX 样例，分别修改段落、单元格和
+文本框。保存后重新打开，检查内容写入原件。也可在编辑期间用另一个标签页修改同一
+文件并先保存，确认后保存的一方可以下载修改副本，磁盘仍是先保存的版本。
 
 Office 预览的选区坐标、文本边界、CSV 编码与格式路由回归：
 

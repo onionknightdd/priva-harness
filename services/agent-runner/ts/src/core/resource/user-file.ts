@@ -66,6 +66,8 @@ export type UserFileErrorKind =
   | 'io-failure'
   | 'missing-field'
   | 'not-directory'
+  | 'revision-mismatch'
+  | 'unsupported-format'
   | 'upload-too-large'
 
 export class UserFileError extends Error {

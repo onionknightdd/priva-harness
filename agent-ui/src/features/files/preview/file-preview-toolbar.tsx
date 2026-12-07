@@ -18,6 +18,10 @@ import {
   TabsTrigger as PreviewModeTabsTrigger,
 } from "@/components/motion/tabs"
 import { Button } from "@/components/ui/button"
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Separator } from "@/components/ui/separator"
 import {
   TooltipHint,
@@ -52,6 +56,8 @@ export function FilePreviewToolbar({
   renderAvailable,
   sourceAvailable,
   editAvailable,
+  officeAvailable,
+  dirtyIds,
 }: {
   activeFile: PreviewFile | null
   agentAssistVisible: boolean
@@ -68,6 +74,8 @@ export function FilePreviewToolbar({
   renderAvailable: boolean
   sourceAvailable: boolean
   editAvailable: boolean
+  officeAvailable: boolean
+  dirtyIds: string[]
 }) {
   const { t } = useTranslation()
   const feedbackTimerRef = React.useRef<number | null>(null)
@@ -77,6 +85,7 @@ export function FilePreviewToolbar({
     string | null
   >(null)
   const [copied, setCopied] = React.useState(false)
+  const [pendingClose, setPendingClose] = React.useState<{ all: true } | { file: PreviewFile } | null>(null)
   const expandLabel = expanded
     ? t("filePreview.restore")
     : t("filePreview.maximize")
@@ -139,6 +148,12 @@ export function FilePreviewToolbar({
   ) => {
     event.stopPropagation()
 
+    if (dirtyIds.includes(fileId)) {
+      const file = files.find((entry) => entry.id === fileId)
+      if (file) setPendingClose({ file })
+      return
+    }
+
     if (closeAnimationsRef.current.has(fileId)) {
       return
     }
@@ -172,7 +187,8 @@ export function FilePreviewToolbar({
   const handleCloseAll = () => {
     closeAnimationsRef.current.forEach((animation) => animation.cancel())
     closeAnimationsRef.current.clear()
-    onCloseAll()
+    if (dirtyIds.length) setPendingClose({ all: true })
+    else onCloseAll()
   }
 
   return (
@@ -216,6 +232,9 @@ export function FilePreviewToolbar({
                     indicatorClassName="-bottom-0.5 h-0.5"
                   >
                     <FileTypeIcon name={file.name} path={file.path} />
+                    {dirtyIds.includes(file.id) && (
+                      <span aria-label={t("filePreview.officeEditor.unsaved")} role="img" className="size-1.5 shrink-0 rounded-full bg-primary" />
+                    )}
                     <OverflowMarquee
                       active={marqueeFileId === file.id}
                       className="flex-1"
@@ -297,7 +316,8 @@ export function FilePreviewToolbar({
               if (
                 nextMode === "source" ||
                 nextMode === "render" ||
-                nextMode === "edit"
+                nextMode === "edit" ||
+                nextMode === "office"
               ) {
                 onModeChange(nextMode)
               }
@@ -342,6 +362,15 @@ export function FilePreviewToolbar({
                   {t("filePreview.preview")}
                 </PreviewModeTabsTrigger>
               </TooltipHint>
+              {officeAvailable && (
+                <PreviewModeTabsTrigger
+                  value="office"
+                  className="h-7 px-2 py-0 text-xs font-normal"
+                  indicatorClassName="inset-0.5"
+                >
+                  {t("filePreview.officeEditor.mode")}
+                </PreviewModeTabsTrigger>
+              )}
               {agentAssistVisible && (
                 <TooltipHint
                   content={
@@ -443,6 +472,28 @@ export function FilePreviewToolbar({
       <p className="sr-only" role="status" aria-live="polite">
         {announcement}
       </p>
+      <AlertDialog open={pendingClose !== null} onOpenChange={(open) => { if (!open) setPendingClose(null) }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("filePreview.officeEditor.discardTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingClose && "file" in pendingClose
+                ? t("filePreview.officeEditor.discardFile", { name: pendingClose.file.name })
+                : t("filePreview.officeEditor.discardAll")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("filePreview.officeEditor.keepEditing")}</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={() => {
+              if (pendingClose && "file" in pendingClose) onFileClose(pendingClose.file.id)
+              else if (pendingClose) onCloseAll()
+              setPendingClose(null)
+            }}>
+              {t("filePreview.officeEditor.discard")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

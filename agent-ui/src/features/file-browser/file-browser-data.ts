@@ -284,7 +284,8 @@ export function isSameOrDescendantPath(path: string, ancestorPath: string) {
 }
 
 export function previewResponseToFile(
-  preview: FilePreviewResponse
+  preview: FilePreviewResponse,
+  workspaceRoot: string | null = null,
 ): PreviewFile {
   const file: PreviewFile = {
     id: preview.path,
@@ -293,6 +294,7 @@ export function previewResponseToFile(
     mediaType: preview.mime_type,
     size: preview.size,
     revision: preview.revision,
+    readOnly: !workspaceRoot || !isSameOrDescendantPath(preview.path, workspaceRoot),
     status: "ready",
   }
   const renderKind = getFileRenderKind(preview)

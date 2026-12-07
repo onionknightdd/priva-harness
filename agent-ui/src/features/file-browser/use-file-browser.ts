@@ -196,7 +196,7 @@ export function useFileBrowser() {
 
     const request = previewFile(item.path)
       .then((preview) => {
-        const nextFile = previewResponseToFile(preview)
+        const nextFile = previewResponseToFile(preview, workspaceRootRef.current)
         setOpenedFiles((currentFiles) =>
           currentFiles.map((file) =>
             file.id === item.path ? { ...nextFile, previewGeneration: (file.previewGeneration ?? 0) + 1 } : file

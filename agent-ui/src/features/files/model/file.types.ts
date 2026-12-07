@@ -1,4 +1,4 @@
-export type FilePreviewMode = "source" | "render" | "edit"
+export type FilePreviewMode = "source" | "render" | "edit" | "office"
 
 export type FileRenderKind =
   | "document"
@@ -24,6 +24,8 @@ export type PreviewFile = {
   renderSource?: string
   size?: number
   revision?: string
+  /** Files referenced from outside the writable workspace can still be previewed. */
+  readOnly?: boolean
   /** Explicit refresh also invalidates external model resources. */
   previewGeneration?: number
   status?: "loading" | "ready" | "error"
@@ -35,6 +37,10 @@ export function canShowFileSource(file: PreviewFile | null) {
 
 export function canRenderFile(file: PreviewFile | null) {
   return Boolean(file?.renderKind)
+}
+
+export function canEditOfficeFile(file: PreviewFile | null) {
+  return Boolean(file && !file.readOnly && file.status === "ready" && /\.(docx|xlsx|pptx)$/i.test(file.name))
 }
 
 export function canShowAgentAssist(file: PreviewFile | null) {

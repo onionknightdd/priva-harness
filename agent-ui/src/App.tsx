@@ -9,6 +9,7 @@ import { UploadQueueProvider } from "@/features/uploads"
 import type { AppView } from "@/lib/app-view"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { OfficeEditorHost } from "@/features/files/preview/office-editor-host"
 
 function AgentHarness() {
   const [activeView, setActiveView] = React.useState<AppView>("agent-message")
@@ -54,7 +55,7 @@ export default function App() {
         <AgentPreferencesProvider>
           <HarnessProvider>
             <ChatSessionProvider>
-              <AgentHarness />
+              <OfficeEditorHost><AgentHarness /></OfficeEditorHost>
             </ChatSessionProvider>
           </HarnessProvider>
         </AgentPreferencesProvider>

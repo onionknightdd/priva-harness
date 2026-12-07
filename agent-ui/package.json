@@ -27,6 +27,7 @@
     "@lobehub/icons-static-svg": "^1.94.0",
     "@medv/finder": "4.0.2",
     "@novnc/novnc": "^1.7.0",
+    "@p10node/office-engine": "0.20.0",
     "@rjsf/core": "^6.10.0",
     "@rjsf/utils": "^6.10.0",
     "@rjsf/validator-ajv8": "^6.10.0",

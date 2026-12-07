@@ -25,6 +25,8 @@ export interface UserFileSystem {
   deletePath(path: string): Promise<DeletedUserPath>
   inspectFile(path: string): Promise<UserFileInfo>
   previewFile(path: string): Promise<UserFilePreview>
+  readOfficeFile(path: string): Promise<{ content: Buffer; revision: string }>
+  replaceOfficeFile(path: string, content: Buffer, revision: string): Promise<string>
   /**
    * Whether each path can be previewed as a file. Mirrors `previewFile`
    * without reading content: unreadable files still count as existing so the

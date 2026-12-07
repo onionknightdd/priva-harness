@@ -13,14 +13,14 @@ import {
   DeletePathDialog,
 } from "./components/file-operation-dialogs"
 import { FileTreePane } from "./components/file-tree-pane"
-import type { FileBrowserItem } from "./file-browser-data"
+import { getFileBrowserParentPath, type FileBrowserItem } from "./file-browser-data"
 import { useFileBrowser } from "./use-file-browser"
 import { useTreePanelVisibility } from "./use-tree-panel-visibility"
 import { useOptionalWorkspaceFiles } from "@/features/workspace"
 import { createGitDecorations } from "@/features/git/git-data"
 import { GitTreePane, GitPreviewPane, type GitSelection } from "@/features/git/git-panels"
 import { useGitRepository } from "@/features/git/use-git-repository"
-import { GIT_UPDATED_EVENT, type GitUpdatedDetail } from "@/lib/api/git-repository"
+import { dispatchGitUpdated, GIT_UPDATED_EVENT, type GitUpdatedDetail } from "@/lib/api/git-repository"
 import { FileGitStatusProvider } from "./components/file-git-status"
 import { FileGitWorkspace } from "./components/file-git-workspace"
 import { playEnter } from "@/lib/motion-effects"
@@ -42,9 +42,7 @@ export function FileBrowserPage({
   const browser = useFileBrowser()
   const { openPath } = browser
   const workspaceFiles = useOptionalWorkspaceFiles()
-  const [previewMode, setPreviewMode] = React.useState<
-    FilePreviewMode | undefined
-  >(undefined)
+  const [requestedMode, setPreviewMode] = React.useState<{ path: string; mode: FilePreviewMode }>()
   const isMobile = useIsMobile()
   const pageRef = React.useRef<HTMLDivElement>(null)
   const previewPaneId = React.useId()
@@ -158,9 +156,9 @@ export function FileBrowserPage({
     treeVisible,
   } = useTreePanelVisibility()
 
-  const revealWorkspaceFile = React.useEffectEvent((mode: FilePreviewMode | undefined) => {
+  const revealWorkspaceFile = React.useEffectEvent((path: string, mode: FilePreviewMode | undefined) => {
     setView("files")
-    setPreviewMode(mode)
+    setPreviewMode(mode ? { path, mode } : undefined)
     if (isMobile) {
       setTreeVisible(false)
     } else {
@@ -194,7 +192,7 @@ export function FileBrowserPage({
 
     const mode = workspaceFiles.pendingPreviewMode ?? undefined
     void openPath(path).then(() => {
-      revealWorkspaceFile(mode)
+      revealWorkspaceFile(path, mode)
     })
   }, [
     compact,
@@ -342,14 +340,20 @@ export function FileBrowserPage({
       compact={compact}
       expanded={!treeVisible}
       files={browser.openedFiles}
-      mode={previewMode}
+      mode={requestedMode && browser.activeFileId === requestedMode.path ? requestedMode.mode : undefined}
       onActiveFileChange={(fileId) => {
         setPreviewMode(undefined)
         browser.setActiveFile(fileId)
       }}
-      onModeChange={setPreviewMode}
+      onModeChange={(mode) => {
+        if (browser.activeFileId) setPreviewMode({ path: browser.activeFileId, mode })
+      }}
       onCloseAll={browser.closeAllFiles}
       onDownload={(file) => startFileDownload(file.path, file.name)}
+      onFileSaved={(file) => {
+        const cwd = gitCwd ?? getFileBrowserParentPath(file.path)
+        if (cwd) dispatchGitUpdated({ cwd, root: git.repository?.root ?? null })
+      }}
       onFileClose={browser.closeFile}
       onExpandedChange={(expanded) =>
         handleTreeVisibilityChange(!expanded)

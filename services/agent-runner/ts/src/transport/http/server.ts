@@ -251,6 +251,8 @@ function statusForUserFileError(kind: UserFileErrorKind): number {
     case 'already-exists': return 409
     case 'file-not-found': return 404
     case 'missing-field': return 422
+    case 'revision-mismatch': return 412
+    case 'unsupported-format': return 415
     case 'upload-too-large': return 413
     case 'invalid-path-segment':
     case 'invalid-request':

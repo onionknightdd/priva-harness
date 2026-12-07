@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next"
 
 import { Tabs } from "@/components/motion/tabs"
 import {
+  canEditOfficeFile,
   canRenderFile,
   canShowAgentAssist,
   canShowFileSource,
@@ -22,6 +23,8 @@ import { downloadTextFile } from "./download-text-file"
 import { FilePreviewToolbar } from "./file-preview-toolbar"
 import { PreviewRendererBoundary } from "./preview-renderer-boundary"
 import { PreviewRequestState } from "./preview-request-state"
+import { OfficeEditorHost, OfficeEditorSurface } from "./office-editor-host"
+import { useOfficeEditors } from "./office-editor-sessions"
 import { HtmlRenderer } from "./renderers/html-renderer"
 import { ImageRenderer } from "./renderers/image-renderer"
 import { JsonRenderer } from "./renderers/json-renderer"
@@ -145,6 +148,7 @@ function FilePreviewPanel({
   file,
   fileTabsId,
   mode,
+  onFileSaved,
 }: {
   active: boolean
   visible: boolean
@@ -153,20 +157,22 @@ function FilePreviewPanel({
   file: PreviewFile
   fileTabsId: string
   mode: FilePreviewMode | null
+  onFileSaved?: (file: PreviewFile) => void
 }) {
   const contentRef = React.useRef<HTMLDivElement>(null)
+  const showEditor = active && mode === "office"
   const showsSource = mode === "source" && file.content !== undefined
   // A DOCX is laid out on the main thread when its renderer mounts. Once shown,
   // its view stays mounted behind the other file tabs so that returning to it
   // does not parse and lay out the whole document again.
   const [documentShown, setDocumentShown] = React.useState(false)
-  const keepsDocument = file.renderKind === "document" && !showsSource
+  const keepsDocument = file.renderKind === "document" && !showsSource && mode !== "office"
   const nextDocumentShown = keepsDocument && (active || documentShown)
   if (nextDocumentShown !== documentShown) {
     setDocumentShown(nextDocumentShown)
   }
   const usesInternalScroller =
-    file.status !== "loading" &&
+    showEditor || (file.status !== "loading" &&
     file.status !== "error" &&
     (mode === "edit" ||
       (mode === "render" &&
@@ -178,7 +184,7 @@ function FilePreviewPanel({
           "spreadsheet",
           "model",
           "whiteboard",
-        ].includes(file.renderKind ?? "")))
+        ].includes(file.renderKind ?? ""))))
 
   React.useLayoutEffect(() => {
     if (!active) {
@@ -208,7 +214,9 @@ function FilePreviewPanel({
           usesInternalScroller && "h-full"
         )}
       >
-        {file.status === "loading" ? (
+        {showEditor ? (
+          <OfficeEditorSurface file={file} active={visible} onSaved={onFileSaved} />
+        ) : file.status === "loading" ? (
           <PreviewRequestState loading />
         ) : file.status === "error" ? (
           <PreviewRequestState error={file.error} reason={file.previewError} />
@@ -222,7 +230,7 @@ function FilePreviewPanel({
           )
         ) : (
           <PreviewRendererBoundary
-            key={`${file.id}:${file.renderSource ?? "inline"}`}
+            key={`${file.id}:${file.renderSource ?? "inline"}:${canEditOfficeFile(file) ? file.revision ?? "" : ""}`}
           >
             <React.Suspense fallback={<PreviewRequestState loading />}>
               <RenderedFile file={file} visible={visible} modelViews={modelViews} onBoardContentChange={onBoardContentChange} />
@@ -234,7 +242,7 @@ function FilePreviewPanel({
   )
 }
 
-export function RichFilePreview({
+function FilePreviewContent({
   active = true,
   activeFileId,
   className,
@@ -249,6 +257,7 @@ export function RichFilePreview({
   onExpandedChange,
   onModeChange,
   onSelectionChange,
+  onFileSaved,
 }: {
   active?: boolean
   activeFileId: string | null
@@ -264,6 +273,7 @@ export function RichFilePreview({
   onExpandedChange?: (expanded: boolean) => void
   onModeChange?: (mode: FilePreviewMode) => void
   onSelectionChange?: (selection: PreviewSelection | null) => void
+  onFileSaved?: (file: PreviewFile) => void
 }) {
   const { t } = useTranslation()
   const fileTabsId = React.useId()
@@ -289,17 +299,45 @@ export function RichFilePreview({
   }, [files])
   const [internalMode, setInternalMode] =
     React.useState<FilePreviewMode>("source")
-  const preferredMode = mode ?? internalMode
+  const { dirtyPaths, discard } = useOfficeEditors()
+  const dirtyIds = files.filter((file) => dirtyPaths.has(file.path)).map((file) => file.id)
+  // Opening the editor is a per-file choice. The existing preview modes keep
+  // their shared preference when moving between tabs or opening another file.
+  const [officeModes, setOfficeModes] = React.useState<Map<string, FilePreviewMode>>(() => new Map())
+  React.useEffect(() => {
+    const openIds = new Set(incomingFiles.map((file) => file.id))
+    setOfficeModes((current) => {
+      if ([...current.keys()].every((id) => openIds.has(id))) return current
+      return new Map([...current].filter(([id]) => openIds.has(id)))
+    })
+  }, [incomingFiles])
+  const fileMode = (file: PreviewFile | null) => {
+    if (!file) return null
+    let preferred = officeModes.get(file.id)
+    if (file.id === activeFileId && mode) preferred = mode
+    if (!preferred) preferred = dirtyPaths.has(file.path) ? "office" : internalMode
+    if (preferred === "office" && (canEditOfficeFile(file) || dirtyPaths.has(file.path))) return "office"
+    return getAvailableMode(file, preferred)
+  }
   const activeFile =
     files.find((file) => file.id === activeFileId) ?? null
-  const activeMode = getAvailableMode(activeFile, preferredMode)
+  const activeMode = fileMode(activeFile)
+  React.useEffect(() => {
+    if (activeFile && activeMode === "office" && !officeModes.has(activeFile.id)) {
+      // A recovered draft stays in its editor after Save clears its dirty flag.
+      setOfficeModes((current) => new Map(current).set(activeFile.id, "office"))
+    }
+  }, [activeFile, activeMode, officeModes])
   const sourceAvailable = canShowFileSource(activeFile)
   const renderAvailable = canRenderFile(activeFile)
   const agentAssistVisible = canShowAgentAssist(activeFile)
   const editAvailable = canUseAgentAssist(activeFile)
 
   const handleModeChange = (nextMode: FilePreviewMode) => {
-    setInternalMode(nextMode)
+    if (activeFile && (canEditOfficeFile(activeFile) || dirtyPaths.has(activeFile.path))) {
+      setOfficeModes((current) => new Map(current).set(activeFile.id, nextMode))
+    }
+    if (nextMode !== "office") setInternalMode(nextMode)
     onModeChange?.(nextMode)
   }
 
@@ -347,12 +385,21 @@ export function RichFilePreview({
             agentAssistVisible={agentAssistVisible}
             compact={compact}
             editAvailable={editAvailable}
+            officeAvailable={canEditOfficeFile(activeFile) || Boolean(activeFile && dirtyPaths.has(activeFile.path))}
+            dirtyIds={dirtyIds}
             expanded={expanded}
             fileTabsId={fileTabsId}
             files={files}
             mode={activeMode}
-            onCloseAll={onCloseAll}
-            onFileClose={onFileClose}
+            onCloseAll={() => {
+              discard(files.filter((file) => dirtyPaths.has(file.path)).map((file) => file.path))
+              onCloseAll()
+            }}
+            onFileClose={(fileId) => {
+              const file = files.find((entry) => entry.id === fileId)
+              if (file && dirtyPaths.has(file.path)) discard([file.path])
+              onFileClose(fileId)
+            }}
             onDownload={handleDownload}
             onExpandedChange={onExpandedChange}
             onModeChange={handleModeChange}
@@ -370,7 +417,8 @@ export function RichFilePreview({
                 onBoardContentChange={onBoardContentChange}
                 file={file}
                 fileTabsId={fileTabsId}
-                mode={getAvailableMode(file, preferredMode)}
+                mode={fileMode(file)}
+                onFileSaved={onFileSaved}
               />
             ))
           ) : (
@@ -383,4 +431,8 @@ export function RichFilePreview({
       </FileAssistProvider>
     </section>
   )
+}
+
+export function RichFilePreview(props: React.ComponentProps<typeof FilePreviewContent>) {
+  return <OfficeEditorHost><FilePreviewContent {...props} /></OfficeEditorHost>
 }

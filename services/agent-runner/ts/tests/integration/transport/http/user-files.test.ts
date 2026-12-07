@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer'
+import { createHash } from 'node:crypto'
 import {
   mkdir,
   mkdtemp,
@@ -6,6 +7,8 @@ import {
   readdir,
   realpath,
   rm,
+  stat,
+  symlink,
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -121,6 +124,53 @@ describe('/api/sandbox/files', () => {
     await expect(readdir(join(canonicalWorkspace, 'reports'))).rejects.toMatchObject({
       code: 'ENOENT',
     })
+  })
+
+  it('saves binary Office files atomically using the version opened in the editor', async () => {
+    const file = join(workspace, 'budget.XLSX')
+    const original = Buffer.from([0x50, 0x4b, 0x00, 0xff])
+    await writeFile(file, original, { mode: 0o640 })
+    const url = '/api/sandbox/files/content?path=budget.XLSX'
+    const opened = await server.inject({ url })
+    const revision = `"${createHash('sha256').update(original).digest('hex')}"`
+    expect(opened.statusCode).toBe(200)
+    expect(opened.headers.etag).toBe(revision)
+    expect(opened.rawPayload).toEqual(original)
+
+    const headers = { 'content-type': 'application/octet-stream', 'if-match': revision }
+    const candidates = [Buffer.from([0xfe, 0]), Buffer.from([0x00, 0xfd])]
+    const saves = await Promise.all(candidates.map(payload => server.inject({ method: 'PUT', url, headers, payload })))
+    expect(saves.map(({ statusCode }) => statusCode).sort()).toEqual([204, 412])
+    const index = saves.findIndex(({ statusCode }) => statusCode === 204)
+    const reopened = await server.inject({ url })
+    expect(reopened.rawPayload).toEqual(candidates[index])
+    expect(saves[index]?.headers.etag).toBe(reopened.headers.etag)
+    expect(reopened.headers.etag).not.toBe(revision)
+    expect((await stat(file)).mode & 0o777).toBe(0o640)
+    await writeFile(file, 'agent edit')
+    const conflict = await server.inject({ method: 'PUT', url, headers: { ...headers, 'if-match': String(reopened.headers.etag) }, payload: original })
+    expect(conflict.statusCode).toBe(412)
+    expect(await readFile(file, 'utf8')).toBe('agent edit')
+    expect(await readdir(workspace)).toEqual(['budget.XLSX'])
+    await rm(file)
+    expect((await server.inject({ method: 'PUT', url, headers, payload: original })).statusCode).toBe(412)
+  })
+
+  it('limits editable file paths, formats, sizes and unconditional writes', async () => {
+    const outside = join(staging, 'linked.docx')
+    await writeFile(outside, 'untouched')
+    await symlink(outside, join(workspace, 'link.docx'))
+    const route = '/api/sandbox/files/content?path='
+    const headers = { 'content-type': 'application/octet-stream', 'if-match': `"${'a'.repeat(64)}"` }
+    expect((await server.inject({ url: route + 'link.docx' })).statusCode).toBe(403)
+    expect((await server.inject({ method: 'PUT', url: route + 'link.docx', headers, payload: Buffer.from('x') })).statusCode).toBe(403)
+    expect(await readFile(outside, 'utf8')).toBe('untouched')
+    await writeFile(join(workspace, 'large.pptx'), Buffer.alloc(17))
+    expect((await server.inject({ url: route + 'large.pptx' })).statusCode).toBe(413)
+    expect((await server.inject({ method: 'PUT', url: route + 'large.pptx', headers, payload: Buffer.alloc(17) })).statusCode).toBe(413)
+    expect((await server.inject({ method: 'PUT', url: route + 'large.pptx', headers: { 'content-type': 'application/octet-stream' }, payload: Buffer.alloc(3) })).statusCode).toBe(428)
+    await writeFile(join(workspace, 'script.sh'), 'hi')
+    expect((await server.inject({ url: route + 'script.sh' })).statusCode).toBe(415)
   })
 
   it('answers batched existence checks and rejects oversized batches', async () => {

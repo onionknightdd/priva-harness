@@ -48,6 +48,34 @@ export const userFileRoutes: FastifyPluginCallback<UserFileRoutesOptions> = (
 ) => {
   const { fileSystem } = options
 
+  fastify.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: fileSystem.maxUploadBytes },
+    (_request, body, callback) => callback(null, body))
+
+  fastify.get<{ Querystring: PathQuery }>(
+    `${FILE_ROUTE_PREFIX}/content`,
+    { schema: downloadFileSchema },
+    async (request, reply) => {
+      const { content, revision } = await fileSystem.readOfficeFile(request.query.path)
+      return await reply.header('ETag', `"${revision}"`).header('Cache-Control', 'no-store')
+        .header('X-Content-Type-Options', 'nosniff').type('application/octet-stream').send(content)
+    },
+  )
+
+  fastify.put<{ Querystring: PathQuery; Body: unknown }>(
+    `${FILE_ROUTE_PREFIX}/content`,
+    { schema: downloadFileSchema, bodyLimit: fileSystem.maxUploadBytes },
+    async (request, reply) => {
+      const expected = request.headers['if-match']
+      if (expected === undefined) return await reply.code(428).send({ detail: 'If-Match is required to save' })
+      if (typeof expected !== 'string' || !/^"[a-f0-9]{64}"$/u.test(expected)) {
+        return await reply.code(412).send({ detail: 'Expected the strong ETag returned when opening the file' })
+      }
+      if (!Buffer.isBuffer(request.body)) return await reply.code(415).send({ detail: 'Expected application/octet-stream' })
+      const revision = await fileSystem.replaceOfficeFile(request.query.path, request.body, expected.slice(1, -1))
+      return await reply.header('ETag', `"${revision}"`).code(204).send()
+    },
+  )
+
   fastify.get<{ Querystring: ListDirectoryQuery }>(
     `${FILE_ROUTE_PREFIX}/list`,
     { schema: listDirectorySchema },

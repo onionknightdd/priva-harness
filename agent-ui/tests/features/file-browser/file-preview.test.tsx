@@ -7,6 +7,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next"
 
 import { previewResponseToFile } from "../../../src/features/file-browser/file-browser-data.ts"
 import {
+  canEditOfficeFile,
   canUseHtmlAssist,
   canRenderFile,
   canShowFileSource,
@@ -69,6 +70,22 @@ test("large image and PDF previews retain their download-backed renderer", () =>
     assert.equal(file.renderSource, source)
     assert.equal(file.previewError, undefined)
   }
+})
+
+test("Office editing is limited to ready DOCX, XLSX and PPTX files", () => {
+  const file = (name: string) => previewResponseToFile(preview({ name, path: `/workspace/${name}`, content: null, is_binary: true }), "/workspace")
+
+  for (const name of ["Brief.DOCX", "budget.xlsx", "slides.pptx"]) {
+    assert.equal(canEditOfficeFile(file(name)), true)
+    assert.equal(canEditOfficeFile({ ...file(name), status: "loading" }), false)
+    assert.equal(canEditOfficeFile({ ...file(name), status: "error" }), false)
+  }
+  for (const name of ["paper.dotx", "macros.xlsm", "template.xltx", "show.ppsx", "data.csv", "old.doc", "deck.pptx.pdf"]) {
+    assert.equal(canEditOfficeFile(file(name)), false, name)
+  }
+  const external = previewResponseToFile(preview({ name: "brief.docx", path: "/outside/brief.docx" }), "/workspace")
+  assert.equal(canRenderFile(external), true)
+  assert.equal(canEditOfficeFile(external), false)
 })
 
 test("binary files keep the unsupported state instead of a size error", () => {

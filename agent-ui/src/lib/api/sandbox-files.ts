@@ -67,7 +67,7 @@ export class SandboxFilesApiError extends Error {
   }
 }
 
-async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
+async function request(input: string, init?: RequestInit) {
   const response = await fetch(input, { cache: "no-store", ...init })
 
   if (!response.ok) {
@@ -85,6 +85,11 @@ async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
     throw new SandboxFilesApiError(response.status, detail)
   }
 
+  return response
+}
+
+async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
+  const response = await request(input, init)
   return (await response.json()) as T
 }
 
@@ -99,6 +104,26 @@ export function listDirectory(path?: string, signal?: AbortSignal) {
 
 export function previewFile(path: string) {
   return requestJson<FilePreviewResponse>(withPath("/preview", path))
+}
+
+function contentRevision(response: Response) {
+  const etag = response.headers.get("ETag")
+  if (!etag) throw new Error("The file response is missing its revision")
+  return etag
+}
+
+export async function readFileContent(path: string, signal: AbortSignal) {
+  const response = await request(withPath("/content", path), { signal })
+  return { etag: contentRevision(response), blob: await response.blob() }
+}
+
+export async function saveFileContent(path: string, etag: string, blob: Blob) {
+  const response = await request(withPath("/content", path), {
+    method: "PUT",
+    headers: { "Content-Type": "application/octet-stream", "If-Match": etag },
+    body: blob,
+  })
+  return contentRevision(response)
 }
 
 export const FILES_EXIST_MAX_PATHS = 500

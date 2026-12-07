@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { constants, createReadStream, createWriteStream, type Stats } from 'node:fs'
 import {
   type FileHandle,
@@ -8,6 +8,7 @@ import {
   open,
   readdir,
   realpath,
+  rename,
   rm,
   rmdir,
   stat,
@@ -26,6 +27,7 @@ import {
   sep,
 } from 'node:path'
 import { Readable } from 'node:stream'
+import { buffer as readBuffer } from 'node:stream/consumers'
 import { pipeline } from 'node:stream/promises'
 
 import { lookup as lookupMimeType } from 'mime-types'
@@ -98,6 +100,7 @@ export class NodeUserFileSystem implements UserFileSystem {
   readonly maxUploadBytes: number
 
   private readonly temporaryDirectory: string
+  private readonly officeWrites = new Map<string, Promise<string>>()
 
   constructor(options: NodeUserFileSystemOptions) {
     if (options.initialDirectory.trim() === '') {
@@ -306,6 +309,80 @@ export class NodeUserFileSystem implements UserFileSystem {
     }
   }
 
+  async readOfficeFile(requestedPath: string): Promise<{ content: Buffer; revision: string }> {
+    const file = await this.officePath(requestedPath)
+    const { content } = await this.officeSnapshot(file, constants.O_RDONLY)
+    return { content, revision: contentRevision(content) }
+  }
+
+  async replaceOfficeFile(requestedPath: string, content: Buffer, revision: string): Promise<string> {
+    this.checkOfficeSize(content.length)
+    const file = await this.officePath(requestedPath).catch(officeSaveError)
+    const previous = this.officeWrites.get(file) ?? Promise.resolve()
+    const next = previous.catch(() => undefined).then(async () => {
+      const temporary = join(dirname(file), `.office-${randomUUID()}.tmp`)
+      const staged = await open(temporary, 'wx', 0o600)
+      try {
+        try {
+          await staged.writeFile(content)
+          await staged.sync()
+          // Re-read after staging because terminal and agent processes can edit the original directly.
+          if (await this.officePath(requestedPath) !== file) {
+            throw new UserFileError('revision-mismatch', 'The file location changed. Reopen it before saving.')
+          }
+          const current = await this.officeSnapshot(file, constants.O_RDWR)
+          if (contentRevision(current.content) !== revision) {
+            throw new UserFileError('revision-mismatch', 'The file changed on disk. Reopen it before saving.')
+          }
+          await staged.chmod(current.mode & 0o777)
+        } finally {
+          await staged.close()
+        }
+        await rename(temporary, file)
+      } finally {
+        await rm(temporary, { force: true })
+      }
+      return contentRevision(content)
+    })
+    this.officeWrites.set(file, next)
+    try {
+      return await next.catch(officeSaveError)
+    } finally {
+      if (this.officeWrites.get(file) === next) this.officeWrites.delete(file)
+    }
+  }
+
+  private async officePath(requestedPath: string): Promise<string> {
+    const file = await this.canonicalFilePath(requestedPath)
+    const root = await this.requireDirectory(this.initialDirectory)
+    if (!isWithinDirectory(root, file)) {
+      throw new UserFileError('access-denied', 'Office files must be inside the workspace')
+    }
+    if (!/\.(?:docx|xlsx|pptx)$/iu.test(file)) {
+      throw new UserFileError('unsupported-format', 'Expected a DOCX, XLSX or PPTX file')
+    }
+    return file
+  }
+
+  private async officeSnapshot(file: string, access: number): Promise<{ content: Buffer; mode: number }> {
+    const { handle, stats } = await this.openRegularFile(file, access)
+    try {
+      this.checkOfficeSize(stats.size)
+      // Bound allocation even when a different process grows the file during a read.
+      const content = await readBuffer(handle.createReadStream({ autoClose: false, end: this.maxUploadBytes }))
+      this.checkOfficeSize(content.length)
+      return { content, mode: stats.mode }
+    } finally {
+      await handle.close()
+    }
+  }
+
+  private checkOfficeSize(bytes: number): void {
+    if (bytes > this.maxUploadBytes) {
+      throw new UserFileError('upload-too-large', `Office file exceeds the ${formatByteLimit(this.maxUploadBytes)} edit limit`)
+    }
+  }
+
   async beginUpload(requestedFileName: string): Promise<PendingUserFileUpload> {
     const fileName = basename(requestedFileName || 'upload')
     if (!isValidUploadFileName(fileName)) {
@@ -463,21 +540,26 @@ export class NodeUserFileSystem implements UserFileSystem {
     return canonicalPath
   }
 
-  private async openUserFile(requestedPath: string): Promise<OpenUserFile> {
+  private async canonicalFilePath(requestedPath: string): Promise<string> {
     const candidatePath = this.resolveCandidate(requestedPath)
-    let canonicalPath: string
     try {
-      canonicalPath = await realpath(candidatePath)
+      return await realpath(candidatePath)
     } catch (error) {
       throw mapFileOpenError(error, candidatePath)
     }
+  }
 
+  private async openUserFile(requestedPath: string): Promise<OpenUserFile> {
+    return await this.openRegularFile(await this.canonicalFilePath(requestedPath), constants.O_RDONLY)
+  }
+
+  private async openRegularFile(canonicalPath: string, access: number): Promise<OpenUserFile> {
     let handle: FileHandle
     try {
       // Opening a FIFO for reading blocks a thread-pool thread until a writer
       // appears. Non-blocking mode returns at once and changes nothing for
       // the regular files accepted below.
-      handle = await open(canonicalPath, constants.O_RDONLY | constants.O_NONBLOCK)
+      handle = await open(canonicalPath, access | constants.O_NONBLOCK | constants.O_NOFOLLOW)
     } catch (error) {
       throw mapFileOpenError(error, canonicalPath)
     }
@@ -723,4 +805,18 @@ async function ignoreMissing(operation: () => Promise<void>): Promise<void> {
 
 function fileRevision(stats: Stats): string {
   return createHash('sha256').update(`${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeMs}:${stats.ctimeMs}`).digest('hex')
+}
+
+function contentRevision(content: Buffer): string {
+  return createHash('sha256').update(content).digest('hex')
+}
+
+function officeSaveError(error: unknown): never {
+  if (error instanceof UserFileError && error.kind === 'file-not-found' || hasErrorCode(error, 'ENOENT')) {
+    throw new UserFileError('revision-mismatch', 'The file was removed or moved. Reopen it before saving.', { cause: error })
+  }
+  if (isAccessError(error) || hasErrorCode(error, 'EROFS')) {
+    throw new UserFileError('access-denied', 'The file or its containing directory is read-only', { cause: error })
+  }
+  throw error
 }
