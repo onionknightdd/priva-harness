@@ -96,7 +96,6 @@ export const zhCN = {
     fileChanges: "文件更改",
     readingFile: "正在读取文件",
     fileRead: "已读取文件",
-    viewImage: "查看图片",
     viewNamedImage: "查看 {{name}}",
   },
   breadcrumb: {
@@ -419,6 +418,14 @@ export const zhCN = {
       sourceNumber: "原图 {{number}}",
       comparePosition: "原图与结果分隔线",
       compareValue: "原图显示 {{value}}%",
+    },
+    trace: {
+      toolsRunning: "正在使用 {{count}} 个工具",
+      toolsDone: "已使用 {{count}} 个工具",
+      imagesRunning: "正在查看 {{count}} 张图像",
+      imagesDone: "已查看 {{count}} 张图像",
+      failures: "，{{count}} 个失败",
+      imageDetails: "查看图片读取详情 {{name}}",
     },
     toolSummary: {
       separator: "，",

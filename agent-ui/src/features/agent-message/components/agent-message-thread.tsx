@@ -115,11 +115,11 @@ export function AgentMessageThread({
   const turns = useMemo(() => {
     const next = reuseThreadTurns(
       previousTurns.current,
-      groupThreadTurns(visibleMessages)
+      groupThreadTurns(visibleMessages, runHarnessId)
     )
     previousTurns.current = next
     return next
-  }, [visibleMessages])
+  }, [visibleMessages, runHarnessId])
   const railEntries = useMemo(
     () => userMessageRailEntries(turns),
     [turns]

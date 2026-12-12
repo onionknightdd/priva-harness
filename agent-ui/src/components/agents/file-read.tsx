@@ -24,7 +24,6 @@ import { CodeBlock } from "@/components/agents/code-block"
 import type { AgentCodeLanguage } from "@/components/agents/agent-code"
 import { StatusGlyphSwap } from "@/components/agents/status-glyph-swap"
 import { ToolResultStatusIndicator } from "@/components/agents/tool-result"
-import { Lightbox } from "@/components/interior/lightbox"
 import { SPRING_SWAP } from "@/lib/ease"
 import { focusRing } from "@/lib/surfaces"
 import { cn } from "@/lib/utils"
@@ -33,13 +32,7 @@ export type FileReadStatus = "streaming" | "complete" | "error"
 
 export type FileReadView =
   | { kind: "text"; content: string; startLine: number }
-  | {
-      kind: "image"
-      mime: string
-      b64: string
-      width?: number
-      height?: number
-    }
+  | { kind: "image"; preview: ReactNode }
 
 export interface FileReadProps {
   file: ReactNode
@@ -78,18 +71,11 @@ export function FileRead({
   const baseId = useId()
   const triggerId = `${baseId}-trigger`
   const contentId = `${baseId}-content`
-  const originRef = useRef<HTMLElement | null>(null)
   const previousStatus = useRef(status)
-  const [lightboxOpen, setLightboxOpen] = useState(false)
   const [internalOpen, setInternalOpen] = useState(defaultOpen)
   const currentOpen = open ?? internalOpen
   const streaming = status === "streaming"
   const kind = view?.kind ?? (imageHint ? "image" : "text")
-  const imageSrc =
-    view?.kind === "image" ? `data:${view.mime};base64,${view.b64}` : undefined
-  const caption = typeof file === "string" ? file : undefined
-  const hasBody =
-    view?.kind === "text" || (view?.kind === "image" && imageSrc !== undefined)
 
   const setOpen = useCallback(
     (next: boolean) => {
@@ -195,7 +181,7 @@ export function FileRead({
         id={contentId}
         role="region"
         aria-labelledby={triggerId}
-        open={currentOpen && hasBody}
+        open={currentOpen && !!view}
       >
         <div className="pt-[10px] pl-[calc(1em+0.25rem)] text-sm">
           {view?.kind === "text" ? (
@@ -211,47 +197,7 @@ export function FileRead({
               />
             </div>
           ) : null}
-          {view?.kind === "image" && imageSrc !== undefined ? (
-            <div className="pl-[4px]">
-              <motion.button
-                type="button"
-                aria-label={
-                  caption
-                    ? t("toolCard.viewNamedImage", { name: caption })
-                    : t("toolCard.viewImage")
-                }
-                onClick={(event) => {
-                  originRef.current = event.currentTarget
-                  setLightboxOpen(true)
-                }}
-                whileHover={reduce ? undefined : { scale: 1.01 }}
-                whileTap={reduce ? undefined : { scale: 0.99 }}
-                transition={SPRING_SWAP}
-                className={cn(
-                  "block max-w-full overflow-hidden rounded-xl border border-border bg-tool-output focus-visible:border-ring",
-                  focusRing
-                )}
-              >
-                <img
-                  src={imageSrc}
-                  alt={caption ?? ""}
-                  width={view.width}
-                  height={view.height}
-                  className="max-h-72 max-w-full object-contain"
-                />
-              </motion.button>
-              <Lightbox
-                open={lightboxOpen}
-                onClose={() => setLightboxOpen(false)}
-                originRef={originRef}
-                src={imageSrc}
-                alt={caption ?? ""}
-                caption={caption}
-                width={view.width}
-                height={view.height}
-              />
-            </div>
-          ) : null}
+          {view?.kind === "image" ? <div className="pl-[4px]">{view.preview}</div> : null}
         </div>
       </AgentDisclosure>
     </div>

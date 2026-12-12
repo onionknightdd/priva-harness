@@ -1,4 +1,5 @@
 import { createInstance } from "i18next"
+import { QiRectangleTerminalAi } from "qingicon-react"
 import { useState } from "react"
 import { flushSync } from "react-dom"
 import { createRoot } from "react-dom/client"
@@ -9,6 +10,7 @@ import { SidebarProvider } from "../../../src/components/ui/sidebar"
 import { ToolItem } from "../../../src/features/agent-message/components/assistant-process"
 import { ImageGenToolItem, ImageReadToolItem } from "../../../src/features/agent-message/components/image-tool-item"
 import { ImageEditToolItem } from "../../../src/features/agent-message/components/image-edit-tool-item"
+import { ImageReadPreviews } from "../../../src/features/agent-message/components/trace-image-strip"
 import { isImageEditTool, isImageReadTool } from "../../../src/features/agent-message/image-tools"
 import type { ToolCard } from "../../../src/features/agent-message/agent-message-data"
 import type { ImageToolBlock } from "../../../src/features/agent-message/image-tool-data"
@@ -61,6 +63,10 @@ function edit(id: string, status: "running" | "completed" = "completed", image_p
   }
 }
 
+function read(id: string, name: string, input: Record<string, string>, output: string): ImageToolBlock {
+  return { type: "tool_use", id, name, input, blockId: id, index: 0, tool: { id, name, status: "completed", ok: true, output } }
+}
+
 export function Fixtures() {
   const [editStatus, setEditStatus] = useState<"running" | "completed">("running")
   return <main className="mx-auto max-w-3xl space-y-8 p-4 pb-12">
@@ -74,7 +80,15 @@ export function Fixtures() {
           ? <ImageEditToolItem cwd="/image-tool-fixtures" block={{ ...edit(tool.id), name: tool.name, tool }} />
           : <ToolItem block={{ type: "tool_use", id: tool.id, blockId: tool.id, index: 0, name: tool.name, tool }} />}
     </section>)}
+    <section data-case="mixed-images">
+      <ImageReadPreviews cwd="/image-tool-fixtures" tools={[
+        read("file", "Read", { file_path: "portrait.png" }, ""),
+        read("model", "mcp__agentWorkshop__image_read", { image_path: "source.png", prompt: "描述图中的景色。" }, "湖面映着山峦。"),
+        read("night", "image_read", { image_path: "result.png", prompt: "发生了什么变化？" }, "月亮升起来了。"),
+      ]} />
+    </section>
     <div className="flex items-center gap-4 text-muted-foreground">
+      <span data-case="expected-terminal" hidden><QiRectangleTerminalAi /></span>
       <AnalyzingImage active className="size-5" data-case="active-icon" />
       <AnalyzingImage active={false} className="size-5" data-case="completed-icon" />
     </div>
@@ -118,10 +132,15 @@ async function runChecks() {
   const item = (name: string) => document.querySelector<HTMLElement>(`[data-case="${name}"]`)!
   results.textContent = "Running…"
   try {
+    for (const name of ["gen", "gen-portrait", "gen-wide", "gen-small", "read-running", "pending", "failed", "invalid-output", "retry", "edit-live"]) {
+      const trigger = item(name).querySelector<HTMLButtonElement>("button[aria-expanded]")!
+      check(`${name} starts collapsed`, trigger.ariaExpanded === "false")
+      trigger.click()
+    }
     await until(() => Boolean(item("gen")?.querySelector('button[aria-busy="false"]')), "generated image loaded")
     check("Gen shows prompt and requested size", item("gen").textContent!.includes("Quiet sunlight") && item("gen").textContent!.includes("1536x1024"))
     check("successful result is a decoded image", item("gen").querySelector("img")!.naturalWidth === 1200)
-    for (const name of ["gen", "gen-portrait", "gen-wide", "gen-small", "read-running"]) {
+    for (const name of ["gen", "gen-portrait", "gen-wide", "gen-small"]) {
       await until(() => Boolean(item(name).querySelector('button[aria-busy="false"]')), `${name} preview loads`)
       const image = item(name).querySelector("img")!
       const preview = image.parentElement!
@@ -147,10 +166,34 @@ async function runChecks() {
       await until(() => Boolean(item(name).querySelector('button[aria-expanded="true"]')), `${name} expands`)
     }
     await until(() => Boolean(item("read-completed").querySelector('button[aria-busy="false"]')), "Read input image loads")
-    check("expanded Read shows its prompt, source image, and model output", item("read-completed").textContent!.includes("Describe the mountain") && item("read-completed").querySelector("img")!.naturalWidth === 1200 && item("read-completed").textContent!.includes("The image shows a mountain."))
+    const info = (name: string, index = 0) => item(name).querySelectorAll<HTMLButtonElement>("[data-trace-images] button[aria-expanded]")[index]
+    const details = (name: string, index = 0) => info(name, index).getAttribute("aria-controls")!.split(" ").map((id) => document.getElementById(id)!)
+    for (const name of ["read-running", "read-completed", "read-failed"]) {
+      await until(() => Boolean(item(name).querySelector('button[aria-busy="false"]')), `${name} preview loads`)
+      const image = item(name).querySelector("img")!
+      const frame = image.closest("button")!.getBoundingClientRect()
+      check(`${name} uses the same edge-to-edge preview as grouped reads`, frame.height === 80 && frame.width === 120 && image.offsetWidth === 120 && image.offsetHeight === 80)
+      check(`${name} starts with the source alone`, info(name).ariaExpanded === "false" && !item(name).textContent!.includes("Describe the mountain"))
+      info(name).click()
+      await until(() => info(name).ariaExpanded === "true" && details(name).every((panel) => panel?.ariaHidden === "false" && panel.offsetHeight > 0), `${name} info opens`)
+      const [input, output] = details(name)
+      check(`${name} puts input above and output below the preview`, input.textContent!.includes("Describe the mountain") && input.textContent!.includes("source.png") &&
+        input.getBoundingClientRect().bottom <= image.getBoundingClientRect().top && output.getBoundingClientRect().top >= image.getBoundingClientRect().bottom &&
+        output.textContent!.includes(iconCases.find((tool) => tool.id === name)!.output!))
+    }
     check("Read resolves relative images against the session directory", new URL(item("read-completed").querySelector("img")!.src).searchParams.get("path") === "/image-tool-fixtures/source.png")
     check("failed Read and Edit retain exact original errors", ["read-failed", "edit-failed"].every((name) => item(name).querySelector('[role="alert"]')!.textContent === iconCases.find(tool => tool.id === name)!.output))
-    check("Bash and shell restore SquareTerminal in every state", ["bash-running", "bash-completed", "bash-failed"].every((name) => Boolean(item(name).querySelector(".lucide-square-terminal")) && !item(name).querySelector('[data-slot="loading-ui-terminal"]')))
+    const mixed = item("mixed-images")
+    info("mixed-images", 1).click()
+    await until(() => mixed.innerText.includes("湖面映着山峦"), "MCP image_read info")
+    info("mixed-images", 2).click()
+    await until(() => mixed.innerText.includes("月亮升起来了"), "select another model read")
+    check("both model panels follow the selected read", mixed.innerText.includes("发生了什么变化") && !mixed.innerText.includes("描述图中的景色") && !mixed.innerText.includes("湖面映着山峦"))
+    info("mixed-images").click()
+    await until(() => mixed.innerText.includes("portrait.png"), "switch to a file Read")
+    check("Read shows its path without stale model input or output", !mixed.innerText.includes("发生了什么变化") && !mixed.innerText.includes("月亮升起来了"))
+    const terminal = item("expected-terminal").querySelector("svg")!.innerHTML
+    check("Bash and shell keep the terminal glyph in every state", ["bash-running", "bash-completed", "bash-failed"].every((name) => item(name).querySelector("button svg")?.innerHTML === terminal && !item(name).querySelector('[data-slot="loading-ui-terminal"]')))
     if (query.has("zh")) check("image tool names match the requested Chinese labels", item("read-completed").querySelector('button[aria-expanded]')!.textContent!.includes("查看图片") && item("edit-icon").textContent!.includes("编辑图片") && item("gen").querySelector('button[aria-expanded]')!.textContent!.includes("创建图片"))
 
     const editPreview = item("edit-preview")
@@ -223,7 +266,14 @@ async function runChecks() {
     readPreview.click()
     await until(() => Boolean(document.querySelector('[role="dialog"] img')), "Read lightbox opens")
     check("Read preview opens its input image in the lightbox", new URL(document.querySelector<HTMLImageElement>('[role="dialog"] img')!.src).searchParams.get("path") === "/image-tool-fixtures/source.png")
-    document.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click()
+    const zoom = document.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!
+    zoom.focus()
+    zoom.click()
+    await until(() => zoom.ariaLabel === "Zoom out", "Read zooms in")
+    zoom.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
+    await until(() => zoom.ariaLabel === "Zoom in", "Escape from zoom control resets the image")
+    check("Read zoom resets without closing the lightbox", !!document.querySelector('[role="dialog"]'))
+    zoom.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
     await until(() => !document.querySelector('[role="dialog"]') && document.activeElement === readPreview, "Read lightbox restores focus")
 
     const preview = item("gen").querySelector<HTMLButtonElement>('button[aria-busy="false"]')!

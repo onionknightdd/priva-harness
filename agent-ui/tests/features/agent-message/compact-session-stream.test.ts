@@ -9,6 +9,7 @@ import type { SessionMessage } from "../../../../services/agent-runner/ts/src/co
 import type { AgentThreadMessage } from "../../../src/features/agent-message/agent-message-data.ts"
 import { applyThreadStreamFrame, mergeSnapshotMessages, parseStreamFrame } from "../../../src/features/agent-message/run-stream-reducer.ts"
 import { foldCommandSurfaces } from "../../../src/features/agent-message/slash-command-envelope.ts"
+import { groupThreadTurns } from "../../../src/features/agent-message/thread-turns.ts"
 
 const at = "2026-10-14T00:00:00.000Z"
 const user = (runId: string, content: string, createdAt = at): ThreadMessage => ({ id: `${runId}:user`, role: "user", content, status: "complete", createdAt })
@@ -97,6 +98,13 @@ test("real automatic compaction frames retain position and state through continu
   assert.deepEqual(foldCommandSurfaces(ui.messages).map((message) => message.content), ["Continue the task", "Before compaction", "/compact", "After compaction"])
   const reconnect = client(stream)
   assert.deepEqual(reconnect.messages, ui.messages)
+  for (const source of [history, reconnect.messages]) {
+    const turns = groupThreadTurns(foldCommandSurfaces(source), "pi")
+    assert.equal(turns.length, 1)
+    assert.equal(turns[0]?.replies.length, 1)
+    assert.deepEqual(turns[0]?.replies[0]?.blocks?.map(block => block.type), ["text", "compact", "text"])
+    assert.equal(turns[0]?.replies[0]?.content, "After compaction")
+  }
 })
 
 test("real continuation remains before optimistic queued input", () => {

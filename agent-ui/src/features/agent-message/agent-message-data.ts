@@ -35,6 +35,7 @@ export type ToolResultMetadata = {
 }
 
 export type StreamBlock =
+  | { type: "compact"; blockId: string; index: number; compact: CompactMarker }
   | { type: "task_notification"; blockId: string; index: number; notification: import("./background-task-store").TaskNotification }
   | {
       type: "text"
@@ -173,7 +174,7 @@ export function answerTextBlock(
 }
 
 function blockHasVisibleContent(block: StreamBlock): boolean {
-  if (block.type === "task_notification") return true
+  if (block.type === "task_notification" || block.type === "compact") return true
   if (block.type === "thinking") {
     return block.text.trim() !== ""
   }
@@ -192,28 +193,19 @@ export function textFromBlocks(blocks: readonly StreamBlock[]): string {
 
 export function isProcessBlock(
   block: StreamBlock,
-  blocks: readonly StreamBlock[]
+  blocks: readonly StreamBlock[],
+  answer: StreamBlock | null = answerTextBlock(blocks) ?? null
 ): boolean {
   if (block.type === "thinking") {
     return block.text.trim() !== ""
   }
-  if (block.type === "image") {
+  if (block.type === "image" || block.type === "compact") {
     return true
   }
   if (block.type === "tool_use") {
     return !isTaskBoardTool(block.name) && block.name.toLowerCase() !== "structuredoutput"
   }
-  if (block.type !== "text" || block.text.trim() === "") {
-    return false
-  }
-  const answer = answerTextBlock(blocks)
-  if (answer === undefined) {
-    return true
-  }
-  if (answer.blockId === block.blockId) {
-    return false
-  }
-  return answer.text.trim() !== block.text.trim()
+  return block.type === "text" && isVisibleAnswerText(block.text) && block !== answer
 }
 
 export function assistantHasProcess(message: AgentThreadMessage): boolean {

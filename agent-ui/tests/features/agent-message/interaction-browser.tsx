@@ -131,14 +131,14 @@ async function runChecks() {
     await resolve(ask, "allow", answers)
     check("acknowledgment restores the draft and composer width", host.querySelector<HTMLDivElement>('[data-agent-composer="prompt"]')?.textContent === "保留这段未发送草稿" && Math.abs(host.querySelector<HTMLElement>("[data-composer-line]")!.getBoundingClientRect().width - width) < 1)
     const answered = host.querySelector<HTMLElement>('[data-question-summary="answered"]')!
-    const userBubble = host.querySelector<HTMLElement>(".is-user > div")!
-    check("answered summary aligns with the user bubble and fits its content", Math.abs(answered.getBoundingClientRect().right - userBubble.getBoundingClientRect().right) < 1 && answered.getBoundingClientRect().width < width)
+    const alignedWithTrace = (summary: HTMLElement) => Math.abs(summary.getBoundingClientRect().left - summary.closest('[data-slot="item-group"]')!.getBoundingClientRect().left) < 1
+    check("answered summary aligns with the left edge of the trace and fits its content", alignedWithTrace(answered) && answered.getBoundingClientRect().width < width)
     await click(answered.querySelector<HTMLButtonElement>('[data-slot="collapsible-trigger"]')!)
     check("every question is rendered as a Markdown blockquote", answered.querySelectorAll("blockquote").length === 3 && answered.querySelector('blockquote [data-streamdown="strong"]')?.textContent === "哪个地区" && answered.querySelector("blockquote code")?.textContent === "上线顺序")
     const answerRows = [...answered.querySelectorAll<HTMLElement>("[data-question-answer]")]
     check("answer prefixes come from CSS and do not alter the answer text", answerRows[0].textContent === "亚洲" && answerRows.every((row) => getComputedStyle(row.firstElementChild!, "::before").content === '">"'))
     check("multiple questions use spacing without dividers", answered.querySelectorAll('[data-question-pair]').length === 3 && answered.querySelectorAll('[data-slot="separator"]').length === 0)
-    check("expanded answered content keeps the right edge and does not overflow", Math.abs(answered.getBoundingClientRect().right - userBubble.getBoundingClientRect().right) < 1 && answered.scrollWidth <= answered.clientWidth)
+    check("expanded answered content keeps the left edge and does not overflow", alignedWithTrace(answered) && answered.scrollWidth <= answered.clientWidth)
     const one = tool(); await show(one)
     const two = { ...tool(), requestId: `second-${seq}` }; await show(two)
     const toolCommand = card().querySelector("dl")!
@@ -193,7 +193,7 @@ async function runChecks() {
     const restored = host.querySelector<HTMLElement>('[data-question-summary="answered"]')!
     await click(restored.querySelector<HTMLButtonElement>('[data-slot="collapsible-trigger"]')!)
     check("restored history shows separate questions and answers, not the provider receipt", restored.querySelectorAll('[data-question-pair]').length === 3 && restored.textContent!.includes('中文 -> 东京，含 "引号"') && !restored.textContent!.includes("Your questions have been answered"))
-    check("restored question summaries stay within the message column", restored.scrollWidth <= restored.clientWidth && document.documentElement.scrollWidth <= innerWidth)
+    check("restored question summaries align left and stay within the message column", alignedWithTrace(restored) && restored.scrollWidth <= restored.clientWidth && document.documentElement.scrollWidth <= innerWidth)
     await show(question())
     check("the page does not overflow horizontally", document.documentElement.scrollWidth <= innerWidth)
     check("card footer stays inside the viewport", card().getBoundingClientRect().bottom <= innerHeight)

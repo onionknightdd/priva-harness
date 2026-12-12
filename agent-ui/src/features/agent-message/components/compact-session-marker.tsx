@@ -1,4 +1,4 @@
-import { ChevronDownIcon } from "lucide-react"
+import { ChevronDownIcon, FoldVerticalIcon } from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils"
 import type { CompactMarker } from "../slash-command-envelope"
 import { QuoteSelectable } from "./quote-selectable"
 
-export function CompactSessionMarker({ compact }: { compact: CompactMarker }) {
+export function CompactSessionMarker({ compact, inline = false }: { compact: CompactMarker; inline?: boolean }) {
   const { t } = useTranslation()
   const shouldReduceMotion = Boolean(useReducedMotion())
   const [open, setOpen] = useState(false)
@@ -46,13 +46,15 @@ export function CompactSessionMarker({ compact }: { compact: CompactMarker }) {
           open={open}
           onOpenChange={setOpen}
         >
-          <Marker variant="separator">
+          <Marker variant={inline ? "default" : "separator"}>
             <CollapsibleTrigger
               className={cn(
                 "inline-flex items-center gap-1 rounded-md text-sm text-muted-foreground hover:text-foreground",
+                inline && "gap-1.5 py-0.5 text-ui text-muted-foreground/70",
                 focusRing
               )}
             >
+              {inline && <FoldVerticalIcon aria-hidden className="size-[1em]" />}
               <MarkerContent>
                 {t("agentMessage.conversationCompacted")}
               </MarkerContent>
@@ -79,7 +81,8 @@ export function CompactSessionMarker({ compact }: { compact: CompactMarker }) {
           </AgentDisclosure>
         </Collapsible>
       ) : (
-        <Marker variant="separator" role="status">
+        <Marker variant={inline ? "default" : "separator"} role="status" className={inline ? "gap-1.5 py-0.5 text-ui text-muted-foreground/70" : undefined}>
+          {inline && !compacting && <FoldVerticalIcon aria-hidden className="size-[1em]" />}
           {compacting ? (
             <MarkerIcon>
               <Spinner

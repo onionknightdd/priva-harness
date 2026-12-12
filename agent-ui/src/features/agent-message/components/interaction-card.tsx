@@ -70,8 +70,8 @@ export function QuestionSummary({ resolution, output, skipped }: { resolution?: 
     setKeyboard(!("detail" in details.event) || details.event.detail === 0)
     setOpen(nextOpen)
   }} data-question-summary={denied ? "skipped" : "answered"}
-    className="relative my-2 ml-auto w-max min-w-0 max-w-full overflow-hidden rounded-lg border border-border px-3 py-2 text-ui text-foreground"
-    render={<motion.div layout layoutDependency={open} style={{ originX: 1, originY: 0 }}
+    className="relative my-2 w-max min-w-0 max-w-full overflow-hidden rounded-lg border border-border px-3 py-2 text-ui text-foreground"
+    render={<motion.div layout layoutDependency={open} style={{ originX: 0, originY: 0 }}
       initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }}
       transition={{ opacity: { duration: reduce ? 0 : 0.15 }, layout: layoutTransition }} />}>
     <CollapsibleTrigger aria-controls={open ? contentId : undefined}
@@ -91,7 +91,7 @@ export function QuestionSummary({ resolution, output, skipped }: { resolution?: 
         </motion.span>
       </motion.span>
     </CollapsibleTrigger>
-    <AnimatePresence initial={false} custom={instant} mode="popLayout" anchorX="right">
+    <AnimatePresence initial={false} custom={instant} mode="popLayout" anchorX="left">
     {open ? <QuestionSummaryBody key="answers" id={contentId}>
     {request?.kind === "question" ? <div className="min-w-0 space-y-3 pt-3">
       {request.questions.map((question) => {

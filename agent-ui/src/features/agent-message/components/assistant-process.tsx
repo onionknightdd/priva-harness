@@ -51,7 +51,6 @@ import { focusRing } from "@/lib/surfaces"
 import { cn } from "@/lib/utils"
 
 import {
-  isProcessBlock,
   type AgentThreadMessage,
   type StreamBlock,
   type ToolCard,
@@ -62,10 +61,9 @@ import {
   fileDiffLinesFromEdit,
   fileDiffLinesFromUnified,
 } from "../file-diff-lines"
-import { parseFileReadOutput, isImageFilePath } from "../file-read-view"
+import { fileReadView, isImageFilePath } from "../file-read-view"
 import { ProcessStatusText } from "./process-status-text"
 import {
-  isStructuredOutputTool,
   isBashTool,
   isEditTool,
   isReadTool,
@@ -86,6 +84,10 @@ import { isImageEditTool, isImageGenTool, isImageReadTool } from "../image-tools
 import { AgentDashboardIcon } from "./agent-dashboard-icon"
 import { ImageGenToolItem, ImageReadToolItem } from "./image-tool-item"
 import { ImageEditToolItem } from "./image-edit-tool-item"
+import { CompactSessionMarker } from "./compact-session-marker"
+import { TraceGroupView } from "./trace-group-view"
+import { TraceImageStrip } from "./trace-image-strip"
+import { groupTraceBlocks, type TraceGroup, type TraceTool } from "../trace-groups"
 
 const TEXT_LINE_GAP_CLASS = "[line-height:1.5em]"
 
@@ -114,8 +116,17 @@ export function AssistantProcess({
   const renderedWorkflows = new Set<string>()
   const agentTools = agentToolsForMessage(message)
   const renderedAgents = new Set<string>()
-  for (const block of blocks) {
-    if (!isProcessBlock(block, blocks)) {
+  // assistantPieces has already split off the answer. Re-evaluating a shorter
+  // prefix here would discard the last progress text before the answer.
+  for (const entry of groupTraceBlocks(blocks)) {
+    if (entry.kind === "delivery") continue
+    if (entry.kind !== "item") {
+      rows.push(<TraceToolRun key={entry.tools[0].id} group={entry} live={isStreaming} />)
+      continue
+    }
+    const { block } = entry
+    if (block.type === "compact") {
+      rows.push(<CompactSessionMarker key={block.blockId} compact={block.compact} inline />)
       continue
     }
     if (block.type === "thinking") {
@@ -146,13 +157,11 @@ export function AssistantProcess({
       continue
     }
     if (block.type === "tool_use") {
-      if (codemodeParent(block, blocks)) continue
       if (isQuestionTool(block.name)) {
         const resolution = message.interactions?.find((item) => item.request.toolUseId === block.id)
         if (resolution || block.tool?.status === "completed") rows.push(<QuestionSummary key={block.id} resolution={resolution} output={block.tool?.output} skipped={block.tool?.ok === false} />)
         continue
       }
-      if (isStructuredOutputTool(block.name)) continue
       if (isAgentTool(block.name)) {
         const agent = agentTools.find((item) => item.id === block.id)
         if (agent) rows.push(<AgentToolItem key={block.id} agent={agent} agents={agentTools} />)
@@ -327,11 +336,21 @@ export function ImageItem({
   )
 }
 
+function renderTool(block: TraceTool, onOpenChange?: (open: boolean) => void) {
+  return <ToolItem block={block} onOpenChange={onOpenChange} />
+}
+
+export function TraceToolRun({ group, live }: { group: TraceGroup; live: boolean }) {
+  return <TraceGroupView group={group} live={live} renderTool={renderTool} />
+}
+
+type ToolRowProps = { block: TraceTool; onOpenChange?: (open: boolean) => void }
+
 export function ToolItem({
   block,
   blocks = [],
-}: {
-  block: Extract<StreamBlock, { type: "tool_use" }>
+  onOpenChange,
+}: ToolRowProps & {
   blocks?: readonly StreamBlock[]
 }) {
   if (block.name === "codemode") {
@@ -341,16 +360,16 @@ export function ToolItem({
     </CodemodeToolItem>
   }
   if (isBashTool(block.name)) {
-    return <BashToolItem block={block} />
+    return <BashToolItem block={block} onOpenChange={onOpenChange} />
   }
   if (isWriteTool(block.name)) {
-    return <WriteToolItem block={block} />
+    return <WriteToolItem block={block} onOpenChange={onOpenChange} />
   }
   if (isEditTool(block.name)) {
-    return <EditToolItem block={block} />
+    return <EditToolItem block={block} onOpenChange={onOpenChange} />
   }
   if (isReadTool(block.name)) {
-    return <ReadToolItem block={block} />
+    return <ReadToolItem block={block} onOpenChange={onOpenChange} />
   }
   if (isVisualizeTool(block.name)) {
     return <VisualizeToolItem block={block} />
@@ -371,8 +390,8 @@ export function ToolItem({
     return <SkillToolItem block={block} />
   }
   const mcpName = externalMcpToolName(block.name)
-  if (mcpName) return <McpToolItem block={block} name={mcpName} />
-  return <GenericToolItem block={block} />
+  if (mcpName) return <McpToolItem block={block} name={mcpName} onOpenChange={onOpenChange} />
+  return <GenericToolItem block={block} onOpenChange={onOpenChange} />
 }
 
 function SessionImageReadToolItem({ block }: { block: Extract<StreamBlock, { type: "tool_use" }> }) {
@@ -408,11 +427,7 @@ function SkillToolItem({ block }: { block: Extract<StreamBlock, { type: "tool_us
   )
 }
 
-function GenericToolItem({
-  block,
-}: {
-  block: Extract<StreamBlock, { type: "tool_use" }>
-}) {
+function GenericToolItem({ block, onOpenChange }: ToolRowProps) {
   const { t } = useTranslation()
   const tool = block.tool
   const status = toolResultStatus(tool)
@@ -424,6 +439,7 @@ function GenericToolItem({
       icon={<WrenchIcon />}
       title={toolItemStatusLabel(block.name, running, t)}
       toolStatus={status}
+      onOpenChange={onOpenChange}
       badge={running ? t(tool?.launchStatus === "async_launched" ? "agentMessage.runInBackground" : "agentMessage.toolRunning") : undefined}
       badgeVariant={tool?.launchStatus === "async_launched" ? "outline" : "secondary"}
       defaultOpen={false}
@@ -446,11 +462,7 @@ function GenericToolItem({
   )
 }
 
-function BashToolItem({
-  block,
-}: {
-  block: Extract<StreamBlock, { type: "tool_use" }>
-}) {
+function BashToolItem({ block, onOpenChange }: ToolRowProps) {
   const { t } = useTranslation()
   const input = usefulToolInput(block.tool?.input) ?? usefulToolInput(block.input)
   const command = stringInput(input, "command")
@@ -492,6 +504,7 @@ function BashToolItem({
         tool={toolItemStatusLabel(block.name, status === "running", t)}
         title={description ?? (inputStreaming ? "" : command) ?? ""}
         kind="terminal"
+        onOpenChange={onOpenChange}
         icon={
           <QiRectangleTerminalAi
             aria-hidden
@@ -622,11 +635,7 @@ function ToolFileName({
   )
 }
 
-function WriteToolItem({
-  block,
-}: {
-  block: Extract<StreamBlock, { type: "tool_use" }>
-}) {
+function WriteToolItem({ block, onOpenChange }: ToolRowProps) {
   const { t } = useTranslation()
   const input = usefulToolInput(block.tool?.input) ?? usefulToolInput(block.input)
   const filePath =
@@ -648,6 +657,7 @@ function WriteToolItem({
 
   return (
     <FileDiff
+      onOpenChange={onOpenChange}
       tool={toolItemStatusLabel(block.name, running, t)}
       file={<ToolFileName path={filePath} status={status} />}
       lines={lines}
@@ -673,11 +683,7 @@ function WriteToolItem({
   )
 }
 
-function EditToolItem({
-  block,
-}: {
-  block: Extract<StreamBlock, { type: "tool_use" }>
-}) {
+function EditToolItem({ block, onOpenChange }: ToolRowProps) {
   const { t } = useTranslation()
   const input = usefulToolInput(block.tool?.input) ?? usefulToolInput(block.input)
   const filePath =
@@ -692,6 +698,7 @@ function EditToolItem({
 
   return (
     <FileDiff
+      onOpenChange={onOpenChange}
       tool={toolItemStatusLabel(block.name, running, t)}
       file={<ToolFileName path={filePath} status={status} />}
       lines={lines}
@@ -717,27 +724,27 @@ function EditToolItem({
   )
 }
 
-function ReadToolItem({
-  block,
-}: {
-  block: Extract<StreamBlock, { type: "tool_use" }>
-}) {
+function ReadToolItem({ block, onOpenChange }: ToolRowProps) {
   const { t } = useTranslation()
   const input = usefulToolInput(block.tool?.input) ?? usefulToolInput(block.input)
   const filePath =
     stringInput(input, "file_path") ?? stringInput(input, "path")
   const status = toolResultStatus(block.tool)
   const running = status === "running"
-  const view = running
-    ? undefined
-    : parseFileReadOutput(block.tool?.output)
+  const imageHint = isImageFilePath(filePath)
+  // Known image paths can wait until the collapsed row actually mounts its thumbnail.
+  const previewByPath = imageHint && status === "success"
+  const view = running || previewByPath ? undefined : fileReadView(block.tool)
 
   return (
     <FileRead
+      onOpenChange={onOpenChange}
       tool={toolItemStatusLabel(block.name, running, t)}
       file={<ToolFileName path={filePath} status={status} />}
-      imageHint={isImageFilePath(filePath)}
-      view={view}
+      imageHint={imageHint}
+      view={previewByPath || view?.kind === "image"
+        ? { kind: "image", preview: <TraceImageStrip tools={[block]} /> }
+        : view}
       status={running ? "streaming" : status === "error" ? "error" : "complete"}
       language={languageFromPath(filePath)}
       defaultOpen={false}
@@ -782,6 +789,7 @@ function ProcessRow({
   badge,
   badgeVariant = "outline",
   defaultOpen = false,
+  onOpenChange,
   children,
 }: {
   icon?: React.ReactNode
@@ -789,6 +797,7 @@ function ProcessRow({
   toolStatus?: ToolResultStatus
   badge?: React.ReactNode
   badgeVariant?: "secondary" | "outline" | "destructive"
+  onOpenChange?: (open: boolean) => void
   defaultOpen?: boolean
   children?: React.ReactNode
 }) {
@@ -834,7 +843,10 @@ function ProcessRow({
     <Collapsible
       className="group/process-item"
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        setOpen(next)
+        onOpenChange?.(next)
+      }}
     >
       <Item
         size="sm"

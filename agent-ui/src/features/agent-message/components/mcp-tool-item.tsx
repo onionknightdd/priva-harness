@@ -6,24 +6,33 @@ import { ToolResult } from "@/components/agents/tool-result"
 import { cn } from "@/lib/utils"
 
 import type { StreamBlock } from "../agent-message-data"
-import { DESKTOP_MCP_SERVERS, replToolTitle } from "../computer-tool-data"
-import { mcpToolInputText, type McpToolName } from "../mcp-tool-data"
+import { DESKTOP_MCP_SERVERS } from "../computer-tool-data"
+import { mcpToolInputText, mcpToolTitle, type McpToolName } from "../mcp-tool-data"
 import { StructuredResult } from "./codemode-tool-item"
 import { isToolRunning } from "../tool-activity"
+
+export function McpToolIcon({ name }: { name: McpToolName }) {
+  return DESKTOP_MCP_SERVERS.includes(name.serverName)
+    ? <MousePointerClick aria-hidden="true" className="size-[1em]" />
+    : <span data-slot="mcp-tool-icon" aria-hidden="true" className="block size-[1em] bg-current"
+        style={{ maskImage: `url("${mcpIcon}")`, maskPosition: "center", maskRepeat: "no-repeat", maskSize: "contain" }} />
+}
 
 export function McpToolItem({
   block,
   name,
+  onOpenChange,
 }: {
   block: Extract<StreamBlock, { type: "tool_use" }>
   name: McpToolName
+  onOpenChange?: (open: boolean) => void
 }) {
   const { t } = useTranslation()
   const tool = block.tool
   const status = tool?.backgroundTask?.status === "failed" ? "error"
     : isToolRunning(tool) ? "running" : tool?.ok === false ? "error" : "success"
   const input = mcpToolInputText(block)
-  const title = replToolTitle(block.name, input) ?? `${name.serverName}:${name.toolName}`
+  const title = mcpToolTitle(block, name, input)
   const output = tool?.output
   const copyText = [input, output].filter((text) => text !== undefined && text !== "").join("\n\n")
 
@@ -31,16 +40,8 @@ export function McpToolItem({
     <ToolResult
       tool={null}
       title={title}
-      icon={DESKTOP_MCP_SERVERS.includes(name.serverName) ? (
-        <MousePointerClick aria-hidden="true" className="size-[1em]" />
-      ) : (
-        <span
-          data-slot="mcp-tool-icon"
-          aria-hidden="true"
-          className="block size-[1em] bg-current"
-          style={{ maskImage: `url("${mcpIcon}")`, maskPosition: "center", maskRepeat: "no-repeat", maskSize: "contain" }}
-        />
-      )}
+      icon={<McpToolIcon name={name} />}
+      onOpenChange={onOpenChange}
       status={status}
       defaultOpen={false}
       copyText={copyText || undefined}

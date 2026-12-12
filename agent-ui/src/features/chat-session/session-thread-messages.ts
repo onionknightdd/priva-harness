@@ -126,6 +126,7 @@ function asToolCard(raw: unknown, id: string, fallbackName: string): ToolCard | 
   return {
     id: typeof record.id === "string" ? record.id : id,
     name: typeof record.name === "string" ? record.name : fallbackName,
+    ...(typeof record.parentToolCallId === "string" ? { parentToolCallId: record.parentToolCallId } : {}),
     status,
     ...(record.input === undefined ? {} : { input: record.input }),
     ...(typeof record.inputRaw === "string" ? { inputRaw: record.inputRaw } : {}),

@@ -373,6 +373,7 @@ export function useLightbox<
 
 export type LightboxProps = {
   open: boolean;
+  edgeToEdge?: boolean;
   onClose: () => void;
   src: string;
   alt: string;
@@ -388,6 +389,7 @@ type Landing = { dx: number; dy: number; s: number; o: number; r: number };
 
 function Stage({
   onClose,
+  edgeToEdge = false,
   src,
   alt,
   originRef,
@@ -538,7 +540,15 @@ function Stage({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (zoomed) return;
+        // The frame handles Escape itself. A click on a zoom control moves
+        // focus out of it, so handle the same first Escape here as well.
+        if (zoomed) {
+          if (e.target !== frameRef.current) {
+            e.preventDefault();
+            reset();
+          }
+          return;
+        }
         e.preventDefault();
         onClose();
         return;
@@ -565,7 +575,7 @@ function Stage({
 
     shell.addEventListener("keydown", onKeyDown);
     return () => shell.removeEventListener("keydown", onKeyDown);
-  }, [onClose, zoomed]);
+  }, [onClose, zoomed, frameRef, reset]);
 
   return (
     <div
@@ -610,7 +620,7 @@ function Stage({
               ? { duration: 0 }
               : { filter: { duration: 0.35, ease: EASE } }
           }
-          className="absolute inset-0 flex items-center justify-center p-4 sm:p-14"
+          className={`absolute inset-0 flex items-center justify-center ${edgeToEdge ? "" : "p-4 sm:p-14"}`}
         >
           <motion.img
             ref={contentRef}
@@ -619,7 +629,12 @@ function Stage({
             width={width}
             height={height}
             draggable={false}
-            style={{ x, y, scale, borderRadius: fr }}
+            style={{
+              x, y, scale, borderRadius: fr,
+              ...(edgeToEdge && width && height
+                ? { width: `min(100%, ${100 * width / height}dvh)`, height: "auto" }
+                : {}),
+            }}
             variants={{ away: unwind }}
             exit="away"
             className="max-h-full max-w-full object-contain"

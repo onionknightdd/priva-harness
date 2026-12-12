@@ -1110,11 +1110,10 @@ Vite :15173 -> node_modules/.vite-15173
 
 ### 工作状态加载动效
 
-2026-09-11：按用户截图指定，在消息列表 `WorkingStatusLine` 的“工作中……”左侧显示
-[Beautiful UI Loading State](https://www.beautifului.dev/r/loading-state.json) 的
-Drive 像素动效。共享入口为 `components/ui/loading-state.tsx`；采用 15 × 15px
-的 3 × 3 方格、650ms 透明度循环和 90ms 波纹间隔。图案颜色读取共享 `loading-state`
-token，浅色 / 深色均为 `rgb(77, 159, 240)`（`#4D9FF0`）。
+2026-12-13 更新。消息列表 `WorkingStatusLine` 使用
+[Be UI Agent Progress](https://beui.dev/components/agents/loading-states/agent-progress)
+的 3 × 3 方格。共享入口为 `components/ui/loading-state.tsx`，图案大小 16 × 16px，
+继承状态行文字颜色。九格依次间隔 140ms，缩放与透明度的循环时长为 1550ms。
 文案复用现有工作状态与工具活动摘要，图案置于文字滚动动画之外；回复结束时随状态行
 一同移除。系统或 MotionConfig 要求减少动态效果时，图案保持静态。
 `ThinkingItem` 思考详情标题保持纯文字。
@@ -1177,15 +1176,48 @@ Thinking  2.3s  v
   Thinking content
 ```
 
-通过以下命令安装后，提取 Drive 图案与对应 keyframes 并接入项目主题；
-未使用的演示文案、计时器、视频及 foundation 样式不纳入应用。
-
-```sh
-npx shadcn add https://www.beautifului.dev/r/loading-state.json
-```
-
 浏览器验证入口为 `/tests/agent-preview.html`，工作状态预览可切换开始 / 结束、
 减少动效及深色模式。
+
+### Agent Trace 连续分组（2026-12-13 已确认）
+
+主聊天和 Workspace 子 Agent 的「执行过程」共用 `groupTraceBlocks` 和
+`TraceGroupView`，Workflow 详情沿用原来的展示。正文由 `assistantPieces`
+一次划分。过程中的相邻文本按块逐条显示，最后的回答在总 Trace 外。流式运行时
+总摘要仍吸顶，完成后默认收起，有在途后台任务时沿用原来的展开规则。
+
+```text
+WorkingStatusLine
+  Skill
+  Text
+  Tools (expanded)
+  | Read
+  | Bash
+  |   output
+  | MCP
+  Text
+  Images (expanded)
+  | [wide][tall][wide] ...
+  Compact
+  Agent / Workflow
+Answer
+```
+
+- 每次明确的 Skill 调用独立展示。读取 SKILL.md 属于普通 Read。思考、文本、
+  图片块、子 Agent 来信、任务通知、压缩和专用卡片会中断分组。Codemode 的子工具
+  留在父卡片内。任务计划和 StructuredOutput 不占行。
+- 相邻普通工具与外部 MCP 组合。首个调用直接展示，第二个到来时默认折叠为组。
+  手动打开的单个工具保留展开状态。组展开后，整段内容共用一条左侧竖线，
+  跨越行间距和工具详情，到组末结束。组内各工具保持自己的折叠和复制行为。
+- 折叠运行组参考 [Be UI Reasoning Text 的 Swap](https://beui.dev/components/agents/loading-states/reasoning-text)。
+  最新在途调用占一整行，上一项向上移动并在渐变区保留约三分之一行。
+  由工具调用变化驱动，200ms ease-out，减少动效时直接替换。全部结束或历史回放时显示
+  调用总数和失败数。组计数与整条消息的分类统计独立。
+- Read 读取图片、image_read 及其 MCP 别名连续出现时默认展开图片组。单次读取
+  使用原工具行，展开后与图片组共用同一预览。缩略图高 80px，宽度随原图比例变化，边框覆盖在图像边缘，
+  不裁切、不加内边距。图片可横向滚动，点击或按 Enter 打开共享 Lightbox。
+  普通 Read 的信息按钮在图下显示路径。image_read 的信息按钮在图上显示输入，
+  在图下显示模型输出。生成及编辑图片继续使用各自的卡片。
 
 ### 权限审批与回答问题
 
@@ -1217,7 +1249,7 @@ AgentCode、Collapsible 和主题 token；上游演示用 Button / foundation �
 与紧凑后的行高对齐。
 协议和 provider 差异见 [权限审批与问答](agent-interactions.md)。
 
-2026-09-11：已回答摘要使用 `ml-auto` 整体右对齐，块内文字左对齐，保留原有
+问答摘要在收起和展开时均与 Trace 工具行左边缘对齐，块内文字左对齐，保留原有
 展开 / 收起入口。外层使用透明底色、`border-border` 细框、共享圆角和 `px-3 py-2`
 内边距。使用 `w-max min-w-0 max-w-full` 让宽度由最长一行内容加边距决定，
 并限制在消息区内；超长文本自动换行。
@@ -1233,18 +1265,18 @@ AgentCode、Collapsible 和主题 token；上游演示用 Button / foundation �
 到对应消息；不能把英文工具回执反向解析成答案。原始答案保留标点、空白和换行。
 摘要出现时做 150 ms 淡入。
 展开 / 收起复用 Base UI Collapsible 的按钮语义，由 Motion 驱动：外框使用布局
-transform 过渡；正文通过带 20% 柔边的斜向 alpha 遮罩显隐，从右上的收起区域向
-左下展开，收起时反向推进。外框、遮罩、箭头和后续消息共用
+transform 过渡；正文通过带 20% 柔边的斜向 alpha 遮罩显隐，从左上的收起区域向
+右下展开，收起时反向推进。外框、遮罩、箭头和后续消息共用
 `questionSummaryTransition`：展开 180 ms、收起 120 ms，使用共享 `EASE_OUT`，
 同时开始和结束。卡片自身持续 `overflow-hidden`，使正文在所有中间帧都裁剪在
 当前外框内；标题栏保持可见，不逐帧动画宽高、不缩放正文文字，连续点击可反向。
-正文使用 `AnimatePresence mode="popLayout"` 并向右锚定，退出时立即释放布局占位；
+正文使用 `AnimatePresence mode="popLayout"` 并向左锚定，退出时立即释放布局占位；
 退出节点自身同时保留 `absolute`，防止临时样式清理后重新占位并触发末尾回弹。
-外框从右上角缩放，按钮的命中区域同步缩放；标题和箭头分别做位置补偿，保持文字
+外框从左上角缩放，按钮的命中区域同步缩放；标题和箭头分别做位置补偿，保持文字
 与图标尺寸，箭头保持右侧锚定，避免点击区域提前缩窄导致指针变化。
 正文遮罩、外框收起及后续内容移动同时开始、同时结束。退出中的正文立即设为
 `inert` 和 `aria-hidden`，完成淡出后卸载；键盘与辅助技术触发、
-减少动态效果模式下立即切换。保留右对齐、最长文本决定宽度和现有状态图标。
+减少动态效果模式下立即切换。保留由最长文本决定的宽度和现有状态图标。
 问题摘要与同一消息流共用 Motion `LayoutGroup`；后续工具行、正文、操作栏和后续
 消息只做位置过渡，与卡片采用相同的 180 / 120 ms 节奏。滚动容器通过 `layoutScroll`
 参与测量，滚动校正优先锚定 `data-layout-scroll-anchor` 标记的外层工具行，避免将
@@ -2528,25 +2560,33 @@ Agent message 内容区域
 执行中显示扫描，成功 / 失败及减少动态效果时保持静止；`image_edit` 使用 Lucide
 Images。两者均覆盖 MCP 别名，图标复用工具行尺寸并作为装饰元素隐藏于辅助技术。
 中文名称固定为“查看图片 / 编辑图片 / 创建图片”，执行状态由旁边的状态图标表示。
-查看图片展开后依次显示输入 `prompt`、输入图片缩略图（点击打开灯箱）和模型输出。
-相对图片路径根据当前会话的工作目录解析。执行中显示流式模型内容，结束后保留展开状态；
-历史记录中的完成项默认折叠。
+展开单个查看图片工具后先显示缩略图。单图和图片组均复用
+[TraceImageStrip](../agent-ui/src/features/agent-message/components/trace-image-strip.tsx)。
+点击信息按钮后，在整排图片上方展示当前图片路径和输入提示词，下方展示模型输出或错误。
+同一组同时只展示一张图的详情，点击其他信息按钮切换，再点当前按钮收起。
+相对图片路径按当前会话工作目录解析。执行中可查看流式内容，结束后保留展开状态。
+历史记录中的单个工具默认折叠。普通 Read 的内联图片按工具实例和输出内容复用解析结果，
+切换信息按钮时保留缩略图和横向滚动位置。
 
 ```text
 image_read / MCP alias -> AnalyzingImage -> running: scan / settled: static
 image_edit / MCP alias -> Images
 
 [AnalyzingImage] 查看图片 / 状态           v
-  prompt
-  用户输入的指令
-  +---------------------------------------+
-  | 输入图片缩略图 -> 点击 / Enter -> 灯箱 |
-  +---------------------------------------+
-  模型输出
+  输入                       (i 展开时)
+  文件路径、用户输入的指令
+  [缩略图 i] -> 点击 / Enter -> 灯箱
+  模型输出                   (i 展开时)
   模型内容 / 原始报错
+
+已查看 N 张图像                             v
+  | 输入、路径和提示词       (选中 image_read)
+  | [图 i] [图 i] [图 i] ...
+  | 模型输出 / 原始报错      (选中 image_read)
+  | 或文件路径               (选中 Read)
 ```
 
-Bash / shell 按用户最新要求恢复既有 Lucide SquareTerminal 图标。
+Bash / shell 的工具行和折叠组使用同一个 Qingicon `QiRectangleTerminalAi` 图标。
 AnalyzingImage 通过 `agent-ui/components.json` 的 registry 安装：
 `npx shadcn@latest add @loading-ui/analyzing-image`。
 本地补充 `active` 和减少动态效果控制，更新上游组件时须保留这些行为。
@@ -3153,6 +3193,13 @@ Context Usage               ×
 发送后先显示“等待压缩”，对应 run 开始才显示“会话压缩中”；失败与停止继续使用
 同一分隔线，原因通过共享 Tooltip 展示。只在实际压缩中显示 spinner / shimmer。
 压缩完成不结束 assistant 回复，回复状态仍由 run 生命周期决定。
+
+2026-12-13 更新。上述位置为原始记录位置。主聊天在分轮时将 Runner 生成的
+`compact:` 自动压缩标记及邻接的续答投影到同一轮 Trace，保留开始时间、原始顺序
+和最后回复的分支入口。Pi 从磁盘加载的原生压缩记录没有保存触发原因，只有夹在
+两段助手回复之间且后段为续答的原生标记才合入 Trace。
+用户提交的 `/compact` 继续以独立分隔线展示。两种形式都
+保留摘要展开和失败提示。
 
 ```text
 已有消息
@@ -4083,7 +4130,7 @@ Mermaid 浏览器回归：打开 `/tests/components/ai-elements/mermaid-browser.
 跳过和断线重连，避免访问真实模型。追加 `?zh&dark&reduced-motion`，并使用 390px
 视口检查中文、深色、减少动态效果和窄屏；**Show question / Show tool approval**
 可单独查看卡片。用真实 Tab / Enter 验证选择与翻题。
-**Show answered** 展示已回答摘要；检查包含收起 / 展开时与用户气泡右边缘对齐、
+**Show answered** 展示已回答摘要；检查包含收起 / 展开时与 Trace 工具行左边缘对齐、
 中性外框与状态图标、最长文本决定宽度、Markdown 引用与行内格式、CSS 回答前缀、
 问题间空白间距和窄屏无横向溢出，以及斜向柔边显隐与外框缩放同步、所有中间帧
 正文都在外框内、末尾无回弹和连续切换可反向。
@@ -4102,15 +4149,27 @@ Node 入口：
 ./services/agent-runner/ts/node_modules/.bin/tsx --tsconfig agent-ui/tsconfig.app.json --test agent-ui/tests/features/agent-message/sticky-freeze.test.ts
 ```
 
+Trace 分组回归从仓库根目录运行
+
+```sh
+./services/agent-runner/ts/node_modules/.bin/tsx --tsconfig agent-ui/tsconfig.app.json --test agent-ui/tests/features/agent-message/trace-groups.test.ts
+```
+
+在 `agent-ui/` 运行 `npm run dev -- --host 127.0.0.1`，打开
+`/tests/features/agent-message/trace-groups-browser.html` 并点击 **Run checks**。
+覆盖单工具升级、详情保留、连续文本、自动压缩、轨道、滚轮、单图和组图等高贴边、
+信息按钮切换与收起、子 Agent 分组。
+另用 390px 宽度和 `?dark&reduced-motion` 验证窄屏。
+
 图片工具卡片浏览器回归：在 `agent-ui/` 运行
 `npm run dev -- --config tests/features/agent-message/image-tools-browser.config.ts --host 127.0.0.1`，
 打开 `http://127.0.0.1:5175/tests/features/agent-message/image-tools-browser.html` 并点击
 **Run image tool checks**。独立服务使用自己的依赖缓存和合成图片，覆盖加载、
-生成占位、原始错误、预览重试、灯箱关闭及焦点恢复，同时覆盖 Read 的 prompt、
-相对图片路径与模型输出、Edit 的原图选择、并排 / 滑杆模式、键盘端点、运行中转为
+生成占位、原始错误、预览重试、灯箱关闭及焦点恢复，同时覆盖 image_read 的信息按钮、
+图上输入与图下输出、相对路径、混合图片组的选择切换、Edit 的原图选择、并排 / 滑杆模式、键盘端点、运行中转为
 完成、对比图片重载、图片上方文件名链接、Read / Edit 的图标映射、MCP 别名、扫描停止，
 横图 / 竖图 / 小图的自适应宽度、消息及并排列宽约束、单像素正反向拖动与裁切同步，
-以及 Bash / shell 恢复 SquareTerminal。追加 `?zh&dark&reduced-motion`
+以及 Bash / shell 的终端图标。追加 `?zh&dark&reduced-motion`
 检查中文、深色和图标的减少动态效果分支；使用 390px 视口及真实 Tab / Enter / Esc
 检查窄屏与键盘操作。数据回归包含在 Agent message 的 `*.test.ts` 命令中。
 

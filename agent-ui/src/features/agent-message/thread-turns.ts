@@ -1,4 +1,5 @@
-import type { AgentThreadMessage } from "./agent-message-data"
+import type { RunHarnessId } from "../sidebar/header/harness-options"
+import { textFromBlocks, type AgentThreadMessage, type StreamBlock } from "./agent-message-data"
 import { isUserMessageBubble } from "./user-message-rail"
 
 export type ThreadTurn = {
@@ -8,20 +9,41 @@ export type ThreadTurn = {
 }
 
 export function groupThreadTurns(
-  messages: readonly AgentThreadMessage[]
+  messages: readonly AgentThreadMessage[],
+  harness?: RunHarnessId | null
 ): ThreadTurn[] {
   const turns: ThreadTurn[] = []
 
-  for (const message of messages) {
+  for (let index = 0; index < messages.length; index++) {
+    const message = messages[index]
     const id = message.renderId ?? message.id
+    const turn = turns.at(-1)
+    if (turn && message.compact && message.role === "user" && !message.attachments?.length) {
+      const previous = turn.replies.at(-1)
+      const following = messages[index + 1]
+      const before = previous?.status === "error" ? undefined : previous
+      const after = following?.role === "assistant" && following.status !== "error" &&
+        following.blocks?.[0]?.type !== "task_notification" ? following : undefined
+      // The live runner retains compact: as the render ID on reconciliation.
+      // A cold Pi replay has only a native entry ID, with no reason saved.
+      // Only an actual continuation distinguishes that case from /compact.
+      const generated = id.startsWith("compact:") || message.id.startsWith("compact:")
+      const continued = harness === "pi" && id === message.transcriptUuid &&
+        message.content === "/compact" && before && after
+      if ((generated && (before || after)) || continued) {
+        if (before) turn.replies.pop()
+        if (after) index++
+        turn.replies.push(joinCompactTrace(before, { type: "compact", blockId: id, index: 0, compact: message.compact }, after))
+        continue
+      }
+    }
     if (message.role === "user") {
       turns.push({ id, user: message, replies: [] })
       continue
     }
 
-    const current = turns.at(-1)
-    if (current) {
-      current.replies.push(message)
+    if (turn) {
+      turn.replies.push(message)
       continue
     }
 
@@ -29,6 +51,32 @@ export function groupThreadTurns(
   }
 
   return turns
+}
+
+function replyBlocks(message?: AgentThreadMessage): StreamBlock[] {
+  if (!message) return []
+  if (message.blocks?.length) return [...message.blocks].sort((a, b) => a.index - b.index)
+  return message.content.trim() ? [{ type: "text", blockId: message.id, index: 0, text: message.content }] : []
+}
+
+// This is a presentation-only projection. Keep the last reply's fork target
+// and the original start time. Continuations can restart block numbering.
+function joinCompactTrace(before: AgentThreadMessage | undefined, marker: StreamBlock, after?: AgentThreadMessage): AgentThreadMessage {
+  const reply = after ?? before!
+  const first = before ?? reply
+  const blocks = [...replyBlocks(before), marker, ...replyBlocks(after).map((block) => ({
+    ...block, blockId: `${reply.id}:${block.blockId}`,
+  }))].map((block, index) => ({ ...block, index }))
+  return {
+    ...reply,
+    renderId: first.renderId ?? first.id,
+    createdAt: first.createdAt,
+    blocks,
+    content: textFromBlocks(blocks),
+    interactions: [...before?.interactions ?? [], ...after?.interactions ?? []],
+    nestedAgents: [...before?.nestedAgents ?? [], ...after?.nestedAgents ?? []],
+    workflows: [...before?.workflows ?? [], ...after?.workflows ?? []],
+  }
 }
 
 /**

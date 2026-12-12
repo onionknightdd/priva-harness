@@ -2,15 +2,14 @@ import { ImageIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 import { ToolResult } from "@/components/agents/tool-result"
-import { MessageResponse } from "@/components/ai-elements/message"
 import { AnalyzingImage } from "@/components/loading-ui/analyzing-image"
 import { Skeleton } from "@/components/ui/skeleton"
-import { resolveAgainstCwd } from "@/lib/file-path"
 
 import { imageOutputPath, imageToolInput, imageToolString, type ImageToolBlock } from "../image-tool-data"
 import { isToolRunning, toolItemStatusLabel } from "../tool-activity"
 import { ImageToolPreview } from "./image-tool-preview"
 import { QuoteSelectable } from "./quote-selectable"
+import { ImageReadPreviews } from "./trace-image-strip"
 
 export function ImageGenToolItem({ block }: { block: ImageToolBlock }) {
   const { t } = useTranslation()
@@ -62,13 +61,8 @@ export function ImageGenToolItem({ block }: { block: ImageToolBlock }) {
 
 export function ImageReadToolItem({ block, cwd }: { block: ImageToolBlock; cwd: string }) {
   const { t } = useTranslation()
-  const input = imageToolInput(block)
-  const prompt = imageToolString(input, "prompt")
-  const imagePath = imageToolString(input, "image_path")
-  const path = imagePath ? resolveAgainstCwd(imagePath, cwd) : ""
   const running = isToolRunning(block.tool)
   const status = running ? "running" : block.tool?.ok === false ? "error" : "success"
-  const output = block.tool?.output ?? ""
 
   return (
     <ToolResult
@@ -80,31 +74,9 @@ export function ImageReadToolItem({ block, cwd }: { block: ImageToolBlock; cwd: 
       collapseOnComplete={false}
       framed={false}
       maxHeight={560}
-      contentClassName="min-w-0 space-y-3 py-1"
+      contentClassName="min-w-0 py-1"
     >
-      <QuoteSelectable>
-        <dl className="text-sm">
-          <dt className="text-xs text-muted-foreground">prompt</dt>
-          <dd className="mt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{prompt || t("agentMessage.imageTools.inputPending")}</dd>
-        </dl>
-      </QuoteSelectable>
-      {path ? <ImageToolPreview path={path} alt={prompt || t("agentMessage.toolItem.imageReadDone")} /> : null}
-      <div className="min-w-0 space-y-1">
-        <p className="text-xs text-muted-foreground">{t("agentMessage.imageTools.modelOutput")}</p>
-        <QuoteSelectable>
-          {status === "error" ? (
-            <p role="alert" className="whitespace-pre-wrap break-words text-sm text-destructive [overflow-wrap:anywhere]">{output || t("agentMessage.toolFailed")}</p>
-          ) : output ? (
-            <MessageResponse mode={running ? "streaming" : "static"} isAnimating={running} className="min-w-0 break-words text-sm [overflow-wrap:anywhere]">
-              {output}
-            </MessageResponse>
-          ) : running ? (
-            <Skeleton className="h-5 w-2/3 motion-reduce:animate-none" role="status"><span className="sr-only">{t("agentMessage.toolRunning")}</span></Skeleton>
-          ) : (
-            <p className="text-sm text-muted-foreground">{t("agentMessage.imageTools.emptyOutput")}</p>
-          )}
-        </QuoteSelectable>
-      </div>
+      <ImageReadPreviews tools={[block]} cwd={cwd} />
     </ToolResult>
   )
 }

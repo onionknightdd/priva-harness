@@ -9,7 +9,8 @@ import { MessageResponse } from "@/components/ai-elements/message"
 import { Button } from "@/components/ui/button"
 import { WorkflowStatusPill } from "@/features/agent-message/components/workflow-status"
 import { AgentToolSummary } from "@/features/agent-message/components/agent-tool-item"
-import { TextItem, ThinkingItem, ToolItem, ImageItem } from "@/features/agent-message/components/assistant-process"
+import { TextItem, ThinkingItem, ToolItem, ImageItem, TraceToolRun } from "@/features/agent-message/components/assistant-process"
+import { groupTraceBlocks } from "@/features/agent-message/trace-groups"
 import { isAgentTool } from "@/features/agent-message/agent-tool-data"
 import type { AgentToolView } from "@/features/agent-message/agent-tool-data"
 import type { WorkspaceAgentTarget } from "../use-workspace-workflow"
@@ -67,12 +68,7 @@ function AgentDetail({ agent, agents, onSelectAgent, initialTab, notificationId 
   }, [agent.blocks, agent.inbox, tab])
   const notification = agent.notifications.find((item) => item.id === notificationId)
   const output = notification ? notification.task.result : agent.output ?? (!agent.backgroundTask && agent.state === "completed" ? agent.blocks.filter((block) => block.type === "text").at(-1)?.text : undefined)
-  const blocks = agent.blocks.filter((block) => block.type !== "tool_use" || block.name.toLowerCase() !== "structuredoutput")
-  const timeline = agent.blocks.flatMap((block, index) => [
-    ...agent.inbox.filter((item) => item.afterBlockCount === index).map((item, messageIndex) => ({ key: `message-${index}-${messageIndex}`, item, block: undefined })),
-    { key: block.blockId, block, item: undefined },
-  ])
-  const trailing = agent.inbox.filter((item) => item.afterBlockCount === undefined || item.afterBlockCount >= agent.blocks.length)
+  const timeline = groupTraceBlocks(agent.blocks, agent.inbox)
   return (
     <section aria-label={agent.label} className="min-w-0">
       <header className="bg-muted/40 px-3 py-2">
@@ -97,20 +93,21 @@ function AgentDetail({ agent, agents, onSelectAgent, initialTab, notificationId 
             className="h-72 overflow-y-auto overscroll-contain px-3 py-2 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
             onScroll={(event) => { if (value === "process") { const area = event.currentTarget; follow.current = area.scrollHeight - area.scrollTop - area.clientHeight < 24 } }}>
             {value === "process" ? <div className="space-y-2">
-              {timeline.map(({ key, block, item }) => {
-                if (item) return <Delivery key={key} body={item.body} sender={item.senderName} />
-                if (!block || !blocks.includes(block)) return null
+              {timeline.map((entry) => {
+                if (entry.kind === "delivery") return <Delivery key={entry.key} body={entry.item.body} sender={entry.item.senderName} />
+                if (entry.kind !== "item") return <TraceToolRun key={entry.tools[0].id} group={entry} live={agent.state === "running"} />
+                const { block } = entry
+                const key = block.blockId
                 if (block.type === "text") return <TextItem key={key} text={block.text} />
                 if (block.type === "thinking") return <ThinkingItem key={key} text={block.text} durationMs={block.durationMs} startedAt={block.startedAt} running={agent.state === "running" && block.durationMs === undefined && agent.blocks.at(-1)?.blockId === block.blockId} defaultOpen={true} />
                 if (block.type === "image") return <ImageItem key={key} block={block} defaultOpen={true} />
                 if (block.type === "tool_use") {
                   const child = isAgentTool(block.name) ? agents.find((item) => item.id === block.id) : undefined
-                  return child ? <AgentToolSummary key={key} agent={child} onOpen={() => onSelectAgent(child.id)} /> : <ToolItem key={key} block={block} />
+                  return child ? <AgentToolSummary key={key} agent={child} onOpen={() => onSelectAgent(child.id)} /> : <ToolItem key={key} block={block} blocks={agent.blocks} />
                 }
                 return null
               })}
-              {trailing.map((item, index) => <Delivery key={`trailing-${index}`} body={item.body} sender={item.senderName} />)}
-              {!timeline.length && !trailing.length ? <p className="text-xs text-muted-foreground">{t("agentMessage.workflowUI.noContent")}</p> : null}
+              {!timeline.length ? <p className="text-xs text-muted-foreground">{t("agentMessage.workflowUI.noContent")}</p> : null}
             </div> : <MessageResponse mode="static" className="text-sm">{(value === "prompt" ? agent.prompt : output) ?? t("agentMessage.workflowUI.noContent")}</MessageResponse>}
           </div>
         </TabsContent>)}

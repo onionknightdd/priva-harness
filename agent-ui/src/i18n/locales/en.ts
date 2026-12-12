@@ -96,7 +96,6 @@ export const en = {
     fileChanges: "File changes",
     readingFile: "Reading file",
     fileRead: "File read",
-    viewImage: "View image",
     viewNamedImage: "View {{name}}",
   },
   breadcrumb: {
@@ -420,6 +419,14 @@ export const en = {
       sourceNumber: "Original {{number}}",
       comparePosition: "Original and result divider",
       compareValue: "Original image {{value}}% visible",
+    },
+    trace: {
+      toolsRunning: "Using {{count}} tools",
+      toolsDone: "Used {{count}} tools",
+      imagesRunning: "Viewing {{count}} images",
+      imagesDone: "Viewed {{count}} images",
+      failures: ", {{count}} failed",
+      imageDetails: "Show image read details for {{name}}",
     },
     toolSummary: {
       separator: ", ",

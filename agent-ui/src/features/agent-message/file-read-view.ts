@@ -1,6 +1,13 @@
-import type { FileReadView } from "@/components/agents/file-read"
+import type { ToolCard } from "./agent-message-data"
 
 const IMAGE_PATH = /\.(png|jpe?g|gif|webp|bmp|svg)$/i
+
+type ReadImage = { kind: "image"; src: string }
+type ReadText = { kind: "text"; content: string; startLine: number }
+
+// Grouping, the thumbnail and its info panel share one potentially large payload.
+// Release it with the tool and invalidate it if a stream replaces its output.
+const imageCache = new WeakMap<ToolCard, { output: string; view: ReadImage }>()
 
 export function isImageFilePath(path: string | undefined): boolean {
   if (path === undefined) {
@@ -13,12 +20,12 @@ export function isImageFilePath(path: string | undefined): boolean {
   return IMAGE_PATH.test(trimmed)
 }
 
-export function parseFileReadOutput(
-  output: string | undefined
-): FileReadView | undefined {
-  if (output === undefined) {
-    return undefined
-  }
+export function fileReadView(tool: ToolCard | undefined): ReadText | ReadImage | undefined {
+  if (!tool?.output) return undefined
+  const output = tool.output
+  const cached = imageCache.get(tool)
+  if (cached?.output === output) return cached.view
+  if (cached) imageCache.delete(tool)
   const trimmed = output.trim()
   if (trimmed === "") {
     return undefined
@@ -42,15 +49,10 @@ export function parseFileReadOutput(
         if (record.b64 === "") {
           return undefined
         }
-        return {
-          kind: "image",
-          mime: typeof record.mime === "string" ? record.mime : "image/png",
-          b64: record.b64,
-          ...(typeof record.width === "number" ? { width: record.width } : {}),
-          ...(typeof record.height === "number"
-            ? { height: record.height }
-            : {}),
-        }
+        const mime = typeof record.mime === "string" ? record.mime : "image/png"
+        const view: ReadImage = { kind: "image", src: `data:${mime};base64,${record.b64}` }
+        imageCache.set(tool, { output, view })
+        return view
       }
     }
   } catch {
