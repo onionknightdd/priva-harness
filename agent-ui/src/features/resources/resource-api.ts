@@ -3,7 +3,7 @@ export type ResourceHarness = "claude" | "pi"
 export type ResourceQuery = { harness: ResourceHarness; cwd?: string }
 export type ResourceSource = {
   id: string; harness: ResourceHarness; scope: "global" | "project" | "local"
-  origin: string; label: string; path: string; cwd: string | null; writable: boolean; canAdd: boolean
+  origin: string; label: string; path: string; cwd: string | null; writable: boolean; canAdd: boolean; level?: string
 }
 export type Skill = {
   id: string; sourceId: string; name: string; description: string; path: string; filePath: string

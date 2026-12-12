@@ -142,4 +142,127 @@ describe('subagent and memory resources', () => {
     await expect(service.memory.update(query, detail.id, 'Replace', detail.revision)).rejects.toMatchObject({ statusCode: 403 })
     expect(await readFile(join(root, 'elsewhere.md'), 'utf8')).toBe('Keep this')
   })
+
+  it('discovers Claude AGENTS.md instructions with fallback, ancestor, symlink and edit semantics', async () => {
+    // Pure AGENTS.md project: active by default (claude-md-or-agents-md), editable, and no missing CLAUDE.md placeholder.
+    await file(join(cwd, 'AGENTS.md'), 'Project agents instructions')
+    await file(join(cwd, '.claude/AGENTS.md'), 'Nested claude-dir agents instructions')
+    const query = { harness: 'claude' as const, cwd }
+    let items = (await service.memory.list(query)).groups.flatMap((group) => group.items)
+    expect(items.find((item) => item.path === join(cwd, 'CLAUDE.md'))).toBeUndefined()
+    const agents = required(items.find((item) => item.path === join(cwd, 'AGENTS.md')))
+    const nestedAgents = required(items.find((item) => item.path === join(cwd, '.claude/AGENTS.md')))
+    expect(agents).toMatchObject({ exists: true, enabled: true, canDelete: false })
+    expect(nestedAgents).toMatchObject({ exists: true, enabled: true, canDelete: false })
+    const detail = await service.memory.get(query, agents.id)
+    await service.memory.update(query, detail.id, 'Updated agents instructions', detail.revision)
+    expect(await readFile(join(cwd, 'AGENTS.md'), 'utf8')).toBe('Updated agents instructions')
+
+    // Empty project still exposes an uncreated CLAUDE.md placeholder.
+    const emptyItems = (await service.memory.list({ harness: 'claude', cwd: other })).groups.flatMap((group) => group.items)
+    expect(emptyItems.find((item) => item.path === join(other, 'CLAUDE.md'))).toMatchObject({ exists: false, enabled: true })
+
+    // Adding a separate CLAUDE.md in the project shadows AGENTS.md under default fallback mode.
+    await file(join(cwd, 'CLAUDE.md'), 'Project claude instructions')
+    items = (await service.memory.list(query)).groups.flatMap((group) => group.items)
+    expect(items.find((item) => item.path === join(cwd, 'CLAUDE.md'))?.enabled).toBe(true)
+    expect(items.find((item) => item.path === join(cwd, 'AGENTS.md'))?.enabled).toBe(false)
+    expect(items.find((item) => item.path === join(cwd, '.claude/AGENTS.md'))?.enabled).toBe(false)
+
+    // Ancestor CLAUDE.md also shadows a child project's AGENTS.md under default fallback mode.
+    const nested = join(cwd, 'packages/web')
+    await mkdir(nested, { recursive: true })
+    await file(join(nested, 'AGENTS.md'), 'Nested package agents')
+    const nestedItems = (await service.memory.list({ harness: 'claude', cwd: nested })).groups.flatMap((group) => group.items)
+    expect(nestedItems.find((item) => item.path === join(cwd, 'CLAUDE.md'))?.enabled).toBe(true)
+    expect(nestedItems.find((item) => item.path === join(nested, 'AGENTS.md'))?.enabled).toBe(false)
+
+    // When CLAUDE.md is a symlink to AGENTS.md in the same directory, collapse the alias onto the editable target file.
+    await file(join(other, 'AGENTS.md'), 'Canonical instructions')
+    await symlink(join(other, 'AGENTS.md'), join(other, 'CLAUDE.md'))
+    await mkdir(join(other, '.claude'), { recursive: true })
+    await symlink(join(other, 'AGENTS.md'), join(other, '.claude/CLAUDE.md'))
+    for (const harness of ['claude', 'pi'] as const) {
+      const linkedQuery = { harness, cwd: other }
+      const linkedItems = (await service.memory.list(linkedQuery)).groups.flatMap((group) => group.items)
+      expect(linkedItems.find((item) => item.path === join(other, 'CLAUDE.md'))).toBeUndefined()
+      expect(linkedItems.find((item) => item.path === join(other, '.claude/CLAUDE.md'))).toBeUndefined()
+      const targetAgents = required(linkedItems.find((item) => item.path === join(other, 'AGENTS.md')))
+      expect(targetAgents.enabled).toBe(true)
+      expect((await service.memory.get(linkedQuery, targetAgents.id)).source.writable).toBe(true)
+    }
+
+    // Reverse alias (AGENTS.md -> CLAUDE.md) collapses onto CLAUDE.md and preserves active status in both Claude and Pi.
+    const reverse = join(root, 'reverse')
+    await mkdir(join(reverse, '.git'), { recursive: true })
+    await file(join(reverse, 'CLAUDE.md'), 'Canonical claude instructions')
+    await symlink(join(reverse, 'CLAUDE.md'), join(reverse, 'AGENTS.md'))
+    for (const harness of ['claude', 'pi'] as const) {
+      const reverseQuery = { harness, cwd: reverse }
+      const reverseItems = (await service.memory.list(reverseQuery)).groups.flatMap((group) => group.items)
+      expect(reverseItems.find((item) => item.path === join(reverse, 'AGENTS.md'))).toBeUndefined()
+      const targetClaude = required(reverseItems.find((item) => item.path === join(reverse, 'CLAUDE.md')))
+      expect(targetClaude.enabled).toBe(true)
+      expect((await service.memory.get(reverseQuery, targetClaude.id)).source.writable).toBe(true)
+    }
+  })
+
+  it('respects Claude cc-plugin-agents-md instructionFiles modes, legacy options, plugin disablement and shared ancestors', async () => {
+    await file(join(claudeDir, 'CLAUDE.md'), 'User instructions')
+    await file(join(claudeDir, 'rules/user-rule.md'), 'User rule')
+    await file(join(root, 'AGENTS.md'), 'Shared ancestor agents')
+    await file(join(cwd, 'CLAUDE.md'), 'Project claude')
+    await file(join(cwd, 'AGENTS.md'), 'Project agents')
+    await file(join(cwd, '.claude/rules/project-rule.md'), 'Project rule')
+    await file(join(other, 'AGENTS.md'), 'Other agents only')
+
+    // Multi-project browsing keeps shared ancestor AGENTS.md enabled when at least one project activates it.
+    const multiItems = (await service.memory.list({ harness: 'claude' })).groups.flatMap((group) => group.items)
+    expect(multiItems.find((item) => item.path === join(root, 'AGENTS.md'))?.enabled).toBe(true)
+
+    const query = { harness: 'claude' as const, cwd }
+    // User tier claude-md-and-agents-md activates both; untrusted project-tier pluginConfigs is ignored.
+    await file(join(claudeDir, 'settings.json'), JSON.stringify({
+      pluginConfigs: { 'cc-plugin-agents-md@builtin': { options: { instructionFiles: 'claude-md-and-agents-md' } } },
+    }))
+    await file(join(cwd, '.claude/settings.json'), JSON.stringify({
+      pluginConfigs: { 'cc-plugin-agents-md@builtin': { options: { instructionFiles: 'managed-only' } } },
+    }))
+    let items = (await service.memory.list(query)).groups.flatMap((group) => group.items)
+    expect(items.find((item) => item.path === join(cwd, 'CLAUDE.md'))?.enabled).toBe(true)
+    expect(items.find((item) => item.path === join(cwd, 'AGENTS.md'))?.enabled).toBe(true)
+
+    // Disabling the built-in plugin via enabledPlugins (including alias) falls back to claude-md only.
+    await file(join(other, '.claude/settings.json'), JSON.stringify({
+      enabledPlugins: { 'agents-md@builtin': false },
+    }))
+    const disabledItems = (await service.memory.list({ harness: 'claude', cwd: other })).groups.flatMap((group) => group.items)
+    expect(disabledItems.find((item) => item.path === join(other, 'AGENTS.md'))?.enabled).toBe(false)
+
+    // User tier claude-md disables AGENTS.md even when a project has no CLAUDE.md.
+    await file(join(claudeDir, 'settings.json'), JSON.stringify({
+      pluginConfigs: { 'agents-md@builtin': { options: { instructionFiles: 'claude-md' } } },
+    }))
+    await file(join(other, '.claude/settings.json'), JSON.stringify({}))
+    const claudeOnlyItems = (await service.memory.list({ harness: 'claude', cwd: other })).groups.flatMap((group) => group.items)
+    expect(claudeOnlyItems.find((item) => item.path === join(other, 'AGENTS.md'))?.enabled).toBe(false)
+
+    // Legacy projectInstructions: "both" maps to claude-md-and-agents-md.
+    await file(join(claudeDir, 'settings.json'), JSON.stringify({
+      pluginConfigs: { 'cc-plugin-agents-md@builtin': { options: { projectInstructions: 'both' } } },
+    }))
+    items = (await service.memory.list(query)).groups.flatMap((group) => group.items)
+    expect(items.find((item) => item.path === join(cwd, 'AGENTS.md'))?.enabled).toBe(true)
+
+    // managed-only marks user, project, rules and AGENTS.md inactive.
+    await file(join(claudeDir, 'settings.json'), JSON.stringify({
+      pluginConfigs: { 'cc-plugin-agents-md@builtin': { options: { instructionFiles: 'managed-only' } } },
+    }))
+    items = (await service.memory.list(query)).groups.flatMap((group) => group.items)
+    expect(items.find((item) => item.path === join(claudeDir, 'CLAUDE.md'))?.enabled).toBe(false)
+    expect(items.find((item) => item.path === join(claudeDir, 'rules/user-rule.md'))?.enabled).toBe(false)
+    expect(items.find((item) => item.path === join(cwd, 'CLAUDE.md'))?.enabled).toBe(false)
+    expect(items.find((item) => item.path === join(cwd, 'AGENTS.md'))?.enabled).toBe(false)
+    expect(items.find((item) => item.path === join(cwd, '.claude/rules/project-rule.md'))?.enabled).toBe(false)
+  })
 })

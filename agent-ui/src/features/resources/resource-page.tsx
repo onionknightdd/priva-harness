@@ -1,19 +1,16 @@
 import * as React from "react"
-import { ArrowLeftIcon, CableIcon, ChevronRightIcon, LockKeyholeIcon } from "lucide-react"
+import { ArrowLeftIcon, CableIcon, LockKeyholeIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 import { ResourceListHeader } from "./resource-list-header"
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { collapsePanel } from "@/lib/surfaces"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
-import { Separator } from "@/components/ui/separator"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useHarness } from "@/features/sidebar/header/harness-context"
 import { cn } from "@/lib/utils"
 import { filterResourceGroups, groupResourcesByProject, resourceSourceLabel, resourceRequest, type SkillDetail, type ResourceDetail, type ResourceGroup, type ResourceKind, type ResourceList, type ResourceQuery } from "./resource-api"
-import { ResourceLoading, ResourceEmpty, ResourceErrorState } from "./resource-shared"
+import { ResourceLoading, ResourceEmpty, ResourceErrorState, ResourceSection } from "./resource-shared"
 import { createResourceCache, useResource } from "./resource-hooks"
 import { SkillResourceTree } from "./skill-resource-tree"
 import { TooltipHint } from "@/components/ui/tooltip"
@@ -141,34 +138,4 @@ export function ResourceBrowser({ kind, harness }: { kind: ResourceKind; harness
       {creating && <React.Suspense fallback={null}><ResourceCreateDialog kind={kind} query={query} projects={list.data?.projects ?? []} open={creating} onOpenChange={setCreating} onSaved={changed} /></React.Suspense>}
     </section>
   )
-}
-
-function ResourceSection({ title, prefix, path, children, defaultOpen = false }: {
-  title: string; prefix?: string; path?: string; children: React.ReactNode; defaultOpen?: boolean
-}) {
-  const id = React.useId()
-  const [open, setOpen] = React.useState(defaultOpen)
-  const [visited, setVisited] = React.useState(defaultOpen)
-  const [keyboard, setKeyboard] = React.useState(false)
-  const heading = <>
-    <span className="flex min-w-0 items-center gap-1">
-      {prefix && <><span className="shrink-0">{prefix}</span><span aria-hidden className="size-0.75 shrink-0 rounded-full bg-current" /></>}
-      <span className="truncate">{title}</span>
-    </span>
-    <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none", keyboard && "transition-none", open && "rotate-90")} />
-    <Separator className="min-w-0 flex-1 data-horizontal:w-auto" aria-hidden />
-  </>
-  const label = prefix ? `${prefix} ${title}` : title
-  return <section aria-labelledby={id} className="mb-5">
-    <Collapsible open={open} onOpenChange={(next) => { setOpen(next); if (next) setVisited(true) }}>
-      <h2 id={id}>
-        <TooltipHint content={path}>
-          <CollapsibleTrigger onKeyDown={() => setKeyboard(true)} onPointerDown={() => setKeyboard(false)} className="ring-inset flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={label}>
-            {heading}
-          </CollapsibleTrigger>
-        </TooltipHint>
-      </h2>
-      <CollapsibleContent keepMounted className={cn(collapsePanel, keyboard && "transition-none")}>{visited && <div className="flex flex-col gap-0.5">{children}</div>}</CollapsibleContent>
-    </Collapsible>
-  </section>
 }

@@ -107,10 +107,22 @@ Custom files and the installed package files are not rewritten.
 Claude                              Pi
   User CLAUDE.md / rules               Global context file
   Ancestor/project/local files         Ancestor/project context files
-  Managed CLAUDE.md                    (native SDK candidate precedence)
+  (CLAUDE.md, AGENTS.md, rules)        (native SDK candidate precedence)
+  Managed CLAUDE.md
   Project automatic memory            Project automatic memory (pi-code)
   Per-agent user/project/local        Per-agent user/project/local (Tintin)
 ```
+
+Claude project and ancestor discovery includes `CLAUDE.md`, `.claude/CLAUDE.md`,
+`CLAUDE.local.md`, `AGENTS.md`, `.claude/AGENTS.md`, and `.claude/rules/*.md`.
+Active status mirrors Claude Code `2.1.301`'s built-in `cc-plugin-agents-md`
+settings (`enabledPlugins` and trusted-tier `pluginConfigs["cc-plugin-agents-md@builtin"].options` /
+`agents-md@builtin`, supporting `instructionFiles` modes `claude-md-or-agents-md`,
+`claude-md-and-agents-md`, `claude-md`, `managed-only`, and legacy
+`projectInstructions`). Same-directory symlink aliases between instruction files
+(such as `CLAUDE.md -> AGENTS.md` or `AGENTS.md -> CLAUDE.md`) collapse onto the
+canonical regular file in both Claude and Pi while preserving active status;
+symlinks pointing outside the directory remain listed as read-only.
 
 Pi instruction discovery calls the SDK's `loadProjectContextFiles`, preserving
 its candidate precedence and linked-worktree handling. Other context candidates
@@ -191,13 +203,15 @@ the real Agent tool; actual model behavior is not replaced by a synthetic reply.
 
 ## UI integration status
 
-The browser API client and incremental SSE decoder are implemented. Layout
-implementation is pending the required wireframe approval in
-[the frontend design rules](../front-end-desgin.md#layout-approval).
-The proposed desktop layout uses a source rail and editor, with a collapsible
-subagent test pane. Mobile navigates from the rail to the editor and opens test
-output in a sheet. Components and transitions will reuse the existing resource
-pages, shadcn primitives and Motion.
+The Memory view is enabled under **Plugins / Customize → Memory**
+(`agent-ui/src/features/resources/memory-page.tsx`,
+`agent-ui/src/features/resources/memory-detail.tsx`), reusing the split source
+rail, BeUI auto-memory switch, Markdown preview / Shiki source viewer, inline
+editor with 409 conflict reload, and mobile rail-to-detail navigation documented
+in [the frontend design rules](../front-end-desgin.md).
+
+The Subagent browser API client and incremental SSE decoder are implemented;
+Subagent layout implementation remains pending wireframe approval.
 
 ## Verification
 

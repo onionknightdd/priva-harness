@@ -1017,8 +1017,8 @@ API 文档、简介、系统信息和反馈入口；个人资料弹窗不再由�
 
 ### 暂未开放的导航入口
 
-2026-09-23：自动化、Hook、SubAgent、记忆和「活动和轨迹」，以及设置内的 DM、个性化配置、
-高级、调试和已归档，保留原位置并禁用。中英文均在名称后显示 `(coming soon)`，
+2026-09-23：自动化、Hook、SubAgent 和「活动和轨迹」，以及设置内的 DM、个性化配置、
+高级、调试和已归档，保留原位置并禁用（2026-12-12：「记忆」已开放并接入资源管理视图）。中英文均在名称后显示 `(coming soon)`，
 复用现有菜单的禁用样式；窄栏优先保留状态提示，名称可截断但可访问文本保持完整。
 禁用项不响应点击或键盘激活，也不参与悬浮高亮。移动端设置下拉菜单应用相同规则，
 弹层宽度随内容自适应，名称和状态提示保持单行。
@@ -1030,15 +1030,48 @@ Agent Workspace 的「终端」和「产出」同样禁用，首页按钮和顶�
 ```text
 Sidebar
   Automation                                         [disabled]
-  Plugins / Customize -> Hook / SubAgent / Memory      [disabled]
-  Data and Usage      -> Activity & Traces             [disabled]
+  Plugins / Customize -> Agent Skill / MCP / Memory  [enabled]
+                      -> Hook / SubAgent             [disabled]
+  Data and Usage      -> Activity & Traces           [disabled]
   Footer              -> Settings
 Agent Workspace (home / tabs)
-  Terminal / Artifacts                                [disabled]
+  Terminal / Artifacts                               [disabled]
 Settings (desktop sidebar / mobile dropdown)
-  Models (default) / Agent                            [enabled]
-  DM / Personalization / Advanced / Debug / Archived   [disabled]
+  Models (default) / Agent                           [enabled]
+  DM / Personalization / Advanced / Debug / Archived [disabled]
 Disabled label -> name + (coming soon)
+```
+
+### 插件/自定义 → 记忆（2026-12-12 已确认）
+
+侧栏「插件/自定义 → 记忆」进入 `activeView: "memory"`，面包屑为「插件 / 记忆」，右侧 Workspace
+与其他侧栏内容视图一致保持关闭。入口为 [MemoryPage](../agent-ui/src/features/resources/memory-page.tsx)
+和 [MemoryDetailPane](../agent-ui/src/features/resources/memory-detail.tsx)，复用
+`ResizablePanelGroup` 左右可调分栏（桌面 1/3 + 2/3，移动端列表/详情单栏切换）、
+`ResourceListHeader`（展开搜索与刷新，无新增按钮）、`ResourceSection` 折叠分组、
+BeUI `Switch`（`size="sm"`，受控不提前翻转）、`@animate-ui/components/radix/tabs`（24px 标签栏）、
+`SourcePreview`（Shiki Markdown 高亮）与 `MarkdownRenderer`。
+
+```text
+桌面端
+ 记忆                      [🔍] [↻] | CLAUDE.md [指令][项目]      [✎] [🗑]
+ 管理指令文件、项目自动记忆与…       | 来源说明 / 保存提示
+------------------------------------+-------------------------------------
+ 全局记忆 v ──────────────────────  | /repo/CLAUDE.md · 1.2 KB [📋][源|预]
+   📄 CLAUDE.md / rules / 全局 Agent |-------------------------------------
+ 项目 · <name> v ─────────────────  | 查看态：Markdown 预览 / Shiki 源文件
+   📄 项目 / 本地指令               | 未创建指令：提示 + [创建并编辑]
+   ✨ 自动记忆              [●━━━]  | 编辑态：全高 monospace Textarea (⌘S)
+      📄 MEMORY.md …                |         + 实时预览 Tab；409 提供 [重新加载]
+   🤖 Agent · <name>                | 未保存离开 / 删除：AlertDialog 确认
+ 上级目录 · <name> > ─────────────  | 移动端：列表 ↔ 详情（← 返回列表）
+ ▸ 发现诊断 (N)                     |
+```
+
+回归（仓库根目录）：
+
+```sh
+./services/agent-runner/ts/node_modules/.bin/tsx --tsconfig agent-ui/tsconfig.app.json --test agent-ui/tests/features/resources/memory-api.test.ts agent-ui/tests/features/resources/memory-page.test.tsx
 ```
 
 ### Mermaid 模块加载失败

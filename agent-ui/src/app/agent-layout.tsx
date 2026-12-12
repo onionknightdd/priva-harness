@@ -42,6 +42,11 @@ const ResourcePage = React.lazy(async () => {
   return { default: module.ResourcePage }
 })
 
+const MemoryPage = React.lazy(async () => {
+  const module = await import("@/features/resources/memory-page")
+  return { default: module.MemoryPage }
+})
+
 const UsagePage = React.lazy(async () => {
   const module = await import("@/features/usage")
 
@@ -95,10 +100,11 @@ export function AgentLayout({
   const viewedSessionId = activeSession?.sessionId ?? runSessionId
   const isFileBrowser = activeView === "file-browser"
   const isResource = activeView === "skills" || activeView === "mcp"
+  const isMemory = activeView === "memory"
   const isUsage = activeView === "usage"
-  const isChat = !isFileBrowser && !isResource && !isUsage
+  const isChat = !isFileBrowser && !isResource && !isMemory && !isUsage
   const workspaceEnabled = !isSidebarContentView(activeView)
-  const breadcrumb = isResource
+  const breadcrumb = isResource || isMemory
     ? { section: t("resources.plugins"), page: t(`resources.${activeView}`) }
     : isFileBrowser
       ? { section: t("breadcrumb.dataAndUsage"), page: t("breadcrumb.fileBrowser") }
@@ -164,6 +170,8 @@ export function AgentLayout({
           <React.Suspense fallback={<AgentLayoutFallback />}>
             {isResource ? (
               <ResourcePage key={activeView} kind={activeView} />
+            ) : isMemory ? (
+              <MemoryPage />
             ) : isUsage ? (
               <UsagePage />
             ) : (

@@ -9,12 +9,26 @@ import { ResourceIconButton } from "./resource-icon-button"
 import { TooltipHint } from "@/components/ui/tooltip"
 import type { ResourceKind } from "./resource-api"
 
+export type ResourceListHeaderKind = ResourceKind | "memory"
+
+const searchKey: Record<ResourceListHeaderKind, string> = {
+  skills: "resources.searchSkills",
+  mcp: "resources.searchMcp",
+  memory: "resources.searchMemory",
+}
+
+const hintKey: Record<ResourceListHeaderKind, string> = {
+  skills: "resources.skillsHint",
+  mcp: "resources.mcpHint",
+  memory: "resources.memoryHint",
+}
+
 export function ResourceListHeader({ kind, query, onQueryChange, loading, onRefresh, onCreate }: {
-  kind: ResourceKind; query: string; onQueryChange: (query: string) => void; loading: boolean; onRefresh: () => void; onCreate: () => void
+  kind: ResourceListHeaderKind; query: string; onQueryChange: (query: string) => void; loading: boolean; onRefresh: () => void; onCreate?: () => void
 }) {
   const { t } = useTranslation()
-  const searchLabel = t(kind === "skills" ? "resources.searchSkills" : "resources.searchMcp")
-  const createLabel = t(kind === "skills" ? "resources.upload" : "resources.add")
+  const searchLabel = t(searchKey[kind])
+  const createLabel = kind === "skills" ? t("resources.upload") : t("resources.add")
   const [searching, setSearching] = React.useState(false)
   const [keyboard, setKeyboard] = React.useState(false)
   const reduced = useReducedMotion()
@@ -29,7 +43,7 @@ export function ResourceListHeader({ kind, query, onQueryChange, loading, onRefr
     else if (restoreFocus.current) { restoreFocus.current = false; trigger.current?.focus() }
   }, [searching])
   const close = (restore: boolean) => { restoreFocus.current = restore; onQueryChange(""); setSearching(false) }
-  return <div className="space-y-1" data-skill-list-header={kind === "skills" ? "" : undefined} data-mcp-list-header={kind === "mcp" ? "" : undefined}>
+  return <div className="space-y-1" data-skill-list-header={kind === "skills" ? "" : undefined} data-mcp-list-header={kind === "mcp" ? "" : undefined} data-memory-list-header={kind === "memory" ? "" : undefined}>
     <div className="flex h-8 w-full items-center gap-2.5" onKeyDownCapture={() => setKeyboard(true)} onPointerDownCapture={() => setKeyboard(false)}>
       <h1 className="shrink-0 text-lg leading-6 font-semibold">{t(`resources.${kind}`)}</h1>
       <motion.div layout transition={searchMotion.transition} className="relative h-8 min-w-0 flex-1">
@@ -46,8 +60,8 @@ export function ResourceListHeader({ kind, query, onQueryChange, loading, onRefr
         </AnimatePresence>
       </motion.div>
       <TooltipHint content={t("resources.refresh")}><ResourceIconButton aria-label={t("resources.refresh")} onClick={onRefresh} disabled={loading}><RefreshCwIcon className={cn(loading && "animate-spin motion-reduce:animate-none")} /></ResourceIconButton></TooltipHint>
-      <TooltipHint content={createLabel}><ResourceIconButton aria-label={createLabel} onClick={onCreate}>{kind === "skills" ? <UploadIcon /> : <PlusIcon />}</ResourceIconButton></TooltipHint>
+      {onCreate && <TooltipHint content={createLabel}><ResourceIconButton aria-label={createLabel} onClick={onCreate}>{kind === "skills" ? <UploadIcon /> : <PlusIcon />}</ResourceIconButton></TooltipHint>}
     </div>
-    <p className="text-xs leading-5 text-muted-foreground">{t(kind === "skills" ? "resources.skillsHint" : "resources.mcpHint")}</p>
+    <p className="text-xs leading-5 text-muted-foreground">{t(hintKey[kind])}</p>
   </div>
 }

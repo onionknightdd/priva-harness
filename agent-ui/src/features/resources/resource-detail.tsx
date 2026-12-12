@@ -17,10 +17,7 @@ import { errorMessage, jsonRequest, resourceRequest, resourceUrl, type McpDetail
 import { McpEditor } from "./resource-forms"
 import { McpStatusDot } from "./mcp-status-dot"
 import { useMcpProbe, type McpProbeState } from "./use-mcp-probe"
-import { ResourceEmpty, ResourceErrorState, ResourceLoading } from "./resource-shared"
-
-// BeUI puts className on the wrapper. Saving stays disabled without dimming the thumb button.
-const savingSwitchClass = "[&>button]:disabled:cursor-auto [&>button]:disabled:opacity-100"
+import { ResourceEmpty, ResourceErrorState, ResourceLoading, savingSwitchClass } from "./resource-shared"
 import { TooltipHint } from "@/components/ui/tooltip"
 
 const ToolTestSheet = React.lazy(async () => ({ default: (await import("./mcp-tool-test-sheet")).ToolTestSheet }))

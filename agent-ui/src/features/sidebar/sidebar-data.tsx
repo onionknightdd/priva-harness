@@ -57,8 +57,8 @@ export const sidebarData = {
         },
         {
           titleKey: "sidebar.navigation.memory",
+          view: "memory",
           icon: <NotebookPenIcon />,
-          disabled: true,
         },
       ],
     },

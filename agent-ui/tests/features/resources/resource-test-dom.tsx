@@ -6,11 +6,13 @@ export const dom = new JSDOM("<!doctype html><html><body></body></html>", { url:
 for (const key of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "HTMLButtonElement", "HTMLTextAreaElement", "HTMLFormElement", "Element", "Node", "NodeFilter", "DocumentFragment", "ShadowRoot", "SVGElement", "Event", "InputEvent", "KeyboardEvent", "MouseEvent", "PointerEvent", "FocusEvent", "DOMRect", "MutationObserver", "getComputedStyle"]) {
   Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key as keyof typeof dom.window] })
 }
+const TestResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+Object.assign(dom.window, { ResizeObserver: TestResizeObserver })
 Object.assign(globalThis, {
   IS_REACT_ACT_ENVIRONMENT: true,
   requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
   cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
-  ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+  ResizeObserver: TestResizeObserver,
 })
 dom.window.matchMedia = (query) => ({ matches: true, media: query, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true, onchange: null })
 dom.window.HTMLElement.prototype.getAnimations = () => []
