@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { pathToFileURL } from "node:url"
-import { writeFile } from "node:fs/promises"
+import { readFile, writeFile } from "node:fs/promises"
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : "playwright")
 const url = process.env.TEST_URL ?? "http://127.0.0.1:5176/tests/features/files/preview/model-browser.html"
 assert.ok(["localhost", "127.0.0.1"].includes(new URL(url).hostname))
@@ -12,6 +12,13 @@ const checks = []
 const state = () => page.evaluate(() => window.modelFixture)
 function check(name, value) { assert.ok(value, name); checks.push(name); console.log("PASS " + name) }
 const ready = () => page.locator('[data-model-status="ready"]').waitFor({ timeout: 30000 })
+const button = (name) => page.getByRole("button", { name, exact: true })
+const choose = async (menu, name, role = "menuitem") => {
+  await button(menu).click()
+  await page.getByRole(role, { name, exact: true }).click()
+  await page.getByRole("menu").waitFor({ state: "hidden" })
+}
+const switchDisplay = (name) => choose("Display", name, "menuitemradio")
 try {
   await page.goto(url)
   await ready()
@@ -27,7 +34,7 @@ try {
   if (new URL(url).searchParams.has("colored")) {
     const suffix = new URL(url).searchParams.has("dark") ? "-dark" : ""
     const screenshot = await canvas.screenshot({ path: `/tmp/colored-stl-canvas${suffix}.png` })
-    const pixels = await page.evaluate(async (base64) => {
+    const countFaceColors = (imageData) => page.evaluate(async (base64) => {
       const image = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))], { type: "image/png" }))
       const surface = document.createElement("canvas")
       surface.width = image.width; surface.height = image.height
@@ -44,15 +51,46 @@ try {
         if (blue > Math.max(red, green) + 24) counts.blue++
       }
       return counts
-    }, screenshot.toString("base64"))
+    }, imageData.toString("base64"))
+    const pixels = await countFaceColors(screenshot)
     check(`colored STL renders red, green and blue faces (${JSON.stringify(pixels)})`, Object.values(pixels).every((count) => count > 500))
     await page.screenshot({ path: `/tmp/colored-stl-preview${suffix}.png` })
+    await button("Section").click()
+    const axis = page.getByRole("combobox", { name: "Axis" })
+    const slider = page.getByRole("slider", { name: "Position" })
+    const enabled = page.getByRole("switch")
+    await axis.click()
+    await page.getByRole("option", { name: "X", exact: true }).click()
+    await slider.press("End")
+    const remaining = await countFaceColors(await canvas.screenshot())
+    await button("Reverse").click()
+    const reverseEnd = await canvas.screenshot()
+    const whole = await countFaceColors(reverseEnd)
+    check("X at 100 retains the coplanar face without stripes", remaining.red > whole.red * 0.98 && remaining.green === 0 && remaining.blue === 0)
+    await enabled.click()
+    check("reverse X at 100 preserves the whole positive X face", reverseEnd.equals(await canvas.screenshot()))
+    const rect = await canvas.boundingBox()
+    await page.mouse.move(rect.x + rect.width * 0.1, rect.y + rect.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(rect.x + rect.width * 0.85, rect.y + rect.height / 2, { steps: 6 })
+    await page.mouse.up()
+    const intact = await canvas.screenshot()
+    await button("Reverse").click()
+    await slider.press("Home")
+    check("X at 0 preserves the whole negative X face after rotation", intact.equals(await canvas.screenshot()))
+    await slider.press("ArrowRight")
+    check("the first step into the model cuts the face", !intact.equals(await canvas.screenshot()))
+    await enabled.click()
+    await button("Select").click()
+    await button("Close settings").click()
+    await page.getByRole("application").press("Home")
   }
   let bounds = await canvas.boundingBox()
   await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
   await page.getByRole("button", { name: "Add to chat", exact: true }).click()
   const selected = (await state()).annotations[0]?.annotation
   check("selection includes source coordinates, dependency revision and camera", selected?.kind === "model" && selected.fileRevision.length === 64 && selected.selection.anchors.length === 1 && selected.view.camera.position.length === 3)
+  check("STL starts in engineering mode with orthographic projection", selected.view.display === "engineering" && selected.view.camera.projection === "orthographic")
   bounds = await canvas.boundingBox()
   await page.mouse.move(bounds.x + bounds.width * 0.4, bounds.y + bounds.height * 0.7)
   await page.mouse.down()
@@ -65,6 +103,26 @@ try {
   await page.getByRole("application").press("Home")
   await page.getByRole("button", { name: "Add to chat", exact: true }).click()
   check("Home restores the model's standard up direction after free rotation", (await state()).annotations.at(-1).annotation.view.camera.up.every((value, i) => Math.abs(value - selected.view.camera.up[i]) < 1e-8))
+  await switchDisplay("Material")
+  await choose("View", "Perspective", "menuitemradio")
+  const material = await canvas.screenshot()
+  await switchDisplay("Wireframe")
+  check("wireframe replaces the material shading", !material.equals(await canvas.screenshot()))
+  await choose("View", "Four views")
+  await page.waitForFunction(() => document.activeElement?.getAttribute("role") === "application")
+  check("the four tiles share a single canvas", await canvas.count() === 1 && (await Promise.all(["Front", "Right", "Top", "Axonometric"].map((name) => button(name).isVisible()))).every(Boolean))
+  check("comparison disables picking, measuring and chat annotations", await button("Select").isDisabled() && await button("Distance").isDisabled() && await button("Add to chat").isDisabled())
+  await page.keyboard.press("Escape")
+  await button("Add to chat").click()
+  const restored = (await state()).annotations.at(-1).annotation
+  check("Escape restores the previous projection, display and anchor", restored.view.camera.projection === "perspective" && restored.view.display === "wireframe" && JSON.stringify(restored.selection.anchors) === JSON.stringify(selected.selection.anchors))
+  await switchDisplay("Engineering")
+  await choose("View", "Four views")
+  await button("Front").click()
+  await button("Add to chat").click()
+  const front = (await state()).annotations.at(-1).annotation.view.camera
+  check("choosing a tile opens its orthographic view", front.projection === "orthographic" && front.position[2] > front.target[2] && front.position[0] === front.target[0] && front.position[1] === front.target[1])
+  check("switching styles and projections reuses the loaded model", (await state()).requests === initial.requests)
   await page.getByRole("button", { name: "Distance", exact: true }).click()
   bounds = await canvas.boundingBox()
   await page.mouse.click(bounds.x + bounds.width * 0.46, bounds.y + bounds.height * 0.48)
@@ -74,6 +132,12 @@ try {
   await page.getByRole("button", { name: "Section", exact: true }).click()
   await page.getByRole("switch").click()
   check("section control is enabled", await page.getByRole("switch").getAttribute("aria-checked") === "true")
+  const drawing = page.waitForEvent("download")
+  await choose("View", "Export dimensioned SVG")
+  const file = await drawing
+  const svg = await readFile(await file.path(), "utf8")
+  check("SVG includes four non-empty vector views and six dimensions", file.suggestedFilename().endsWith(".svg") && !svg.includes("<image") && svg.match(/fill-rule="evenodd"[^>]+ d="M/g)?.length === 4 && svg.match(/ model units<\/text>/g)?.length === 6)
+  check("export leaves the section control enabled", await page.getByRole("switch").getAttribute("aria-checked") === "true")
   await page.getByRole("button", { name: "Close settings", exact: true }).click()
   const download = page.waitForEvent("download")
   await page.getByRole("button", { name: "Save screenshot", exact: true }).click()
@@ -110,6 +174,17 @@ try {
   check("narrow viewport uses compact toolbar and bottom settings", await page.getByRole("complementary", { name: "Distance", exact: true }).isVisible())
   check("narrow viewport has no horizontal overflow", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await page.screenshot({ path: "/tmp/model-preview-mobile.png" })
+  await button("Close settings").click()
+  await switchDisplay("Wireframe")
+  await choose("View", "Four views")
+  const modelTab = page.getByRole("tab", { name: /\.stl$/ })
+  await page.getByRole("tab", { name: "note.txt" }).click()
+  await modelTab.click()
+  await ready()
+  await button("Top").waitFor()
+  check("the narrow four-view layout and style survive switching tabs", await button("Tools").isDisabled() && await button("Display").getAttribute("title") === "Wireframe" && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await button("Top").click()
+  check("selecting a tile restores narrow-screen tools", await button("Tools").isEnabled())
   await page.getByRole("button", { name: "Unmount", exact: true }).click()
   check("unmount releases the canvas", await page.locator("canvas").count() === 0)
   check("no runtime exceptions", errors.length === 0 && (await state()).errors.length === 0)

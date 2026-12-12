@@ -1,5 +1,10 @@
 export const modelEn = {
   title: "3D preview", view: "View", fit: "Fit to view", front: "Front", top: "Top", right: "Right", tools: "Tools",
+  iso: "Axonometric", perspective: "Perspective", orthographic: "Orthographic", quad: "Four views", single: "Single view",
+  display: "Display", material: "Material", engineering: "Engineering", wireframe: "Wireframe",
+  quadHint: "Choose a view to rotate, measure or section. Esc returns to the previous view.",
+  exportDrawing: "Export dimensioned SVG", drawingBusy: "Preparing drawing…", drawingSaved: "SVG exported", drawingFailed: "Could not export SVG",
+  drawingEmpty: "Show a part before exporting a drawing.", drawingNote: "Overall dimensions of visible parts, without section cuts. Based on preview geometry, not to scale.",
   select: "Select", distance: "Distance", angle: "Angle", clip: "Section", points: "Point cloud", screenshot: "Save screenshot", ask: "Add to chat",
   play: "Play animation", pause: "Pause animation", close: "Close settings", clear: "Clear selection", hide: "Hide part", isolate: "Isolate part", showAll: "Show all",
   unit: "Display unit", sourceUnit: "Source unit", unknown: "Unknown / model units", modelUnit: "model units", declareUnit: "Declare the source unit before using physical measurements.",
@@ -14,6 +19,11 @@ export const modelEn = {
 
 export const modelZhCN: typeof modelEn = {
   title: "3D 预览", view: "视角", fit: "适应窗口", front: "正视", top: "俯视", right: "右视", tools: "工具",
+  iso: "轴测", perspective: "透视", orthographic: "正交", quad: "四视图", single: "单视图",
+  display: "显示", material: "材质", engineering: "工程", wireframe: "线框",
+  quadHint: "点选视图后可旋转、测量和剖切。按 Esc 返回原视角。",
+  exportDrawing: "导出带尺寸 SVG", drawingBusy: "正在生成工程图…", drawingSaved: "已导出 SVG", drawingFailed: "无法导出 SVG",
+  drawingEmpty: "请先显示要导出的部件。", drawingNote: "标注可见部件未剖切的外形尺寸，依据预览网格计算，图示不按比例。",
   select: "选择", distance: "距离", angle: "角度", clip: "剖切", points: "点云", screenshot: "保存截图", ask: "加入提问",
   play: "播放动画", pause: "暂停动画", close: "关闭设置", clear: "清除选择", hide: "隐藏部件", isolate: "隔离部件", showAll: "显示全部",
   unit: "显示单位", sourceUnit: "原始单位", unknown: "未知 / 模型单位", modelUnit: "模型单位", declareUnit: "请先声明原始单位，再进行物理尺寸测量。",

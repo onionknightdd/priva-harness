@@ -1,13 +1,15 @@
 import {
-  ACESFilmicToneMapping, AnimationMixer, Box3, BoxHelper, BufferAttribute, BufferGeometry, Color, DirectionalLight, Group,
-  HemisphereLight, Line, LineBasicMaterial, Mesh, MeshBasicMaterial, PerspectiveCamera,
-  Plane, Points, PointsMaterial, Raycaster, Scene, Sphere, SphereGeometry, SRGBColorSpace, Vector2,
-  Vector3, WebGLRenderer, PMREMGenerator, type WebGLRenderTarget, type Object3D, type Material,
+  ACESFilmicToneMapping, AnimationMixer, Box3, BoxHelper, BufferAttribute, BufferGeometry, Color, Group,
+  Line, LineBasicMaterial, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera,
+  Plane, Points, PointsMaterial, Raycaster, Scene, SphereGeometry, SRGBColorSpace, Vector2,
+  Vector3, WebGLRenderer, type Object3D, type Material,
 } from "three"
 import { ModelNavigation } from "./model-navigation"
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js"
 import type { ModelAnchor, ModelFileAnnotation, ModelVector3 } from "@/features/agent-message/file-annotation"
 import type { LoadedModel } from "./model-types"
+import { changeProjection, defaultDisplay, fitCamera, resizeCamera, standardViews, type DisplayMode, type ModelCamera, type Projection, type StandardView } from "./model-camera"
+import { ModelDisplay } from "./model-display"
+import type { ModelUnits } from "./model-measurement"
 
 export type CameraView = ModelFileAnnotation["view"]["camera"]
 export type ClipView = NonNullable<ModelFileAnnotation["view"]["clipping"]>
@@ -32,11 +34,18 @@ function visibleInHierarchy(object: Object3D) {
   return true
 }
 
+const relativeClipTolerance = 1e-6
+
+function minimumPlaneDistance(plane: Plane, { min, max }: Box3) {
+  const { x, y, z } = plane.normal
+  return plane.distanceToPoint(new Vector3(x < 0 ? max.x : min.x, y < 0 ? max.y : min.y, z < 0 ? max.z : min.z))
+}
+
 /** Owns only viewport resources. Imported model resources remain loader-owned. */
 export class ModelScene {
   readonly renderer: WebGLRenderer
   readonly scene: Scene
-  readonly camera: PerspectiveCamera
+  camera: ModelCamera
   readonly controls: ModelNavigation
   readonly bounds = new Box3()
   readonly origin = new Vector3()
@@ -54,8 +63,14 @@ export class ModelScene {
   private markers = new Group()
   private resize: ResizeObserver
   private pointsOriginalColors = new Map<Points, Float32Array | null>()
-  private environment: WebGLRenderTarget | null = null
   private readonly defaultUp: Vector3
+  private readonly size = new Vector2(1, 1)
+  private display?: ModelDisplay
+  private mode: DisplayMode = "material"
+  private quad = false
+  private fittedView: StandardView | null = null
+  private readonly tiles = standardViews.map(() => new OrthographicCamera())
+  private radius = 1
 
   constructor(readonly host: HTMLElement, private driver?: ModelSceneDriver, private onViewChange?: () => void) {
     this.renderer = driver?.renderer ?? new WebGLRenderer({ antialias: true, alpha: false })
@@ -68,20 +83,11 @@ export class ModelScene {
     this.renderer.domElement.style.cssText = "display:block;width:100%;height:100%;touch-action:none;outline:none"
     if (!driver) {
       host.append(this.renderer.domElement)
-      this.scene.add(new HemisphereLight(0xffffff, 0x566078, 2.5))
-      const light = new DirectionalLight(0xffffff, 3)
-      light.position.set(2, 4, 3)
-      this.scene.add(light)
-      const pmrem = new PMREMGenerator(this.renderer)
-      const room = new RoomEnvironment()
-      this.environment = pmrem.fromScene(room)
-      this.scene.environment = this.environment.texture
-      room.dispose(); pmrem.dispose()
       this.renderer.toneMapping = ACESFilmicToneMapping
     }
     this.scene.add(this.overlay)
     this.overlay.add(this.markers)
-    this.controls.addEventListener("change", this.changed)
+    this.controls.addEventListener("change", this.navigationChanged)
     this.resize = new ResizeObserver(this.resizeViewport)
     this.resize.observe(host)
     document.addEventListener("visibilitychange", this.visibilityChanged)
@@ -89,8 +95,12 @@ export class ModelScene {
   }
 
   private changed = () => { this.requestRender(); this.onViewChange?.() }
+  private navigationChanged = () => {
+    this.fittedView = null
+    this.changed()
+  }
   private visibilityChanged = () => {
-    this.controls.setActive(this.visible && !document.hidden)
+    this.controls.setActive(this.visible && !document.hidden && !this.quad)
     this.driver?.setVisible(this.visible && !document.hidden)
     if (document.hidden) { cancelAnimationFrame(this.frame); this.frame = 0 }
     else this.requestRender()
@@ -100,8 +110,9 @@ export class ModelScene {
     if (!width || !height || this.disposed) return
     if (!this.driver) {
       this.renderer.setSize(width, height, false)
-      this.camera.aspect = width / height
-      this.camera.updateProjectionMatrix()
+      this.size.set(width, height)
+      if (this.fittedView) this.fitView(this.fittedView)
+      else resizeCamera(this.camera, width / height, this.radius)
     }
     this.controls.handleResize()
     this.requestRender()
@@ -109,12 +120,17 @@ export class ModelScene {
 
   setTheme() {
     // Let the browser resolve theme tokens (including OKLCH) to sRGB for WebGL.
-    const context = document.createElement("canvas").getContext("2d")
+    const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true })
     if (context) {
-      context.fillStyle = getComputedStyle(this.host).backgroundColor
-      context.fillRect(0, 0, 1, 1)
-      const [r, g, b] = context.getImageData(0, 0, 1, 1).data
-      this.scene.background = new Color().setRGB(r / 255, g / 255, b / 255, SRGBColorSpace)
+      const style = getComputedStyle(this.host)
+      const resolve = (value: string) => {
+        context.fillStyle = value
+        context.fillRect(0, 0, 1, 1)
+        const [red, green, blue] = context.getImageData(0, 0, 1, 1).data
+        return new Color().setRGB(red / 255, green / 255, blue / 255, SRGBColorSpace)
+      }
+      this.scene.background = resolve(style.backgroundColor)
+      this.display?.setTheme(this.scene.background, resolve(style.color))
     }
     this.requestRender()
   }
@@ -125,6 +141,13 @@ export class ModelScene {
     this.scene.add(model.root)
     this.origin.fromArray(model.metadata.origin)
     this.bounds.copy(model.metadata.bounds)
+    this.radius = Math.max(this.bounds.getSize(new Vector3()).length() / 2, 1e-6)
+    this.mode = defaultDisplay(model.metadata)
+    if (model.metadata.triangleCount) this.display = new ModelDisplay(this.scene, this.renderer, this.overlay)
+    if (this.mode === "engineering") {
+      this.camera = new OrthographicCamera()
+      this.controls.setCamera(this.camera)
+    }
     if (model.animations.length) {
       this.mixer = new AnimationMixer(model.root)
       for (const clip of model.animations) this.mixer.clipAction(clip).play()
@@ -134,13 +157,14 @@ export class ModelScene {
 
   setPointCloud(bounds: Box3, origin: ModelVector3) {
     this.bounds.copy(bounds)
+    this.radius = Math.max(bounds.getSize(new Vector3()).length() / 2, 1e-6)
     this.origin.fromArray(origin)
     this.fit()
   }
 
   setVisible(visible: boolean) {
     this.visible = visible
-    this.controls.setActive(visible && !document.hidden)
+    this.controls.setActive(visible && !document.hidden && !this.quad)
     this.driver?.setVisible(visible && !document.hidden)
     if (!visible) { cancelAnimationFrame(this.frame); this.frame = 0; this.lastFrame = 0 }
     else this.resizeViewport()
@@ -157,45 +181,115 @@ export class ModelScene {
       }
       this.outline?.update()
       if (this.driver) this.driver.requestRender()
-      else this.renderer.render(this.scene, this.camera)
+      else this.draw()
       if (this.playing) this.requestRender()
     })
   }
 
   setPlaying(value: boolean) { this.playing = value; this.lastFrame = 0; this.requestRender() }
 
-  fit(direction: "fit" | "front" | "top" | "right" = "fit") {
+  private draw() {
+    const { root, display } = this
+    if (!root || !display) return this.renderer.render(this.scene, this.camera)
+    const { width, height } = this.size
+    const ratio = this.renderer.getPixelRatio()
+    const render = (camera: ModelCamera, tileWidth: number, tileHeight: number) => {
+      const [renderClip] = this.renderer.clippingPlanes
+      if (this.clip && renderClip) {
+        const viewScale = Math.max(this.radius, camera.position.length())
+        renderClip.constant = this.clip.constant + viewScale * relativeClipTolerance
+      }
+      display.render(root, this.mode, camera, Math.max(1, Math.floor(tileWidth * ratio)), Math.max(1, Math.floor(tileHeight * ratio)))
+    }
+    if (!this.quad) {
+      if (this.camera instanceof PerspectiveCamera) {
+        const distance = this.camera.position.distanceTo(this.controls.target)
+        this.camera.near = Math.min(this.radius * 0.02, distance * 0.05)
+        this.camera.updateProjectionMatrix()
+      }
+      return render(this.camera, width, height)
+    }
+    const tileWidth = Math.ceil(this.renderer.domElement.width / 2) / ratio
+    const tileHeight = Math.ceil(this.renderer.domElement.height / 2) / ratio
+    this.renderer.setScissorTest(true)
+    try {
+      standardViews.forEach((view, index) => {
+        const camera = this.tiles[index]
+        fitCamera(camera, view, this.zUp, this.bounds, this.aspect, this.radius)
+        const left = index % 2 * tileWidth
+        const bottom = index < 2 ? tileHeight : 0
+        this.renderer.setViewport(left, bottom, tileWidth, tileHeight)
+        this.renderer.setScissor(left, bottom, tileWidth, tileHeight)
+        render(camera, tileWidth, tileHeight)
+      })
+    } finally {
+      this.renderer.setScissorTest(false)
+      this.renderer.setViewport(0, 0, width, height)
+    }
+  }
+
+  private get aspect() {
+    return this.driver ? this.driver.camera.aspect : this.size.width / this.size.height
+  }
+
+  private get zUp() { return Math.abs(this.defaultUp.z) > 0.9 }
+
+  get presentation() {
+    const projection: Projection = this.camera instanceof OrthographicCamera ? "orthographic" : "perspective"
+    return { mode: this.mode, projection, quad: this.quad }
+  }
+
+  setDisplay(mode: DisplayMode) {
+    this.mode = mode
+    this.changed()
+  }
+
+  setQuad(quad: boolean) {
+    if (!this.display || this.quad === quad) return
+    this.quad = quad
+    this.controls.setActive(!quad && this.visible && !document.hidden)
+    this.changed()
+  }
+
+  setProjection(projection: Projection) {
+    if (!this.display) return
+    this.setQuad(false)
+    if (this.presentation.projection === projection) return
+    this.fittedView = null
+    this.camera = changeProjection(this.camera, this.controls.target, this.radius, this.aspect)
+    this.controls.setCamera(this.camera)
+    this.changed()
+  }
+
+  fit(direction: "fit" | StandardView = "fit") {
     if (this.bounds.isEmpty()) return
-    const sphere = this.bounds.getBoundingSphere(new Sphere())
-    const radius = Math.max(sphere.radius, 1e-6)
-    const vertical = this.camera.fov * Math.PI / 360
-    const horizontal = Math.atan(Math.tan(vertical) * Math.max(this.camera.aspect, 0.1))
-    const distance = radius / Math.sin(Math.min(vertical, horizontal)) * 1.15
-    const zUp = Math.abs(this.defaultUp.z) > 0.9
-    const axis = direction === "front" ? (zUp ? new Vector3(0, -1, 0) : new Vector3(0, 0, 1))
-      : direction === "top" ? (zUp ? new Vector3(0, -0.001, 1) : new Vector3(0, 1, 0.001))
-      : direction === "right" ? new Vector3(1, 0, 0) : (zUp ? new Vector3(1, -1, 0.7) : new Vector3(1, 0.7, 1)).normalize()
-    this.controls.target.copy(sphere.center)
-    this.camera.up.copy(this.defaultUp)
-    this.camera.position.copy(sphere.center).addScaledVector(axis, distance)
-    this.camera.near = Math.max(radius / 10000, 1e-8)
-    this.camera.far = Math.max(radius * 10000, 1)
-    this.camera.updateProjectionMatrix()
-    this.controls.maxDistance = radius * 1000
-    this.controls.minDistance = radius * 0.001
+    if (this.quad || direction === "iso") this.setProjection("orthographic")
+    this.fitView(direction === "fit" ? "iso" : direction)
+  }
+
+  private fitView(view: StandardView) {
+    fitCamera(this.camera, view, this.zUp, this.bounds, this.aspect, this.radius)
+    this.bounds.getCenter(this.controls.target)
+    this.controls.maxDistance = this.radius * 1000
+    this.controls.minDistance = this.radius * 0.001
     this.controls.update()
+    if (this.display) this.fittedView = view
     this.requestRender()
   }
 
   view(): ModelFileAnnotation["view"] {
     return {
-      camera: { position: this.camera.position.clone().add(this.origin).toArray(), target: this.controls.target.clone().add(this.origin).toArray(), up: this.camera.up.toArray(), projection: "perspective", zoom: this.camera.zoom },
+      camera: { position: this.camera.position.clone().add(this.origin).toArray(), target: this.controls.target.clone().add(this.origin).toArray(), up: this.camera.up.toArray(), projection: this.presentation.projection, zoom: this.camera.zoom },
+      ...(this.display && { display: this.mode }),
       ...(this.mixer ? { animationTime: this.mixer.time } : {}),
       ...(this.clip ? { clipping: { normal: this.clip.normal.toArray(), constant: this.clip.constant - this.clip.normal.dot(this.origin) } } : {}),
     }
   }
 
   restore(view: ModelFileAnnotation["view"]) {
+    this.fittedView = null
+    this.setProjection(view.camera.projection)
+    if (view.display) this.mode = view.display
     this.mixer?.setTime(view.animationTime ?? 0)
     this.camera.position.fromArray(view.camera.position).sub(this.origin)
     this.camera.up.fromArray(view.camera.up)
@@ -209,15 +303,20 @@ export class ModelScene {
 
   /** Public plane constants and anchors are always in original source coordinates. */
   setClip(plane: ClipView | null) {
-    this.clip = plane ? new Plane(new Vector3().fromArray(plane.normal), plane.constant + new Vector3().fromArray(plane.normal).dot(this.origin)) : null
-    this.renderer.clippingPlanes = this.clip ? [this.clip] : []
+    if (plane) {
+      const normal = new Vector3().fromArray(plane.normal)
+      this.clip = new Plane(normal, plane.constant + normal.dot(this.origin))
+    } else this.clip = null
+    const fullyVisible = this.clip && this.display && !this.mixer
+      && minimumPlaneDistance(this.clip, this.bounds) >= -this.radius * relativeClipTolerance
+    this.renderer.clippingPlanes = this.clip && !fullyVisible ? [this.clip.clone()] : []
     this.driver?.setClippingPlanes?.(this.renderer.clippingPlanes)
     this.requestRender()
   }
 
   pick(clientX: number, clientY: number): ModelAnchor | null {
     const rect = this.renderer.domElement.getBoundingClientRect()
-    if (!rect.width || !rect.height) return null
+    if (!rect.width || !rect.height || this.quad) return null
     if (this.driver?.pick) {
       const hit = this.driver.pick(clientX - rect.left, clientY - rect.top)
       if (hit && (!this.clip || this.clip.distanceToPoint(new Vector3().fromArray(hit.position).sub(this.origin)) >= 0)) return hit
@@ -226,14 +325,17 @@ export class ModelScene {
     if (!this.root) return null
     this.scene.updateMatrixWorld(true)
     this.raycaster.setFromCamera(new Vector2((clientX - rect.left) / rect.width * 2 - 1, 1 - (clientY - rect.top) / rect.height * 2), this.camera)
-    this.raycaster.params.Points.threshold = 8 * 2 * this.camera.position.distanceTo(this.controls.target) * Math.tan(this.camera.fov * Math.PI / 360) / rect.height
+    if (this.camera instanceof PerspectiveCamera) {
+      this.raycaster.params.Points.threshold = 8 * 2 * this.camera.position.distanceTo(this.controls.target) * Math.tan(this.camera.fov * Math.PI / 360) / rect.height
+    }
+    const [renderClip] = this.renderer.clippingPlanes
     for (const hit of this.raycaster.intersectObject(this.root, true)) {
       if (!visibleInHierarchy(hit.object)) continue
       // Points.raycast returns the projection onto the ray. Measurements use the actual vertex.
       const point = hit.object instanceof Points && hit.index !== undefined
         ? new Vector3().fromBufferAttribute(hit.object.geometry.getAttribute("position"), hit.index).applyMatrix4(hit.object.matrixWorld)
         : hit.point
-      if (this.clip && this.clip.distanceToPoint(point) < 0) continue
+      if (renderClip && renderClip.distanceToPoint(point) < 0) continue
       return {
         position: point.clone().add(this.origin).toArray(),
         locator: { sourceNodePath: hit.object.userData.sourceNodePath ?? [], ...(hit.object instanceof Points ? { vertexIndex: hit.index } : { faceIndex: hit.faceIndex ?? undefined }), ...(hit.instanceId === undefined ? {} : { instanceIndex: hit.instanceId }) },
@@ -333,16 +435,34 @@ export class ModelScene {
   }
 
   zoom(factor: number) {
-    this.camera.position.sub(this.controls.target).multiplyScalar(factor).add(this.controls.target)
+    if (this.camera instanceof OrthographicCamera) {
+      this.camera.zoom = Math.max(0.001, Math.min(1000, this.camera.zoom / factor))
+      this.camera.updateProjectionMatrix()
+    } else this.camera.position.sub(this.controls.target).multiplyScalar(factor).add(this.controls.target)
     this.controls.update()
   }
 
   setPointBudget(count: number) { this.driver?.setPointBudget?.(count) }
   displayedPointCount() { return this.driver?.getDisplayedPointCount?.() }
 
+  async drawing(name: string, units: ModelUnits, label: (key: string) => string) {
+    const { createModelDrawing } = await import("./model-drawing")
+    if (this.disposed || !this.root || !this.display) throw new Error("Model unavailable")
+    const planes = this.renderer.clippingPlanes
+    try {
+      this.renderer.clippingPlanes = []
+      return createModelDrawing(this.root, this.zUp, this.renderer, this.display, name, units, label)
+    } finally {
+      this.renderer.clippingPlanes = planes
+      this.requestRender()
+    }
+  }
+
   async screenshot(): Promise<Blob> {
-    if (this.driver) this.driver.requestRender()
-    this.renderer.render(this.scene, this.camera)
+    if (this.driver) {
+      this.driver.requestRender()
+      this.renderer.render(this.scene, this.camera)
+    } else this.draw()
     return new Promise((resolve, reject) => this.renderer.domElement.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Screenshot could not be captured")), "image/png"))
   }
 
@@ -352,7 +472,7 @@ export class ModelScene {
     cancelAnimationFrame(this.frame)
     this.resize.disconnect()
     document.removeEventListener("visibilitychange", this.visibilityChanged)
-    this.controls.removeEventListener("change", this.changed)
+    this.controls.removeEventListener("change", this.navigationChanged)
     this.showAnchors([])
     this.select(null)
     this.scene.remove(this.overlay)
@@ -360,7 +480,7 @@ export class ModelScene {
     this.mixer?.stopAllAction()
     if (this.root) this.mixer?.uncacheRoot(this.root)
     this.pointsOriginalColors.clear()
-    this.environment?.dispose()
+    this.display?.dispose()
     if (this.driver) this.driver.dispose()
     else { this.controls.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss(); this.renderer.domElement.remove() }
   }

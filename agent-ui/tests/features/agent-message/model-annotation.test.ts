@@ -33,6 +33,13 @@ test("3D annotations retain units, stable source anchors and camera through hist
   assert.equal(serializeComposerContent(state.doc.content), "original draft")
 })
 
+test("engineering annotations restore the orthographic camera, display mode and zoom", () => {
+  const annotation: ModelFileAnnotation = {
+    ...model, view: { ...model.view, display: "engineering", camera: { ...model.view.camera, projection: "orthographic", zoom: 2.5 } },
+  }
+  assert.deepEqual(parseFileAnnotationBlock(formatFileAnnotation(annotation)), annotation)
+})
+
 test("3D annotations preserve unknown units and validate the middle-vertex angle", () => {
   const angle: ModelFileAnnotation = { ...model, units: { metersPerUnit: null, source: "unknown", displayUnit: "model" },
     selection: { kind: "angle", angle: 90, anchors: [
@@ -59,7 +66,8 @@ test("malformed model references stay text, including misleading measurements an
     (value: typeof raw) => { value.selection.anchors[0].locator.source_node_path = [-1] },
     (value: typeof raw) => { value.selection.anchors[0].locator.node_id = "x".repeat(257) },
     (value: typeof raw) => { value.view.camera.zoom = -1 },
-    (value: typeof raw) => { value.view.camera.projection = "orthographic" },
+    (value: typeof raw) => { value.view.camera.projection = "panoramic" },
+    (value: typeof raw) => { value.view.display = "invalid" },
     (value: typeof raw) => { value.view.animationTime = -1 },
     (value: typeof raw) => { value.view.animationTime = Infinity },
     (value: typeof raw) => { value.view.animationTime = "1.25" },

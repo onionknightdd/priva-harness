@@ -12,16 +12,19 @@ import { useOptionalWorkspaceFiles } from "@/features/workspace/workspace-files-
 import type { ModelAnchor, ModelFileAnnotation } from "@/features/agent-message/file-annotation"
 import type { PreviewFile } from "@/features/files/model/file.types"
 import { cn } from "@/lib/utils"
+import { downloadBlob, downloadTextFile } from "../download-text-file"
+import { standardViews, type StandardView } from "./model-camera"
 import { inspectModel, modelAssetUrl, type ModelSourceContext } from "./model-asset"
 import { shouldStreamPointCloud } from "./model-pointcloud"
 import { loadModel } from "./model-loader"
 import { ModelScene } from "./model-scene"
 import { METERS_PER_UNIT, displayDistance, initialModelUnits, measurementValue, type ModelUnits } from "./model-measurement"
 import { ModelSelect, ModelSlider } from "./model-controls"
+import { ModelViewMenus } from "./model-view-menus"
 import { ModelConversionRequiredError, type LoadedModel, type ModelMetadata, type ModelProgress } from "./model-types"
 
 type Tool = "select" | "distance" | "angle" | "clip" | "points"
-export type ModelViewState = { revision: string; view: ModelFileAnnotation["view"]; units: ModelUnits }
+export type ModelViewState = { revision: string; view: ModelFileAnnotation["view"]; units: ModelUnits; quad: boolean }
 const unknownUnits: ModelUnits = { metersPerUnit: null, source: "unknown", displayUnit: "model" }
 
 export function ModelRenderer({ file, active = true, sourceContext, viewStates }: {
@@ -46,6 +49,8 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
   const [notice, setNotice] = React.useState("")
   const [progress, setProgress] = React.useState<ModelProgress>({ phase: "download" })
   const [metadata, setMetadata] = React.useState<ModelMetadata | null>(null)
+  const [presentation, setPresentation] = React.useState<ModelScene["presentation"]>({ mode: "material", projection: "perspective", quad: false })
+  const [exporting, setExporting] = React.useState(false)
   const [revision, setRevision] = React.useState("")
   const [tool, setTool] = React.useState<Tool>("select")
   const [panel, setPanel] = React.useState(false)
@@ -81,10 +86,11 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
     let loadedMetadata: ModelMetadata | null = null
     let loadedRevision = ""
     setStatus("loading"); setError(""); setNotice(""); setAnchors([]); setMetadata(null); setClipping(undefined); setPlaying(false); setAnimated(false)
+    setExporting(false)
     const lost = (event: Event) => { event.preventDefault(); setError(translate.current("modelPreview.webglLost")); setStatus("error") }
     const reportProgress = (value: ModelProgress) => { if (!controller.signal.aborted) setProgress(value) }
     const saveView = () => {
-      if (viewport && loadedRevision && viewStates) viewStates.set(file.id, { revision: loadedRevision, view: viewport.view(), units: unitsRef.current })
+      if (viewport && loadedRevision && viewStates) viewStates.set(file.id, { revision: loadedRevision, view: viewport.view(), units: unitsRef.current, quad: viewport.presentation.quad })
     }
     const run = async () => {
       const inspection = await inspectModel(source, controller.signal)
@@ -126,11 +132,12 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
       viewport.setVisible(activeRef.current)
       const saved = viewStates?.get(file.id)
       if (saved?.revision === loadedRevision) {
-        viewport.restore(saved.view); setUnits(saved.units); setClipping(saved.view.clipping)
+        viewport.restore(saved.view); viewport.setQuad(saved.quad); setUnits(saved.units); setClipping(saved.view.clipping)
       } else {
         const unit = loadedMetadata?.unit
         setUnits(unit ? initialModelUnits(unit) : unknownUnits)
       }
+      setPresentation(viewport.presentation)
       setRevision(loadedRevision)
       setStatus("ready")
     }
@@ -187,6 +194,7 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
     if (pending.fileRevision !== revision) setNotice(t("modelPreview.stale"))
     else {
       scene.current.restore(pending.view)
+      setPresentation(scene.current.presentation)
       setUnits(pending.units); setClipping(pending.view.clipping); setAnchors(pending.selection.anchors)
       setTool(pending.selection.kind === "distance" || pending.selection.kind === "angle" ? pending.selection.kind : "select"); setPanel(true)
     }
@@ -194,6 +202,22 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
   }, [pending, status, revision, file.path, workspace, t])
 
   const changeTool = (next: Tool) => { scene.current?.setPlaying(false); setPlaying(false); setTool(next); setPanel(true); setAnchors([]); pointer.current = null; setNotice("") }
+  const changeView = (update: (viewport: ModelScene) => void) => {
+    const viewport = scene.current
+    if (!viewport) return
+    pointer.current = null
+    setNotice("")
+    update(viewport)
+    setPresentation(viewport.presentation)
+  }
+  const focusView = (view: "fit" | StandardView) => {
+    changeView((viewport) => viewport.fit(view))
+    host.current?.focus()
+  }
+  const toggleQuad = () => {
+    changeView((viewport) => viewport.setQuad(!viewport.presentation.quad))
+    host.current?.focus()
+  }
   const takePoint = (event: React.PointerEvent) => {
     const down = pointer.current
     pointer.current = null
@@ -220,10 +244,26 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
     try {
       const blob = await scene.current?.screenshot()
       if (!blob) return
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement("a"); link.href = url; link.download = `${file.name}.png`; link.click()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      downloadBlob(`${file.name}.png`, blob)
     } catch { setNotice(label("screenshotFailed")) }
+  }
+  const saveDrawing = async () => {
+    const viewport = scene.current
+    if (!viewport || exporting) return
+    setExporting(true)
+    setNotice("")
+    setPlaying(false)
+    viewport.setPlaying(false)
+    try {
+      const drawing = await viewport.drawing(file.name, units, label)
+      if (scene.current !== viewport) return
+      downloadTextFile(`${file.name}.svg`, drawing, "image/svg+xml")
+      setNotice(label("drawingSaved"))
+    } catch (reason) {
+      if (scene.current === viewport) setNotice(reason instanceof Error ? reason.message : label("drawingFailed"))
+    } finally {
+      if (scene.current === viewport) setExporting(false)
+    }
   }
   const addToChat = async () => {
     if (!scene.current || !workspace || !anchors.length) return
@@ -249,43 +289,63 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
     finally { setSending(false) }
   }
   const ready = status === "ready"
+  const mesh = ready && Boolean(metadata?.triangleCount)
+  const quad = mesh && presentation.quad
+  const hint = exporting ? label("drawingBusy") : notice || label(!ready ? "loading" : quad ? "quadHint" : tool === "distance" ? "distanceHint" : tool === "angle" ? "angleHint" : "navigateHint")
   const toolOptions: Tool[] = ["select", "distance", "angle", "clip", ...(metadata?.kind === "pointcloud" ? ["points" as const] : [])]
   const unitOptions = Object.keys(METERS_PER_UNIT).map((value) => ({ value, label: value === "model" ? label("unknown") : value }))
   const stage = progress.phase === "download" ? label("downloadPhase") : label(progress.phase)
   const progressText = progress.total ? ` ${Math.min(100, Math.round((progress.loaded ?? 0) / progress.total * 100))}%` : ""
 
   return <div data-model-preview data-model-status={status} className="@container/model flex h-full min-h-0 min-w-0 flex-col bg-card text-card-foreground">
-    <div role="toolbar" aria-label={label("title")} className="flex min-h-10 shrink-0 items-center gap-1 border-b px-2 py-1">
-      <DropdownMenu><DropdownMenuTrigger render={<Button variant="ghost" size="sm" disabled={!ready} />}>{label("view")}<ChevronDownIcon /></DropdownMenuTrigger>
-        <DropdownMenuContent>{(["fit", "front", "top", "right"] as const).map((view) => <DropdownMenuItem key={view} onClick={() => scene.current?.fit(view)}>{label(view)}</DropdownMenuItem>)}</DropdownMenuContent>
-      </DropdownMenu>
-      <div className="hidden items-center gap-1 @min-[640px]/model:flex">
-        {toolOptions.map((item) => <Button key={item} size="sm" variant={tool === item && panel ? "secondary" : "ghost"} aria-pressed={tool === item && panel} disabled={!ready} onClick={() => changeTool(item)}>{item === "select" ? <MousePointer2Icon /> : item === "clip" ? <ScissorsIcon /> : item === "distance" ? <RulerIcon /> : null}{label(item)}</Button>)}
+    <div role="toolbar" aria-label={label("title")} className="flex min-h-10 shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1">
+      <ModelViewMenus ready={ready} mesh={mesh} presentation={presentation} exporting={exporting} host={host} onView={focusView}
+        onProjection={(projection) => changeView((viewport) => viewport.setProjection(projection))}
+        onDisplay={(mode) => changeView((viewport) => viewport.setDisplay(mode))}
+        onQuad={toggleQuad} onExport={() => void saveDrawing()} />
+      <div className="hidden items-center gap-1 @min-[720px]/model:flex">
+        {toolOptions.map((item) => <Button key={item} size="sm" variant={tool === item && panel && !quad ? "secondary" : "ghost"} aria-pressed={tool === item && panel && !quad} disabled={!ready || quad} onClick={() => changeTool(item)}>{item === "select" ? <MousePointer2Icon /> : item === "clip" ? <ScissorsIcon /> : item === "distance" ? <RulerIcon /> : null}{label(item)}</Button>)}
       </div>
-      <DropdownMenu><DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="@min-[640px]/model:hidden" disabled={!ready} />}>{label("tools")}<ChevronDownIcon /></DropdownMenuTrigger>
+      <DropdownMenu><DropdownMenuTrigger disabled={!ready || quad} render={<Button size="sm" variant="ghost" className="px-1.5 @min-[720px]/model:hidden" />}>{label("tools")}<ChevronDownIcon /></DropdownMenuTrigger>
         <DropdownMenuContent>{toolOptions.map((item) => <DropdownMenuItem key={item} onClick={() => changeTool(item)}>{label(item)}</DropdownMenuItem>)}</DropdownMenuContent>
       </DropdownMenu>
       <span className="flex-1" />
       {animated && <TooltipHint content={label(playing ? "pause" : "play")}><Button size="icon-sm" variant="ghost" aria-label={label(playing ? "pause" : "play")} onClick={() => setPlaying(!playing)}>{playing ? <PauseIcon /> : <PlayIcon />}</Button></TooltipHint>}
       <TooltipHint content={label("screenshot")}><Button size="icon-sm" variant="ghost" disabled={!ready} aria-label={label("screenshot")} onClick={() => void saveScreenshot()}><CameraIcon /></Button></TooltipHint>
-      {workspace && <TooltipHint content={label("ask")}><Button size="sm" variant="ghost" disabled={sending || !ready || !anchors.length || ((tool === "distance" || tool === "angle") && measurement === null)} onClick={() => void addToChat()} aria-label={label("ask")}><MessageSquarePlusIcon /><span className="hidden @min-[640px]/model:inline">{label("ask")}</span></Button></TooltipHint>}
+      {workspace && <TooltipHint content={label("ask")}><Button size="sm" variant="ghost" disabled={sending || !ready || quad || !anchors.length || ((tool === "distance" || tool === "angle") && measurement === null)} onClick={() => void addToChat()} aria-label={label("ask")}><MessageSquarePlusIcon /><span className="hidden @min-[720px]/model:inline">{label("ask")}</span></Button></TooltipHint>}
     </div>
     <div className="relative flex min-h-0 flex-1 flex-col @min-[640px]/model:flex-row">
-      <div className="relative min-h-32 min-w-0 flex-1">
-        <div ref={host} className="absolute inset-0 bg-muted outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" role="application" aria-label={`${label("title")}. ${label("navigateHint")}`} tabIndex={ready ? 0 : -1}
+      <div className="relative min-h-32 min-w-0 flex-1" onKeyDown={(event) => {
+        if (!quad) return
+        if (event.key === "Escape") toggleQuad()
+        if (event.key === "Home") focusView("fit")
+      }}>
+        <div ref={host} className="absolute inset-0 bg-muted outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" role="application" aria-label={`${label("title")}. ${label(quad ? "quadHint" : "navigateHint")}`} tabIndex={ready ? 0 : -1}
           onPointerDown={(event) => { if (pointer.current) { pointer.current.cancelled = true; return }; if (event.button === 0) pointer.current = { id: event.pointerId, x: event.clientX, y: event.clientY, cancelled: false } }}
           onPointerMove={(event) => { const down = pointer.current; if (down && Math.hypot(event.clientX - down.x, event.clientY - down.y) > 5) down.cancelled = true }}
           onPointerUp={takePoint} onPointerCancel={() => { pointer.current = null }}
-          onKeyDown={(event) => { if (event.key === "Escape") { setAnchors([]); setPanel(false) } else if (event.key === "Home") { event.preventDefault(); scene.current?.fit() } else if (event.key === "+" || event.key === "=") { event.preventDefault(); scene.current?.zoom(0.8) } else if (event.key === "-") { event.preventDefault(); scene.current?.zoom(1.25) } }} />
+          onKeyDown={(event) => {
+            if (quad) return
+            if (event.key === "Escape") { setAnchors([]); setPanel(false) }
+            else if (event.key === "Home") { event.preventDefault(); focusView("fit") }
+            else if (event.key === "+" || event.key === "=") { event.preventDefault(); scene.current?.zoom(0.8) }
+            else if (event.key === "-") { event.preventDefault(); scene.current?.zoom(1.25) }
+          }} />
+        {quad && <motion.div initial={reducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.16 }} className="absolute inset-0 grid grid-cols-2 grid-rows-2">
+          {standardViews.map((view, index) => <Button key={view} variant="ghost" onClick={() => focusView(view)}
+            className={cn("h-full items-start justify-start rounded-none p-2 hover:bg-transparent hover:ring-1 hover:ring-ring active:scale-100 dark:hover:bg-transparent", index % 2 === 1 && "border-l-border", index >= 2 && "border-t-border")}>
+            <span className="rounded bg-background/85 px-2 py-1 text-xs text-foreground">{label(view)}</span>
+          </Button>)}
+        </motion.div>}
         {!ready && <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background/90 p-6 text-center text-sm">
           <p role={status === "error" ? "alert" : "status"}>{status === "error" ? error : status === "cancelled" ? label("cancelled") : `${stage}${progressText}`}</p>
           <div className="flex gap-2">{status === "loading" ? <Button size="sm" variant="outline" onClick={() => { abort.current?.abort(); setStatus("cancelled") }}>{label("cancel")}</Button> : <Button size="sm" variant="outline" onClick={() => setAttempt((value) => value + 1)}>{label("retry")}</Button>}
-            <Button size="sm" variant="ghost" render={<a href={modelAssetUrl(source)} download={file.name} />}>{label("download")}</Button>
+            <Button size="sm" variant="ghost" nativeButton={false} render={<a href={modelAssetUrl(source)} download={file.name} />}>{label("download")}</Button>
           </div>
         </div>}
-        {ready && formattedMeasurement && <output className="pointer-events-none absolute bottom-3 left-3 rounded-md border bg-background/90 px-3 py-1.5 text-sm font-medium tabular-nums">{formattedMeasurement}</output>}
+        {ready && !quad && formattedMeasurement && <output className="pointer-events-none absolute bottom-3 left-3 rounded-md border bg-background/90 px-3 py-1.5 text-sm font-medium tabular-nums">{formattedMeasurement}</output>}
       </div>
-      <AnimatePresence>{ready && panel && <motion.aside aria-label={label(tool)} initial={reducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reducedMotion ? 0 : 0.16 }} className="max-h-[45%] shrink-0 space-y-3 overflow-auto border-t bg-card p-3 @min-[640px]/model:max-h-none @min-[640px]/model:w-56 @min-[640px]/model:border-t-0 @min-[640px]/model:border-l">
+      <AnimatePresence>{ready && !quad && panel && <motion.aside aria-label={label(tool)} initial={reducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reducedMotion ? 0 : 0.16 }} className="max-h-[45%] shrink-0 space-y-3 overflow-auto border-t bg-card p-3 @min-[640px]/model:max-h-none @min-[640px]/model:w-56 @min-[640px]/model:border-t-0 @min-[640px]/model:border-l">
         <div className="flex items-center justify-between text-sm font-medium"><span>{label(tool)}</span><Button size="icon-xs" variant="ghost" aria-label={label("close")} onClick={() => setPanel(false)}><XIcon /></Button></div>
         {tool === "clip" ? <>
           <label className="flex items-center justify-between gap-2 text-xs">{label("clipEnabled")}<Switch size="sm" checked={Boolean(clipping)} onCheckedChange={(checked) => updateClip(checked)} /></label>
@@ -311,7 +371,7 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
       </motion.aside>}</AnimatePresence>
     </div>
     <div className={cn("flex min-h-7 shrink-0 items-center gap-2 border-t px-3 py-1 text-xs text-muted-foreground", notice && "text-foreground")} aria-live="polite">
-      <span className="min-w-0 flex-1 truncate" title={notice || label(tool === "distance" ? "distanceHint" : tool === "angle" ? "angleHint" : "navigateHint")}>{notice || (ready ? label(tool === "distance" ? "distanceHint" : tool === "angle" ? "angleHint" : "navigateHint") : label("loading"))}</span>
+      <span className="min-w-0 flex-1 truncate" title={hint}>{hint}</span>
       {metadata && <span className="shrink-0 tabular-nums">{metadata.kind === "pointcloud" && <>{new Intl.NumberFormat(undefined, { notation: "compact" }).format(displayedPoints)} / </>}{new Intl.NumberFormat(undefined, { notation: "compact" }).format(metadata.kind === "pointcloud" ? metadata.pointCount : metadata.triangleCount)} {label(metadata.kind === "pointcloud" ? "pointCount" : "objects")} · {units.metersPerUnit === null ? label("modelUnit") : units.displayUnit}</span>}
     </div>
   </div>

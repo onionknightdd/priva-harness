@@ -124,6 +124,8 @@ export default defineConfig({
       "@animate-ui/react/utils/motion",
       "@headless-tree/core",
       "@headless-tree/react",
+      "d3-contour",
+      "ol/geom/flat/simplify.js",
       "react-resizable-panels",
       "recharts",
       "react-is",

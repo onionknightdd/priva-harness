@@ -41,15 +41,45 @@ export async function runThreeMfRuntimeChecks(target: HTMLElement) {
     })
     check(texture?.image?.width === 2 && texture.image.height === 2, "3MF: embedded PNG finishes loading before the model becomes ready")
     viewport.setModel(loaded)
+    check(viewport.presentation.mode === "engineering" && viewport.presentation.projection === "orthographic", "3MF: defaults to engineering orthographic")
     viewport.renderer.render(viewport.scene, viewport.camera)
     check(viewport.renderer.info.render.triangles === 1, "3MF: real WebGL draws a textured mesh")
     check(viewport.view().camera.up.join(",") === "0,0,1", "3MF: camera uses Z-up without rotating model coordinates")
     const sourceTransform = loaded.root.matrixWorld.clone()
     checks.push(...await runModelNavigationChecks(viewport, "3MF"))
+    viewport.zoom(0.8)
+    const saved = viewport.view()
+    viewport.setProjection("perspective")
+    viewport.setDisplay("wireframe")
+    checks.push(...await runModelNavigationChecks(viewport, "3MF perspective"))
+    viewport.setQuad(true)
+    viewport.restore(saved)
+    check(!viewport.presentation.quad && viewport.view().display === "engineering" && viewport.view().camera.projection === "orthographic" && viewport.camera.zoom === saved.camera.zoom, "3MF: annotations restore the single view, projection, style and scale")
     loaded.root.updateMatrixWorld(true)
     check(loaded.root.matrixWorld.equals(sourceTransform), "3MF: free rotation leaves source geometry and measurement coordinates unchanged")
     viewport.fit("top")
     check(viewport.camera.position.z > viewport.controls.target.z, "3MF: top view looks down the source Z axis")
+    const width = target.style.width
+    const initialZoom = viewport.camera.zoom
+    const resized = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    try {
+      target.style.width = "240px"
+      await resized()
+      check(viewport.camera.zoom < initialZoom && (viewport.camera.right - viewport.camera.left) / viewport.camera.zoom >= 1, "3MF: a fitted view stays inside a narrow viewport")
+      viewport.zoom(0.8)
+      const userZoom = viewport.camera.zoom
+      target.style.width = width
+      await resized()
+      check(viewport.camera.zoom === userZoom, "3MF: resize keeps the user's manual zoom")
+    } finally { target.style.width = width }
+    viewport.setClip({ normal: [0, 0, 1], constant: -1 })
+    const plane = viewport.renderer.clippingPlanes[0]
+    const name = "sample <A> & B.3mf"
+    const svg = await viewport.drawing(name, { displayUnit: "mm", metersPerUnit: 0.0254, source: "format" }, (key) => key)
+    const sheet = new DOMParser().parseFromString(svg, "image/svg+xml")
+    check(sheet.querySelector("title")?.textContent === name && !sheet.querySelector("parsererror"), "3MF: SVG escapes the original filename")
+    check(svg.match(/>25\.4 mm<\/text>/g)?.length === 4 && svg.match(/>0 mm<\/text>/g)?.length === 2, "3MF: drawing converts visible Z-up dimensions from inches to millimeters")
+    check(sheet.querySelector('path[fill-rule][d^="M"]') && viewport.renderer.clippingPlanes[0] === plane, "3MF: the drawing omits section cuts and restores clipping")
   } finally { loaded.dispose(); viewport.dispose(); controller.abort(); URL.revokeObjectURL(source) }
   check(target.querySelectorAll("canvas").length === 0, "3MF: closing the viewport releases its canvas")
   const closedPosition = viewport.camera.position.clone()

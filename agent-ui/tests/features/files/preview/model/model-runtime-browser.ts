@@ -1,4 +1,4 @@
-import { AmbientLight, DirectionalLight, PerspectiveCamera, Plane, Scene, Vector3, WebGLRenderer } from "three"
+import { Plane, Vector3 } from "three"
 import stepSource from "occt-import-js/test/testfiles/simple-basic-cube/cube.stp?raw"
 import igesSource from "occt-import-js/test/testfiles/cube-10x10mm/Cube 10x10.igs?raw"
 import copcUrl from "./fixtures/color.copc.laz?url"
@@ -21,24 +21,33 @@ async function run() {
   status.textContent = "Running real CAD workers…"
   for (const [name, text] of [["cube.step", stepSource], ["cube.iges", igesSource]]) {
     const url = URL.createObjectURL(new Blob([text]))
-    const renderer = new WebGLRenderer({ antialias: true })
-    renderer.setSize(800, 500)
-    target.appendChild(renderer.domElement)
+    const viewport = new ModelScene(target)
+    const { renderer } = viewport
     const controller = new AbortController()
     try {
       const model = await loadModel({ name, url, resourceUrl: () => { throw new Error("CAD fixture has no external resources") }, signal: controller.signal, renderer })
       check(model.metadata.triangleCount >= 12, `${name}: worker triangulated real CAD surfaces`)
       check(model.metadata.unit.metersPerUnit === 1, `${name}: OCCT output is metric`)
-      const scene = new Scene()
-      scene.add(model.root, new AmbientLight(0xffffff, 2))
-      const light = new DirectionalLight(0xffffff, 3); light.position.set(2, 3, 4); scene.add(light)
-      const radius = model.metadata.bounds.getSize(new Vector3()).length()
-      const camera = new PerspectiveCamera(45, 800 / 500, radius / 100, radius * 100)
-      camera.position.set(radius, radius, radius); camera.lookAt(0, 0, 0)
-      renderer.render(scene, camera)
-      check(renderer.info.render.triangles >= 12, `${name}: WebGL drew triangles`)
+      viewport.setModel(model)
+      viewport.setTheme()
+      check(viewport.presentation.mode === "engineering" && viewport.presentation.projection === "orthographic", `${name}: defaults to engineering orthographic`)
+      renderer.info.autoReset = false
+      renderer.info.reset()
+      await viewport.screenshot()
+      check(renderer.info.render.triangles >= 2 * model.metadata.triangleCount + 1, `${name}: WebGL renders shaded geometry and the normal/depth pass`)
+      viewport.setQuad(true)
+      const image = await createImageBitmap(await viewport.screenshot())
+      const canvas = document.createElement("canvas")
+      canvas.width = image.width; canvas.height = image.height
+      const context = canvas.getContext("2d", { willReadFrequently: true })!
+      context.drawImage(image, 0, 0)
+      image.close()
+      const colorAt = (x: number, y: number) => context.getImageData(x * canvas.width, y * canvas.height, 1, 1).data.join(",")
+      const background = colorAt(0, 0)
+      check([0.25, 0.75].every((x) => [0.25, 0.75].every((y) => colorAt(x, y) !== background)), `${name}: all four tiles contain visible geometry`)
+      check(!renderer.getScissorTest() && renderer.getRenderTarget() === null, `${name}: the renderer restores the viewport after comparison`)
       model.dispose()
-    } finally { controller.abort(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove(); URL.revokeObjectURL(url) }
+    } finally { controller.abort(); viewport.dispose(); URL.revokeObjectURL(url) }
   }
   status.textContent += "\nLoading real COPC / LAZ worker…"
   const controller = new AbortController()

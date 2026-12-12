@@ -69,9 +69,10 @@ export type ModelFileAnnotation = {
       position: ModelVector3
       target: ModelVector3
       up: ModelVector3
-      projection: "perspective"
+      projection: "perspective" | "orthographic"
       zoom: number
     }
+    display?: "material" | "engineering" | "wireframe"
     clipping?: { normal: ModelVector3; constant: number }
     /** Animation mixer time in seconds, restoring the selected source pose. */
     animationTime?: number
@@ -378,13 +379,14 @@ function parseModelAnnotation(value: Record<string, unknown>): ModelFileAnnotati
     if (Math.abs(angle - Number(selection.angle)) > 1e-5) return null
   }
   const view = value.view
-  if (!allowedKeys(view, ["camera"], ["clipping", "animationTime"]) || !isRecord(view.camera)
+  if (!allowedKeys(view, ["camera"], ["clipping", "animationTime", "display"]) || !isRecord(view.camera)
+    || (view.display !== undefined && view.display !== "material" && view.display !== "engineering" && view.display !== "wireframe")
     || (view.animationTime !== undefined && (!finiteNumber(view.animationTime) || view.animationTime < 0))) return null
   const camera = view.camera
   if (!hasExactKeys(camera, ["position", "target", "up", "projection", "zoom"])
     || !modelVector(camera.position) || !modelVector(camera.target) || !modelVector(camera.up)
     || Math.hypot(...camera.up) === 0 || camera.position.every((position, index) => position === (camera.target as ModelVector3)[index])
-    || camera.projection !== "perspective" || !finiteNumber(camera.zoom) || camera.zoom <= 0) return null
+    || (camera.projection !== "perspective" && camera.projection !== "orthographic") || !finiteNumber(camera.zoom) || camera.zoom <= 0) return null
   if (view.clipping !== undefined && (!isRecord(view.clipping) || !hasExactKeys(view.clipping, ["normal", "constant"])
     || !modelVector(view.clipping.normal) || Math.abs(Math.hypot(...view.clipping.normal) - 1) > 1e-5 || !finiteNumber(view.clipping.constant))) return null
   if (selection.kind === "section" && view.clipping === undefined) return null

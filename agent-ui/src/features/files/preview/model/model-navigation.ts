@@ -1,5 +1,6 @@
-import { EventDispatcher, MOUSE, Quaternion, Vector3, type PerspectiveCamera } from "three"
+import { EventDispatcher, MOUSE, OrthographicCamera, Quaternion, Vector3 } from "three"
 import { TrackballControls } from "three/addons/controls/TrackballControls.js"
+import type { ModelCamera } from "./model-camera"
 
 /** Keeps native trackball input event-driven and owns interrupted gesture cleanup. */
 export class ModelNavigation extends EventDispatcher<{ change: {} }> {
@@ -16,7 +17,7 @@ export class ModelNavigation extends EventDispatcher<{ change: {} }> {
   private lastTarget = new Vector3()
   private lastZoom = NaN
 
-  constructor(private readonly camera: PerspectiveCamera, private readonly surface: HTMLElement) {
+  constructor(private camera: ModelCamera, private readonly surface: HTMLElement) {
     super()
     this.createControls()
     surface.addEventListener("pointerdown", this.beforePointerDown, true)
@@ -36,6 +37,8 @@ export class ModelNavigation extends EventDispatcher<{ change: {} }> {
     controls.target = this.target
     controls.minDistance = this.minDistance
     controls.maxDistance = this.maxDistance
+    controls.minZoom = 0.001
+    controls.maxZoom = 1000
     controls.update()
     this.controls = controls
   }
@@ -107,6 +110,13 @@ export class ModelNavigation extends EventDispatcher<{ change: {} }> {
     if (this.active) this.createControls()
   }
 
+  setCamera(camera: ModelCamera) {
+    this.clearInteraction()
+    this.camera = camera
+    if (this.active) this.createControls()
+    this.update()
+  }
+
   setActive(active: boolean) {
     if (this.disposed || this.active === active) return
     this.active = active
@@ -121,6 +131,10 @@ export class ModelNavigation extends EventDispatcher<{ change: {} }> {
     if (this.controls) {
       this.controls.minDistance = this.minDistance
       this.controls.maxDistance = this.maxDistance
+      if (this.camera instanceof OrthographicCamera) {
+        const distance = this.camera.position.distanceTo(this.target)
+        this.controls.panSpeed = this.surface.clientWidth / Math.max(distance, 1e-12)
+      }
       this.controls.update()
     }
     // Native change detection uses a world-space epsilon, which misses small CAD models.

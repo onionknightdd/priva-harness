@@ -1714,7 +1714,7 @@ Skill 资源树）从嵌套的折叠面板改为扁平的虚拟列表，窗口�
 625ms → 约 55ms。解析和排版仍在主线程（约 370ms，已分片）；拾取补丁要求
 `mode: "main"`，改用 worker 需另行设计。
 
-### 3D 文件预览与工程工具（2026-11-04）
+### 3D 文件预览与工程工具（2026-12-12）
 
 Workspace 文件树、聊天文件引用与 Skill 资源共用
 `features/files/preview/model/model-renderer.tsx`。文件分类仍由轻量扩展名识别，新增
@@ -1734,10 +1734,28 @@ Workspace 文件树、聊天文件引用与 Skill 资源共用
 截图 File -> 现有附件上传队列 -> imagePaths
 ```
 
-布局已由用户确认：沿用外层文件与模式 Tabs；工具位于画布上方，桌面设置在右侧，
-窄容器通过「工具」菜单选择功能并在画布下方显示设置。基础控件复用共享 Button、
-Select、Switch 与 Base UI Slider，状态使用主题 tokens；设置面板有轻量淡入淡出，
-减少动态效果时立即切换。交互动画模型只有显式播放才连续渲染。
+沿用已确认的文件与模式 Tabs。工具位于画布上方。容器宽度不足 720px 时收起为
+「工具」菜单，不足 640px 时设置面板从右侧移到画布下方。复用共享 Button、
+DropdownMenu、Select、Switch 与 Base UI Slider，状态使用主题 tokens。设置面板
+和四视图标签支持减少动态效果。动画模型只有显式播放才连续渲染。
+
+STEP / STP、IGES / IGS、STL 和 3MF 首次打开使用工程显示和正交投影，其他网格
+使用材质显示和透视投影。两项可独立调整。点云保持透视投影，沿用点大小、颜色
+与点数预算工具。以下网格功能仅用于文件预览，聊天里的交互沙箱保持原有接口。
+
+```text
+网格 / CAD -> ModelScene -> 单视图相机 / 四个正交视口 -> 同一个 WebGL 画布
+                           |
+                           +-- 材质 -> 源材质、灯光、按需生成环境贴图
+                           +-- 工程 -> 漫反射、法线和深度 -> 特征边、轮廓、环境光遮蔽
+                           +-- 线框 -> 三角网格
+可见部件 -> 四个正交方向的边缘 -> SVG 路径
+         +-> 变换后的顶点范围 -> 外形尺寸及当前显示单位
+```
+
+工程模式保留基础色、顶点色和贴图。屏幕空间着色器比较相邻面法线（夹角阈值
+22°）和深度，叠加轮廓与局部环境光遮蔽（SSAO）。只为当前画面生成法线和深度，
+四个视口复用同一缓冲区。切换显示方式保留源几何、材质和测量坐标。
 
 模型、CAD 和点云使用 Three.js `TrackballControls` 自由旋转，可跨过上下极点并保留
 翻转后的方向。左键或单指拖拽旋转，右键或 Ctrl / Command / Shift + 左键拖拽平移，
@@ -1755,23 +1773,46 @@ Select、Switch 与 Base UI Slider，状态使用主题 tokens；设置面板有
 
 ```text
 Desktop
-+---------------------------------------------------------+
-| 现有文件标签 / 源码・渲染                                |
-| [视角] [选择] [距离] [角度] [剖切]    [截图] [加入提问] |
-+-----------------------------------------+---------------+
-|                3D 画布                  | 按需工具设置  |
-+-----------------------------------------+---------------+
-| 操作提示 / 状态                           数量・单位     |
-+---------------------------------------------------------+
++----------------------------------------------------------------+
+| 文件标签 / 渲染                                                |
+| [视角 v] [显示 v] 选择 距离 角度 剖切       [播放] [截图] [提问] |
++------------------------+-----------------------+---------------+
+| 正视                   | 右视                  | 工具设置      |
+|                        |                       | 单视图按需    |
++------------------------+-----------------------+ 展开          |
+| 俯视                   | 轴测                  |               |
++------------------------+-----------------------+---------------+
+| 操作提示 / 导出状态                                 数量・单位 |
++----------------------------------------------------------------+
 Narrow
-+-----------------------------+
-| 文件标签 / 源码・渲染        |
-| [视角] [工具] [截图] [提问] |
-|          3D 画布            |
-| 工具设置（按需）            |
-| 状态 / 数量・单位           |
-+-----------------------------+
++-----------------------------------+
+| 文件标签 / 渲染                    |
+| [视角] [显示] [工具] [截图] [提问] |
++-----------------+-----------------+
+| 正视            | 右视            |
++-----------------+-----------------+
+| 俯视            | 轴测            |
++-----------------+-----------------+
+| 工具设置（单视图按需展开）         |
+| 提示 / 数量・单位                  |
++-----------------------------------+
+
+视角 -> 适应窗口 / 正视 / 右视 / 俯视 / 轴测
+     -> 透视 / 正交 / 四视图 / 导出带尺寸 SVG
+显示 -> 材质 / 工程 / 线框
+四视图 -> 选择一格 -> 该方向的正交单视图
+       -> Esc / 单视图 -> 此前的相机和投影
 ```
+
+四视图用于对照。旋转、测量、剖切设置和加入提问在单视图可用。标准视角会随
+容器尺寸调整取景，手动旋转、平移或缩放后保留用户的视角。标注记录单视图相机、
+投影和网格显示方式，打开标注时退出四视图。文件间切换另存四视图状态。
+
+「导出带尺寸 SVG」暂停动画，使用当前帧的可见网格，忽略剖切、选中框和测量标记。
+正视、右视、俯视标注各自的宽高，轴测图用于对照。尺寸来自可见网格顶点沿源坐标轴
+的范围，按测量工具的显示单位换算。单位未知时标为「模型单位」。每格从 1000 × 600
+的边缘图提取、简化为 SVG 路径，细小特征受分辨率和网格精度限制。图示不按比例，
+不提供精确 CAD 曲线、孔径、公差或加工尺寸。PNG 截图仍保存当前画布。
 
 加载态提供阶段、取消与下载；错误提供具体原因、重试和下载。`active` 从工作区可见性
 传到 renderer，隐藏时暂停绘制。关闭/切换模型终止 fetch/Worker，释放几何、材质、纹理、
@@ -1782,8 +1823,10 @@ Skill 使用自己的组件缓存。显式刷新递增 `previewGeneration`，即
 网格使用表面命中；点云使用实际顶点，不能用射线最近投影代替原坐标。点云和 CAD
 先以 double 精度减去局部原点，再生成 GPU Float32 数据；标注保存加回原点的坐标。
 glTF 与 CAD 解析结果有明确单位，其他格式未知时显示「模型单位」，用户声明后再换算。
-距离和角度基于显示几何；平面剖切不生成 CAD 封口或截面几何。COPC 选择来自当前显示
-的 LOD，标注保留 nodeId 与节点内索引，不宣称全分辨率测绘精度。当前视角使用透视投影；
+距离和角度基于显示几何。剖切保留与切平面重合的面，不生成 CAD 封口或截面几何。
+静态网格完全位于保留侧时跳过裁剪。其余网格按模型和视角尺度为绘制和拾取设置
+浮点容差，滑块与标注仍使用原始剖切位置。COPC 选择来自当前显示
+的 LOD，标注保留 nodeId 与节点内索引，不宣称全分辨率测绘精度。
 动画模型进入选择/测量时暂停，标注记录动画时间，恢复时保持相同姿态。
 
 主文件与附属资源走 `/api/sandbox/models/inspect`、`/models/asset`，后端校验真实目录。
@@ -1817,14 +1860,19 @@ opaque origin 与受限 CSP，实例管理按需渲染、动画可见性和 disp
 ./services/agent-runner/ts/node_modules/.bin/tsx --tsconfig agent-ui/tsconfig.app.json --test agent-ui/tests/features/files/preview/model/*.test.ts agent-ui/tests/features/files/preview/model-measurement.test.ts agent-ui/tests/features/agent-message/model-annotation.test.ts agent-ui/tests/features/agent-message/visualize-assets.test.ts agent-ui/tests/features/workspace/workspace-attachments.test.tsx
 ```
 
-浏览器样例：`/tests/features/files/preview/model-browser.html` 检查真实查看器；
-追加 `?colored` 加载六面彩色二进制 STL，浏览器回归会检查红、绿、蓝面实际像素；
-`/tests/features/files/preview/model/model-runtime-browser.html` 检查自由旋转、视角恢复、3MF 贴图、单位、Z-up、OCCT Worker 与 COPC；
+浏览器样例 `/tests/features/files/preview/model-browser.html` 检查显示与投影切换、
+四视图、测量、剖切、PNG 和 SVG 下载、窄屏与标签页恢复。追加 `?colored&dark`
+加载深色主题下的彩色二进制 STL，浏览器回归会检查红、绿、蓝面实际像素，以及
+X 轴正反向剖切在滑块两端是否完整保留共面表面。
+打开 `/tests/features/files/preview/model/model-runtime-browser.html` 并点击
+`Run 3MF, CAD and COPC checks`，检查自由旋转、视角恢复、3MF 贴图、单位换算、
+Z-up、窗口缩放、OCCT Worker、CAD 四视图实际像素与 COPC。
 `/tests/features/agent-message/visualize-three-browser.html?auto` 检查交互沙箱生命周期。
 样例使用隔离文件与网络，不调用真实模型。Playwright 不加入生产依赖；已有本地安装时：
 
 ```sh
 PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs CHROME_PATH=/absolute/path/to/chrome TEST_URL=http://127.0.0.1:5176/tests/features/files/preview/model-browser.html node agent-ui/tests/features/files/preview/model-browser.mjs
+PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs CHROME_PATH=/absolute/path/to/chrome TEST_URL='http://127.0.0.1:5176/tests/features/files/preview/model-browser.html?colored&dark' REDUCED_MOTION=1 node agent-ui/tests/features/files/preview/model-browser.mjs
 PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs CHROME_PATH=/absolute/path/to/chrome node agent-ui/tests/features/agent-message/visualize-three-browser.mjs
 ```
 
