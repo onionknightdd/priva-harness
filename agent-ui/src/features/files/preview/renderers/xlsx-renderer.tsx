@@ -7,7 +7,9 @@ import { useTranslation } from "react-i18next"
 import { Tabs, TabsList, TabsTrigger } from "@/components/motion/tabs"
 import { SelectionActionsPopover } from "@/components/primitives/selection-actions-popover"
 import { usePreviewSelection, usePreviewSelectionReporter } from "@/features/files/selection"
-import { useOptionalWorkspaceFiles } from "@/features/workspace/workspace-files-context"
+import { AnnotationPin } from "@/features/annotations/annotation-bar"
+import { createPinLayout } from "@/features/annotations/use-annotation-view"
+import { useFileAssist } from "../../element-assist/file-assist-provider"
 import { EASE_OUT } from "@/lib/ease"
 
 import { PreviewRequestState } from "../preview-request-state"
@@ -30,7 +32,13 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
   source: string
 }) {
   const { t } = useTranslation()
-  const workspaceFiles = useOptionalWorkspaceFiles()
+  const assist = useFileAssist()
+  const view = assist?.view
+  const viewerRef = React.useRef<Omit<XlsxSheetViewer, "load"> | null>(null)
+  const endpoint = React.useRef<{ row: number; col: number } | null>(null)
+  const hasPins = React.useRef(false)
+  hasPins.current = Boolean(assist?.items.length && !view?.hidden)
+  const [, projectPins] = React.useReducer(n => n + 1, 0)
   const previewSelection = usePreviewSelection()
   const reduceMotion = useReducedMotion()
   const containerRef = React.useRef<HTMLDivElement>(null)
@@ -49,6 +57,23 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
   const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState<string | null>(null)
   const { clearSelection, reportSelection } = usePreviewSelectionReporter(fileId)
+  const focus = view?.focus
+  const located = React.useRef<typeof focus>(null)
+  const position = assist?.items.find(item => item.annotation.selectionId === focus?.id)?.position
+  React.useEffect(() => {
+    dismissActionsRef.current()
+  }, [assist?.clearEpoch])
+  React.useEffect(() => {
+    if (!focus || focus.edit || focus === located.current || !position || !("sheet" in position) || loading) return
+    if (position.sheet !== sheetIndex) {
+      switchSheetRef.current(position.sheet)
+      return
+    }
+    // A later manual sheet switch must not repeat the previous jump.
+    located.current = focus
+    void viewerRef.current?.scrollToCell(encodeCellAddress(position.row - 1, position.col - 1))
+      .then(() => projectPins()).catch(reason => setError(String(reason)))
+  }, [focus, position, loading, sheetIndex])
 
   React.useEffect(() => {
     const container = containerRef.current
@@ -122,8 +147,11 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
           area?.kind === "rows" ? bounds.left + bounds.width / 2 : pointer.x,
           area?.kind === "columns" ? bounds.top + bounds.height / 2 : pointer.y
         ) : null
-        const rect = selection && xlsxSelectionActionsRect(selection, bounds,
-          (cell) => currentViewer.getCellViewportRect(cell), target)
+        endpoint.current = selection?.activeCell ?? null
+        const rect = selection && xlsxSelectionActionsRect(selection, bounds, cell => {
+          endpoint.current = cell
+          return currentViewer.getCellViewportRect(cell)
+        }, target)
         actionsOpen = Boolean(rect)
         setKeyboardSelection(keyboard)
         setAnchorRect(rect)
@@ -224,6 +252,7 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
     }
     const handleScroll = () => {
       motionEpoch++
+      if (hasPins.current) projectPins()
       dismissActions(false)
     }
     const handleDocumentScroll = (event: Event) => {
@@ -232,6 +261,7 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
     }
     const handleDismiss = () => {
       motionEpoch++
+      if (hasPins.current) projectPins()
       dismissActions()
     }
     const resizeObserver = new ResizeObserver(handleDismiss)
@@ -360,7 +390,7 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
       if (isCsvSource(fileName, mediaType)) {
         const csvViewer = new XlsxSheetViewer(canvas, { ...options, useGoogleFonts: false })
         const loadOptions = csvLoadOptions(fileName, data)
-        viewer = csvViewer
+        viewerRef.current = viewer = csvViewer
         await csvViewer.load(data, loadOptions)
         if (!active) return
         readCsvCell = createCsvCellReader(data, loadOptions.encoding)
@@ -379,7 +409,7 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
       workbook = loaded
       setSheetNames(loaded.sheetNames)
       if (loaded.sheetCount === 0) throw new Error(t("filePreview.spreadsheetEmpty"))
-      viewer = XlsxSheetViewer.fromWorkbook(canvas, loaded, options)
+      viewerRef.current = viewer = XlsxSheetViewer.fromWorkbook(canvas, loaded, options)
       switchSheetRef.current = (index) => {
         setLoading(true)
         setError(null)
@@ -408,6 +438,7 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
       container.removeEventListener("keydown", handleKeyDown, true)
       container.removeEventListener("pointerleave", clearHover)
       switchSheetRef.current = () => {}
+      viewerRef.current = null
       dismissActionsRef.current = () => {}
       // A borrowed viewer must release its rendering work before its workbook.
       viewer?.destroy()
@@ -417,12 +448,14 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
     }
   }, [clearSelection, fileId, fileName, mediaType, reportSelection, source, t])
 
+  const pinStyle = createPinLayout(hasPins.current ? { left: 0, top: 0, width: hoverHostRef.current?.clientWidth ?? 0 } : undefined)
   return (
     <div className="xlsx-preview flex h-full min-h-0 min-w-0 w-full flex-col overflow-hidden bg-background"
       data-xlsx-question-open={questionOpen && anchorRect ? "" : undefined}
       data-xlsx-selection-instant={keyboardSelection ? "" : undefined}>
       <SelectionActionsPopover
-        anchorRect={loading || error ? null : anchorRect}
+        anchorRect={loading || error || !assist?.native ? null : anchorRect}
+        openInputActionId={assist?.enabled && !keyboardSelection ? "ask-agent" : undefined}
         instant={Boolean(reduceMotion) || keyboardSelection}
         menuRef={menuRef}
         kind="file"
@@ -430,18 +463,20 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
         onInputOpenChange={setQuestionOpen}
         actions={[{
           id: "ask-agent",
-          label: t("filePreview.askAgent"),
+          label: t("annotations.action"),
           icon: <MessageCircleCodeIcon aria-hidden="true" />,
           input: {
-            placeholder: t("filePreview.askAgentPlaceholder"),
-            confirmLabel: t("filePreview.confirmAgentQuestion"),
+            placeholder: t("annotations.placeholder"),
+            confirmLabel: t("annotations.save"),
+            onOpen: assist?.start,
             onConfirm: (question) => {
-              if (!workspaceFiles || previewSelection?.kind !== "spreadsheet" || previewSelection.file.id !== fileId || !previewSelection.sheetName || !previewSelection.ranges.length) return
+              if (!assist || !endpoint.current || previewSelection?.kind !== "spreadsheet" || previewSelection.file.id !== fileId || !previewSelection.sheetName || !previewSelection.ranges.length) return
               const sheetPrefix = !isCsvSource(fileName, mediaType)
                 ? `'${previewSelection.sheetName.replaceAll("'", "''")}'!` : ""
               const cell = previewSelection.ranges.map((range) => sheetPrefix + (range.address ?? encodeRangeAddress(range))).join(", ")
               dismissActionsRef.current()
-              workspaceFiles.insertFileAnnotation({ kind: "spreadsheet", filePath: previewSelection.file.path, sheet: previewSelection.sheetName, cell }, question)
+              assist.addSelection({ kind: "spreadsheet", filePath: previewSelection.file.path, sheet: previewSelection.sheetName, cell },
+                { sheet: sheetIndex, row: endpoint.current.row, col: endpoint.current.col }, question)
             },
           },
         }]}
@@ -480,6 +515,22 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
             ))}
           </AnimatePresence>
         </div>
+        {!loading && !error && assist?.enabled && !view?.hidden && assist.items.map(({ annotation, position }) => {
+          if (!position || !("sheet" in position) || position.sheet !== sheetIndex) return null
+          const rect = viewerRef.current?.getCellViewportRect(position)
+          if (!rect || !rect.width || !rect.height) return null
+          const box = { left: rect.x, top: rect.y, width: rect.width, height: rect.height }
+          const pin = pinStyle(box)
+          return <div key={annotation.selectionId} className="pointer-events-none absolute rounded-xs border border-blue-500 bg-blue-500/10"
+            style={box}>
+            <AnnotationPin index={annotation.index} active={view?.focus?.id === annotation.selectionId}
+              style={{ top: Math.max(-9, pin.top), right: pin.right + 10, height: 18, minWidth: 18, fontSize: 11 }}
+              onClick={() => view?.locate(annotation.selectionId, true)} />
+          </div>
+        })}
+        {anchorRect && questionOpen && assist?.enabled && <div className="pointer-events-none fixed z-40" style={{ left: anchorRect.left + anchorRect.width, top: anchorRect.top }}>
+          <AnnotationPin index={assist.nextIndex} active />
+        </div>}
         {(loading || error) && (
           <div className="absolute inset-0 bg-background">
             <PreviewRequestState loading={loading} error={error ?? undefined} />

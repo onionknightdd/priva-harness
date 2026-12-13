@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils"
 
 import { SourceSelectionActions } from "../selection/source-selection-actions"
 import { FileAssistProvider } from "../element-assist/file-assist-provider"
+import { FileAssistControls } from "../element-assist/file-assist-controls"
 import { downloadTextFile } from "./download-text-file"
 import { FilePreviewToolbar } from "./file-preview-toolbar"
 import { PreviewRendererBoundary } from "./preview-renderer-boundary"
@@ -187,12 +188,14 @@ function FilePreviewPanel({
         ].includes(file.renderKind ?? ""))))
 
   React.useLayoutEffect(() => {
-    if (!active) {
+    // An entering iframe can receive the first click on its host while it
+    // is translating, before the document inside can pick the target.
+    if (!active || (mode === "edit" && file.renderKind === "html")) {
       return
     }
 
     return playEnter(contentRef.current, { y: 5 })
-  }, [active, file.id, mode])
+  }, [active, file.id, file.renderKind, mode])
 
   return (
     <div
@@ -360,7 +363,7 @@ function FilePreviewContent({
     <section
       aria-label={t("filePreview.label")}
       className={cn(
-        "rich-file-preview flex min-h-0 min-w-0 flex-1 flex-col bg-card text-card-foreground",
+        "rich-file-preview relative flex min-h-0 min-w-0 flex-1 flex-col bg-card text-card-foreground",
         className
       )}
     >
@@ -427,6 +430,7 @@ function FilePreviewContent({
             </div>
           )}
         </Tabs>
+        <FileAssistControls onExit={() => handleModeChange("render")} />
       </PreviewSelectionBridgeProvider>
       </FileAssistProvider>
     </section>

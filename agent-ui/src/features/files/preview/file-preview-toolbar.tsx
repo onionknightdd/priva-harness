@@ -37,7 +37,7 @@ import type {
 import { writeClipboardText } from "@/lib/clipboard"
 import { SPRING_LAYOUT } from "@/lib/ease"
 import { cn } from "@/lib/utils"
-import { FileAssistControls } from "../element-assist/file-assist-controls"
+import { FileAssistToggle } from "../element-assist/file-assist-controls"
 import { playControlPop } from "@/lib/motion-effects"
 
 export function FilePreviewToolbar({
@@ -395,7 +395,7 @@ export function FilePreviewToolbar({
             </PreviewModeTabsList>
           </PreviewModeTabs>
 
-          <FileAssistControls />
+          <FileAssistToggle />
 
           <Tooltip>
             <TooltipTrigger

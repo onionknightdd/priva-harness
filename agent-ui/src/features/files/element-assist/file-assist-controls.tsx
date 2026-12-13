@@ -1,34 +1,32 @@
-import { SendIcon, Trash2Icon } from "lucide-react"
+import { MessageSquarePlusIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { TooltipHint } from "@/components/ui/tooltip"
-
+import { AnnotationBar } from "@/features/annotations/annotation-bar"
+import { fileAnnotationLabel } from "@/features/agent-message/file-annotation"
 import { useFileAssist } from "./file-assist-provider"
 
-export function FileAssistControls() {
+export function FileAssistToggle() {
   const { t } = useTranslation()
   const assist = useFileAssist()
+  if (!assist?.native) return null
+  return <TooltipHint content={t("filePreview.edit")}>
+    <Button type="button" variant={assist.enabled ? "secondary" : "ghost"} size="icon-sm"
+      aria-label={t("filePreview.edit")} aria-pressed={assist.enabled} onClick={assist.enabled ? assist.stop : assist.start}>
+      <MessageSquarePlusIcon />
+    </Button>
+  </TooltipHint>
+}
+
+export function FileAssistControls({ onExit }: { onExit: () => void }) {
+  const assist = useFileAssist()
   if (!assist?.enabled) return null
-  return (
-    <div className="flex shrink-0 items-center gap-1" data-office-assist-controls>
-      <Badge variant="secondary" aria-label={t("filePreview.officeAssist.count", { count: assist.items.length })} data-office-assist-count>
-        {assist.items.length}
-      </Badge>
-      <TooltipHint content={t("filePreview.officeAssist.clear")}>
-        <Button variant="ghost" size="icon-sm" aria-label={t("filePreview.officeAssist.clear")}
-          disabled={!assist.items.length && !assist.draft} onClick={assist.clear} data-office-assist-clear>
-          <Trash2Icon aria-hidden="true" />
-        </Button>
-      </TooltipHint>
-      <TooltipHint content={assist.error ?? t("filePreview.officeAssist.send")}>
-        <Button variant="ghost" size="icon-sm" aria-label={t("filePreview.officeAssist.send")}
-          disabled={!assist.items.length || assist.sending} onClick={assist.send} data-office-assist-send>
-          <SendIcon aria-hidden="true" />
-        </Button>
-      </TooltipHint>
-      <span role="status" aria-live="polite" className="sr-only">{assist.error}</span>
-    </div>
-  )
+  return <AnnotationBar key={assist.activeFile?.id} view={assist.view} busy={assist.sending} error={assist.error}
+    className={assist.activeFile?.renderKind === "spreadsheet" ? "bottom-14" : undefined}
+    items={assist.items.map(({ annotation, question }) => ({
+      id: annotation.selectionId, index: annotation.index, question, label: fileAnnotationLabel(annotation),
+    }))}
+    onEdit={assist.edit} onClear={assist.clear} onRemove={assist.remove}
+    onClose={assist.native ? assist.stop : onExit} onAdd={assist.send} />
 }

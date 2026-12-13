@@ -3,6 +3,11 @@ import { createRoot } from "react-dom/client"
 import i18n from "../../../../src/i18n"
 import "../../../../src/index.css"
 
+import { SidebarProvider } from "../../../../src/components/ui/sidebar"
+import type { FileAnnotationInput } from "../../../../src/features/agent-message/file-annotation"
+import { FileAssistProvider } from "../../../../src/features/files/element-assist/file-assist-provider"
+import { FileAssistControls } from "../../../../src/features/files/element-assist/file-assist-controls"
+import { WorkspaceFilesProvider, useOptionalWorkspaceFiles } from "../../../../src/features/workspace/workspace-files-context"
 import { AgentShikiLineContent } from "../../../../src/components/agents/agent-shiki"
 import type { PreviewFile } from "../../../../src/features/files/model/file.types"
 import { SpreadsheetRenderer } from "../../../../src/features/files/preview/renderers/spreadsheet-renderer"
@@ -29,6 +34,17 @@ let mode: Mode = "source"
 let mount = 0
 let selection: PreviewSelection | null = null
 let submissions = 0
+const batches: FileAnnotationInput[][] = []
+export function ComposerProbe() {
+  const { registerFileAnnotationComposer } = useOptionalWorkspaceFiles()!
+  React.useLayoutEffect(() => registerFileAnnotationComposer(items => {
+    batches.push([...items])
+    return true
+  }), [registerFileAnnotationComposer])
+  return null
+}
+const pin = (index: number) => host.querySelector(`[data-annotation-pin="${index}"]`)
+const addBatch = () => host.querySelector<HTMLButtonElement>("[data-annotation-add]")!.click()
 let unhandled = ""
 document.addEventListener("submit", (event) => { event.preventDefault(); submissions++ }, true)
 window.addEventListener("unhandledrejection", (event) => { unhandled = String(event.reason) })
@@ -45,7 +61,7 @@ const menu = () => Array.from(document.querySelectorAll<HTMLElement>("[data-file
   .find((element) => element.querySelector('[role="toolbar"]:not([inert])'))
 const promptInput = () => menu()?.querySelector<HTMLInputElement>("input[data-selection-action-input], [data-selection-action-input] input")
 const askButton = () => Array.from(menu()?.querySelectorAll<HTMLButtonElement>("button") ?? [])
-  .find((button) => button.textContent?.includes(i18n.t("filePreview.askAgent")))
+  .find((button) => button.textContent?.includes(i18n.t("annotations.action")))
 const viewport = () => host.querySelector<HTMLElement>("[data-xlsx-viewport-input]")!
 const formula = () => host.querySelector<HTMLInputElement>("input")?.value
 const address = () => selection?.kind === "spreadsheet" ? selection.ranges[0]?.address : null
@@ -80,38 +96,49 @@ function show(nextMode: Mode) {
   selection = null
   selectionOutput.textContent = ""
   window.getSelection()?.removeAllRanges()
-  const file: PreviewFile | null = nextMode === "source" ? null : {
+  const file: PreviewFile = nextMode === "source" ? {
+    id: "source", name: "test.ts", path: "/fixture/test.ts", mediaType: "text/plain",
+    status: "ready", content: sourceLines.join("\n"),
+  } : {
     id: nextMode, path: "/fixture/test." + nextMode, name: "test." + nextMode,
     mediaType: nextMode === "csv" ? "text/csv" : "application/octet-stream",
     status: "ready", renderKind: "spreadsheet", renderSource: sources[nextMode],
   }
   root.render(
     <React.StrictMode>
-      <PreviewSelectionBridgeProvider key={mount} activeFile={file} scopeKey={nextMode + mount} onSelectionChange={(next) => {
-        selection = next
-        selectionOutput.textContent = JSON.stringify(next, null, 2)
-      }}>
-        {file ? <SpreadsheetRenderer fileId={file.id} fileName={file.name} mediaType={file.mediaType} source={sources[nextMode as "xlsx" | "csv"]} /> : (
-          <form className="h-full">
-            <SourceSelectionActions filePath="/fixture/test.ts" content={sourceLines.join("\n")}>
-              <div className="flex justify-end p-6">
-                <pre id="source-text" tabIndex={-1} className="agent-shiki shiki agent-code-content max-w-full whitespace-normal font-code text-sm leading-5">
-                  <code className="block font-code">
-                    {sourceLines.map((line, index) => (
-                      <span key={index} data-source-row={index + 1} className="flex min-h-5 min-w-full">
-                        <span aria-hidden="true" className="w-7 shrink-0 select-none pr-3 text-right tabular-nums text-muted-foreground/35">{index + 1}</span>
-                        <code data-source-line={index + 1} className="contents font-code">
-                          <AgentShikiLineContent fallback={line} className="whitespace-pre-wrap pl-2" />
-                        </code>
-                      </span>
-                    ))}
-                  </code>
-                </pre>
-              </div>
-            </SourceSelectionActions>
-          </form>
-        )}
-      </PreviewSelectionBridgeProvider>
+      <SidebarProvider className="relative block h-full min-h-0" defaultOpen={false} stateCookieName={false} widthCookieName={false}>
+        <WorkspaceFilesProvider>
+          <ComposerProbe />
+          <FileAssistProvider key={mount} activeFile={file} files={[file]} mode={nextMode === "source" ? "source" : "render"}>
+            <PreviewSelectionBridgeProvider activeFile={file} scopeKey={nextMode + mount} onSelectionChange={(next) => {
+                selection = next
+                selectionOutput.textContent = JSON.stringify(next, null, 2)
+              }}>
+                {nextMode !== "source" ? <SpreadsheetRenderer fileId={file.id} fileName={file.name} mediaType={file.mediaType} source={sources[nextMode]} /> : (
+                  <form className="h-full">
+                    <SourceSelectionActions filePath="/fixture/test.ts" content={sourceLines.join("\n")}>
+                      <div className="flex justify-end p-6">
+                        <pre id="source-text" tabIndex={-1} className="agent-shiki shiki agent-code-content max-w-full whitespace-normal font-code text-sm leading-5">
+                          <code className="block font-code">
+                            {sourceLines.map((line, index) => (
+                              <span key={index} data-source-row={index + 1} className="flex min-h-5 min-w-full">
+                                <span aria-hidden="true" className="w-7 shrink-0 select-none pr-3 text-right tabular-nums text-muted-foreground/35">{index + 1}</span>
+                                <code data-source-line={index + 1} className="contents font-code">
+                                  <AgentShikiLineContent fallback={line} className="whitespace-pre-wrap pl-2" />
+                                </code>
+                              </span>
+                            ))}
+                          </code>
+                        </pre>
+                      </div>
+                    </SourceSelectionActions>
+                  </form>
+                )}
+            </PreviewSelectionBridgeProvider>
+            <FileAssistControls onExit={() => {}} />
+          </FileAssistProvider>
+        </WorkspaceFilesProvider>
+      </SidebarProvider>
     </React.StrictMode>,
   )
 }
@@ -143,12 +170,13 @@ async function selectFixture() {
     key(viewport(), "ArrowRight", { shiftKey: true })
     await until(() => address() === (mode === "xlsx" ? "B2:C2" : "A2:B2"), mode + " range is selected")
   }
-  await until(askButton, mode + " selection actions appear")
+  await until(() => askButton() || promptInput(), mode + " selection actions appear")
 }
 async function openInput(pointer = false) {
+  if (promptInput()) return promptInput()!
   if (pointer) askButton()!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }))
   else askButton()!.click()
-  await until(() => promptInput() && document.activeElement === promptInput(), "Ask Agent input receives focus")
+  await until(() => promptInput() && document.activeElement === promptInput(), "Comment input receives focus")
   await until(() => (menu()?.getBoundingClientRect().width ?? 0) >= Math.min(288, window.innerWidth - 16) - 2, "input width settles")
   return promptInput()!
 }
@@ -182,37 +210,19 @@ document.querySelector<HTMLButtonElement>("#run")!.addEventListener("click", asy
     const source = host.querySelector<HTMLElement>("#source-text")!
     const sourceText = window.getSelection()!.toString()
     const selectedBeforeInput = sourceSelectionMatches(source, sourceText)
-    // Settle the entrance before comparing the persistent action bar.
-    await wait(200)
-    const toolbar = menu()!.querySelector<HTMLElement>('[role="toolbar"]')!
-    const bar = toolbar.querySelector<HTMLElement>("[data-selection-action-bar]")!
-    const icon = bar.querySelector<HTMLElement>("[data-selection-action-icon]")!
-    const before = bar.getBoundingClientRect()
-    const iconBefore = icon.getBoundingClientRect()
     let input = await openInput(true)
     const selectedAfterInputFocus = sourceSelectionMatches(source, sourceText)
     await wait(200)
-    const after = bar.getBoundingClientRect()
-    const iconAfter = icon.getBoundingClientRect()
-    const row = toolbar.querySelector<HTMLElement>("[data-selection-action-question-row]")!
+    const row = menu()!.querySelector<HTMLElement>("[data-selection-action-question-row]")!
     const confirmButton = row.querySelector<HTMLButtonElement>("[data-selection-action-confirm]")!
     const rowBounds = row.getBoundingClientRect()
-    const inputBounds = input.getBoundingClientRect()
     const confirmBounds = confirmButton.getBoundingClientRect()
-    const confirmRadius = Number.parseFloat(getComputedStyle(confirmButton).borderRadius)
     const targetWidth = Math.min(288, window.innerWidth - 16)
-    check("opening keeps the original Ask Agent capsule and its 14px icon above the question", menu()!.querySelector('[role="toolbar"]') === toolbar &&
-      toolbar.querySelector("[data-selection-action-bar]") === bar && bar.querySelector("[data-selection-action-icon]") === icon &&
-      Math.abs(after.width - before.width) <= 1 && Math.abs(after.height - 32) <= 1 &&
-      Math.abs(iconAfter.width - 14) <= 1 && Math.abs(iconAfter.height - 14) <= 1 &&
-      Math.abs((iconAfter.left - after.left) - (iconBefore.left - before.left)) <= 1 &&
-      Math.abs((iconAfter.top - after.top) - (iconBefore.top - before.top)) <= 1 && Boolean(askButton()))
     allInputsInViewport &&= inViewport()
-    check("a focused second-row input has a separate rounded-square confirm button", document.activeElement === input &&
-      rowBounds.top >= after.bottom + 4 && Math.abs(rowBounds.width - targetWidth) <= 1 &&
-      Math.abs(inputBounds.height - 32) <= 1 && Math.abs(confirmBounds.width - 32) <= 1 && Math.abs(confirmBounds.height - 32) <= 1 &&
-      Math.abs(confirmBounds.left - inputBounds.right - 6) <= 1 && Math.abs(confirmBounds.top - inputBounds.top) <= 1 &&
-      confirmRadius > 0 && confirmRadius < confirmBounds.width / 2 && confirmButton.parentElement === row)
+    check("a single focused comment pill contains a circular save button", document.activeElement === input &&
+      !menu()!.querySelector("[data-selection-action-bar]") && Math.abs(rowBounds.width - targetWidth) <= 1 &&
+      Math.abs(confirmBounds.width - 28) <= 1 && Math.abs(confirmBounds.height - 28) <= 1 &&
+      confirmBounds.right < rowBounds.right && confirmButton.parentElement === row)
 
     enterText(input, "A long question about this selected source. ".repeat(24))
     const text = input.value
@@ -245,10 +255,27 @@ document.querySelector<HTMLButtonElement>("#run")!.addEventListener("click", asy
     await openInput()
     outsideClick()
     await until(() => !menu(), "outside click dismisses source actions")
-    check("IME Escape keeps the input; normal Escape returns to Ask Agent and outside click closes it", composingEscapeKeptInput && legacyImeEscapeKeptInput && !promptInput())
+    check("IME Escape keeps the input; normal Escape returns to Annotate and outside click closes it", composingEscapeKeptInput && legacyImeEscapeKeptInput && !promptInput())
     check("native source selection excludes line numbers and is restored when returning to the action", selectedBeforeInput &&
       selectedAfterInputFocus && selectedAfterEscape &&
       !menu())
+
+    show("source")
+    for (const index of [1, 2]) {
+      await selectFixture()
+      input = await openInput()
+      enterText(input, "Review " + index)
+      key(input, "Enter")
+      await until(() => pin(index) && !menu(), "saved source comment " + index)
+      await wait(180)
+    }
+    check("Enter saves each comment locally and retains both highlight ranges", batches.length === 0 &&
+      CSS.highlights.get("source-annotations")?.size === 2)
+    addBatch()
+    await until(() => batches.length === 1 && !pin(1), "source batch added to chat")
+    check("source batch preserves order and line numbers without UI or DOM state", batches[0].length === 2 &&
+      batches[0].every(({ annotation, question }, index) => annotation.kind === "text" && annotation.lineNum === "L1-L2" &&
+        question === "Review " + (index + 1) && !("selectionId" in annotation) && !("position" in annotation)))
 
     show("xlsx")
     await until(() => address() === "A1" && viewport(), "XLSX click fixture loads")
@@ -297,11 +324,17 @@ document.querySelector<HTMLButtonElement>("#run")!.addEventListener("click", asy
       const confirm = menu()!.querySelector<HTMLButtonElement>("[data-selection-action-confirm]")!
       confirm.click()
       await wait(80)
-      check(nextMode.toUpperCase() + " keeps its cell range and formula; Check has no submit action", snapshot() === before && confirm.type === "button" && submissions === 0 && location.href === initialUrl && promptInput()?.value === "Explain this selected range")
-      key(input, "Escape")
-      await until(() => !promptInput() && askButton(), nextMode + " Escape returns to actions")
-      outsideClick()
-      await until(() => !menu(), nextMode + " outside dismissal")
+      await until(() => !menu() && pin(1), nextMode + " keeps its pinned comment")
+      check(nextMode.toUpperCase() + " places annotation controls above worksheet tabs",
+        host.querySelector("[data-annotation-bar]")!.getBoundingClientRect().bottom <=
+        host.querySelector('[role="tablist"]')!.getBoundingClientRect().top)
+      check(nextMode.toUpperCase() + " saves locally and preserves cell range and formula", snapshot() === before &&
+        confirm.type === "button" && submissions === 0 && location.href === initialUrl && batches.length === (nextMode === "xlsx" ? 1 : 2))
+      addBatch()
+      await until(() => !pin(1), nextMode + " batch clears")
+      const [saved] = batches.at(-1)!
+      check(nextMode.toUpperCase() + " delivers range and comment together", saved.annotation.kind === "spreadsheet" &&
+        saved.annotation.cell === (nextMode === "csv" ? address() : `'${saved.annotation.sheet}'!${address()}`) && saved.question === "Explain this selected range" && !("index" in saved.annotation))
     }
     check("all expanded inputs stay in the viewport without submissions or async errors", allInputsInViewport && submissions === 0 && !unhandled)
     results.textContent = checks.join("\n") + "\n" + checks.length + " checks passed\n"

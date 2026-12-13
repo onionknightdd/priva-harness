@@ -5,7 +5,8 @@ import { useTranslation } from "react-i18next"
 
 import { SelectionActionsPopover } from "@/components/primitives/selection-actions-popover"
 import { Button } from "@/components/ui/button"
-import { TooltipHint } from "@/components/ui/tooltip"
+import { AnnotationPin } from "@/features/annotations/annotation-bar"
+import { createPinLayout } from "@/features/annotations/use-annotation-view"
 import { EASE_OUT } from "@/lib/ease"
 import { cn } from "@/lib/utils"
 
@@ -59,31 +60,24 @@ export function HtmlAssistOverlay({ state, iframeRef, menuRef }: {
   const selection = selected ? project(selected.nodeId, selected.box) : null
   const reveal = revealed ? project(revealed.nodeId, revealed.box) : null
   const anchor = enabled && selection ? selection.anchor : null
+  const pinStyle = createPinLayout(frameRect)
   const duration = reduceMotion ? 0 : 0.12
 
   return (
     <>
       <div ref={hostRef} className="pointer-events-none absolute inset-0 overflow-hidden" data-html-assist-overlay>
         <AnimatePresence>
-          {enabled && items.map(({ annotation }, index) => {
+          {enabled && !assist?.view.hidden && items.map(({ annotation }) => {
             const position = project(annotation.locator.nodeId, annotation.boxes[0])
             if (!position) return null
-            const duplicate = items.slice(0, index).filter((item) => item.annotation.locator.nodeId === annotation.locator.nodeId).length
             return (
               <motion.div key={annotation.selectionId} style={position.style}
                 initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration }}
-                className="absolute rounded-xs border-2 border-primary/70 bg-primary/3 shadow-selection-actions ring-2 ring-background"
+                className="absolute rounded-xs border-2 border-blue-500/70 bg-blue-500/10"
                 data-html-assist-saved={annotation.index}>
-                <div className="pointer-events-auto absolute -top-3 flex h-6 items-center rounded-full bg-primary px-1.5 text-xs font-medium text-primary-foreground shadow-sm"
-                  style={{ left: 4 + duplicate * 42 }}>
-                  <span className="min-w-3 text-center tabular-nums">{annotation.index}</span>
-                  <TooltipHint content={t("filePreview.officeAssist.remove", { index: annotation.index })}>
-                    <Button variant="ghost" size="icon-xs" className="ml-0.5 size-5 rounded-full text-inherit hover:bg-primary-foreground/15 hover:text-inherit"
-                      aria-label={t("filePreview.officeAssist.remove", { index: annotation.index })} onClick={() => assist?.remove(annotation.selectionId)}>
-                      <XIcon aria-hidden="true" className="size-3" />
-                    </Button>
-                  </TooltipHint>
-                </div>
+                <AnnotationPin index={annotation.index} active={assist?.view.focus?.id === annotation.selectionId}
+                  style={pinStyle(position.anchor)}
+                  onClick={() => assist?.view.locate(annotation.selectionId, true)} />
               </motion.div>
             )
           })}
@@ -94,13 +88,16 @@ export function HtmlAssistOverlay({ state, iframeRef, menuRef }: {
               layout={!draft && !reduceMotion} layoutDependency={selected.nodeId}
               initial={draft ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
               transition={{ duration, ease: EASE_OUT, layout: { duration, ease: EASE_OUT } }}
-              className={cn("absolute rounded-xs border-2 border-primary shadow-selection-actions ring-2 ring-background", draft ? "bg-primary/6" : "bg-primary/3")}
+              className={cn("absolute rounded-xs border-2 border-blue-500", draft ? "bg-blue-500/15" : "bg-blue-500/5")}
               data-html-assist-candidate={selected.nodeId} data-html-assist-draft={draft ? "true" : undefined}>
               {draft ? (
-                <Button variant="secondary" size="icon-xs" className="pointer-events-auto absolute -right-2.5 -top-2.5 size-6 rounded-full border border-border shadow-sm"
-                  aria-label={t("filePreview.officeAssist.cancel")} onClick={state.cancel}>
-                  <XIcon aria-hidden="true" className="size-3.5" />
-                </Button>
+                <>
+                  <AnnotationPin index={assist?.nextIndex ?? 1} active style={pinStyle(selection.anchor)} />
+                  <Button variant="secondary" size="icon-xs" className="pointer-events-auto absolute -left-2.5 -top-6 size-6 rounded-full border border-border shadow-sm"
+                    aria-label={t("filePreview.officeAssist.cancel")} onClick={state.cancel}>
+                    <XIcon aria-hidden="true" className="size-3.5" />
+                  </Button>
+                </>
               ) : (
                 <span className="absolute -top-5 left-0 max-w-64 truncate rounded-sm bg-primary px-1 py-0.5 text-[10px] leading-3 text-primary-foreground">{selected.label}</span>
               )}
@@ -121,13 +118,13 @@ export function HtmlAssistOverlay({ state, iframeRef, menuRef }: {
       <SelectionActionsPopover anchorRect={anchor} menuRef={menuRef} instant={Boolean(reduceMotion)} kind="file" label={t("filePreview.selectionMenuLabel")}
         openInputActionId={draft ? "ask-agent" : undefined}
         actions={[{
-          id: "ask-agent", label: t("filePreview.askAgent"), icon: <MessageCircleCodeIcon aria-hidden="true" />,
+          id: "ask-agent", label: t("annotations.action"), icon: <MessageCircleCodeIcon aria-hidden="true" />,
           input: {
-            placeholder: t("filePreview.askAgentPlaceholder"), confirmLabel: t("filePreview.confirmAgentQuestion"),
+            placeholder: t("annotations.placeholder"), confirmLabel: t("annotations.save"),
             onOpen: state.capture, onConfirm: state.confirm,
           },
         }]} />
-      {assist?.error && <p role="alert" className="absolute inset-x-3 bottom-3 rounded-md border border-border bg-popover p-2 text-xs text-popover-foreground shadow-selection-actions">{assist.error}</p>}
+      {!enabled && assist?.error && <p role="alert" className="absolute inset-x-3 bottom-3 rounded-md border border-border bg-popover p-2 text-xs text-popover-foreground shadow-selection-actions">{assist.error}</p>}
     </>
   )
 }

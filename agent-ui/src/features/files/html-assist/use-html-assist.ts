@@ -201,6 +201,20 @@ export function useHtmlAssist({ fileId, content, nonce, iframeRef, menuRef }: {
   }, [fileId, ready, registerValidator, revision, validate])
 
   const pendingAnnotation = workspace?.pendingAnnotation
+  const focus = assist?.view.focus
+  React.useEffect(() => {
+    if (!focus || !enabled || focus.edit) return
+    const annotation = live.current.assist?.items.find(item => item.annotation.selectionId === focus.id)?.annotation
+    if (annotation?.kind !== "html") return
+    live.current.assist?.cancelDraft()
+    setCandidate(null)
+    let active = true
+    void request({ type: "reveal", requestId: crypto.randomUUID(), locator: annotation.locator }).catch(error => {
+      if (active && currentScope.current === scope && live.current.enabled) live.current.assist?.reportError(String(error))
+    })
+    // The saved target already owns a tracked node. Release reveal's extra reference on exit.
+    return () => { active = false; post({ type: "clear-reference" }) }
+  }, [enabled, focus, post, request, scope])
   const clearPendingAnnotation = workspace?.clearPendingAnnotation
   const activePath = assist?.activeFile?.path
   React.useEffect(() => {
@@ -256,7 +270,7 @@ export function useHtmlAssist({ fileId, content, nonce, iframeRef, menuRef }: {
     }
     const onVisibility = () => { if (document.visibilityState === "hidden") cancel() }
     const isControl = (target: EventTarget | null) => target instanceof Element &&
-      (menuRef.current?.contains(target) || target.closest("[data-html-assist-overlay], [data-office-assist-controls]"))
+      (menuRef.current?.contains(target) || target.closest("[data-html-assist-overlay], [data-annotation-bar]"))
     const onDown = (event: PointerEvent) => { if (event.button === 0 && !isControl(event.target)) cancel() }
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229 &&

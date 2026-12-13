@@ -111,7 +111,7 @@ render()
 
 const host = () => document.getElementById("preview")!
 const candidate = () => host().querySelector<HTMLElement>("[data-office-assist-candidate]")
-const count = () => Number(host().querySelector("[data-office-assist-count]")?.textContent)
+const count = () => Number(host().querySelector("[data-annotation-count]")?.textContent)
 const menu = () => Array.from(document.querySelectorAll<HTMLElement>("[data-file-selection-actions]"))
   .find((element) => element.querySelector('[role="toolbar"]:not([inert])'))
 const input = () => menu()?.querySelector<HTMLInputElement>("input[data-selection-action-input], [data-selection-action-input] input")
@@ -134,7 +134,7 @@ async function mode(value: "render" | "edit") {
   await ready()
 }
 async function ready() {
-  await until(() => host().querySelector("[data-office-assist-overlay]") && host().querySelector("canvas")?.getBoundingClientRect().width, "Office renderer and picker ready")
+  await until(() => host().querySelector("[data-office-assist-overlay]") && Array.from(host().querySelectorAll("canvas")).some(canvas => canvas.getBoundingClientRect().width > 0), "Office renderer and picker ready")
   await sleep(100)
 }
 async function file(kind: "docx" | "pptx") {
@@ -165,8 +165,8 @@ async function hover(point: { x: number; y: number }, type: string, alt = false)
   await sleep(160)
 }
 async function openInput() {
-  await until(() => button(i18n.t("filePreview.askAgent"), menu()), "Ask Agent action")
-  button(i18n.t("filePreview.askAgent"), menu())!.click()
+  await until(() => button(i18n.t("annotations.action"), menu()), "Annotate action")
+  button(i18n.t("annotations.action"), menu())!.click()
   await until(() => input() && document.activeElement === input() && candidate()?.dataset.officeAssistDraft === "true", "focused question and fixed frame")
 }
 async function clickElement(point: { x: number; y: number }) {
@@ -190,7 +190,7 @@ function enter(value: string) {
 async function confirm(question: string) {
   enter(question)
   const previous = count()
-  button(i18n.t("filePreview.confirmAgentQuestion"), menu())!.click()
+  button(i18n.t("annotations.save"), menu())!.click()
   await until(() => count() === previous + 1 && !input(), "saved selection and count")
 }
 function outsideClick() {
@@ -260,7 +260,7 @@ document.getElementById("run")!.addEventListener("click", async () => {
 
     await file("pptx")
     await hover(slidePoint(180, 145), "paragraph")
-    check("PPTX textboxes use the same hover action", Boolean(button(i18n.t("filePreview.askAgent"), menu())))
+    check("PPTX textboxes use the same hover action", Boolean(button(i18n.t("annotations.action"), menu())))
     await hover(slidePoint(500, 345), "table-cell")
     await hover(slidePoint(500, 345), "table", true)
     const hoveredTable = candidate()!.getBoundingClientRect()
@@ -270,7 +270,7 @@ document.getElementById("run")!.addEventListener("click", async () => {
     const tableStayedFixed = candidate()?.dataset.officeAssistCandidate === "table" && Math.abs(candidate()!.getBoundingClientRect().width - hoveredTable.width) < 1
     await confirm("Review this slide table")
     check("clicking a PPTX Alt-hovered table with Alt released keeps the whole table fixed", count() === 1 && tableStayedFixed)
-    host().querySelector<HTMLButtonElement>("[data-office-assist-clear]")!.click()
+    host().querySelector<HTMLButtonElement>("[data-annotation-clear]")!.click()
     await until(() => count() === 0 && saved().length === 0, "clear all saved selections")
     await hover(slidePoint(180, 145), "paragraph")
     await openInput()
@@ -309,7 +309,7 @@ document.getElementById("run")!.addEventListener("click", async () => {
     await hover(wordPoint("Table"), "table", true)
     await clickElement(wordPoint("Table"))
     await confirm("Review this entire table")
-    host().querySelector<HTMLButtonElement>("[data-office-assist-send]")!.click()
+    host().querySelector<HTMLButtonElement>("[data-annotation-add]")!.click()
     await until(() => batches.length === 1 && count() === 0, "batch inserted and preview reset")
     const annotations = parseMessageSelections(latest.draft).filter((part) => part.type === "file_annotation")
     check("one batch adds both references and questions while preserving existing chat draft", batches[0].length === 2 && annotations.length === 2 && latest.draft.startsWith(initialDraft) && latest.draft.includes("Explain this paragraph") && latest.draft.includes("Review this entire table"))

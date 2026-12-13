@@ -2,3 +2,6 @@
   background-color: var(--source-selection-background, Highlight);
   color: var(--source-selection-color, HighlightText);
 }
+::highlight(source-annotations) {
+  background-color: color-mix(in srgb, var(--color-blue-500) 24%, transparent);
+}

@@ -1,7 +1,7 @@
 "use client"
 
 import { useLayoutEffect, useRef, useState, type PointerEventHandler, type ReactNode } from "react"
-import { Check } from "lucide-react"
+import { ArrowUpIcon } from "lucide-react"
 import { motion, useIsPresent } from "motion/react"
 
 import { Button } from "@/components/ui/button"
@@ -10,7 +10,6 @@ import { EASE_IN_OUT, EASE_OUT } from "@/lib/ease"
 import { cn } from "@/lib/utils"
 
 // Adapted from https://www.beautifului.dev/r/selection-actions.json.
-// Keep the action capsule visible while its question opens in a separate row.
 export default function SelectionActions({ actions, label, instant = false, openInputActionId, onInputOpenChange, onLayoutChange, onDragStart }: {
   actions: {
     id: string
@@ -87,6 +86,12 @@ export default function SelectionActions({ actions, label, instant = false, open
       }}
       onKeyDown={(event) => {
         if (inputAction) {
+          if (event.key === "Enter" && event.target === inputRef.current && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
+            event.preventDefault()
+            event.stopPropagation()
+            inputAction.input?.onConfirm?.(inputRef.current.value)
+            return
+          }
           if (event.key === "Escape" && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
             event.preventDefault()
             event.stopPropagation()
@@ -107,7 +112,7 @@ export default function SelectionActions({ actions, label, instant = false, open
         }
       }}
     >
-      <motion.div
+      {!inputAction && <motion.div
         layout="position"
         data-selection-action-bar
         className="flex h-8 max-w-full shrink-0 items-center rounded-full bg-popover p-0.5 shadow-selection-actions ring-1 ring-foreground/10"
@@ -122,9 +127,7 @@ export default function SelectionActions({ actions, label, instant = false, open
             size="xs"
             className={cn("h-7 cursor-pointer gap-1 rounded-full px-1.25 text-xs leading-4 font-normal [&_svg]:size-3.5", immediate && "transition-none active:scale-100")}
             onClick={(event) => {
-              if (action.id === inputAction?.id) {
-                inputRef.current?.focus({ preventScroll: true })
-              } else if (action.input) {
+              if (action.input) {
                 action.input.onOpen?.()
                 setKeyboardInteraction(event.detail === 0)
                 setInputActionId(action.id)
@@ -139,12 +142,12 @@ export default function SelectionActions({ actions, label, instant = false, open
             {action.label}
           </Button>
         ))}
-      </motion.div>
+      </motion.div>}
       {inputAction?.input && (
         <motion.div
           key="input"
           data-selection-action-question-row
-          className="flex w-72 max-w-full items-center gap-1.5"
+          className="flex w-72 max-w-full items-center gap-1.5 rounded-full border border-foreground/10 bg-popover py-1.5 pr-2 pl-1.5 shadow-selection-actions"
           initial={immediate ? false : { opacity: 0, y: -2 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: immediate ? 0 : 0.16, ease: EASE_OUT }}
@@ -155,7 +158,7 @@ export default function SelectionActions({ actions, label, instant = false, open
               data-selection-action-input
               aria-label={inputAction.input.placeholder}
               placeholder={inputAction.input.placeholder}
-              className="h-8 rounded-md bg-popover py-0 text-xs leading-4 shadow-selection-actions focus-visible:ring-1 md:text-xs dark:bg-popover"
+              className="h-8 rounded-full border-0 bg-transparent py-0 text-sm leading-4 shadow-none focus-visible:ring-0 md:text-sm dark:bg-transparent"
             />
             {onDragStart && ["inset-x-3 top-0 h-0.5", "inset-x-3 bottom-0 h-0.5", "inset-y-3 left-0 w-0.5", "inset-y-3 right-0 w-0.5"].map((edge) => (
               <span
@@ -172,10 +175,10 @@ export default function SelectionActions({ actions, label, instant = false, open
             data-selection-action-confirm
             size="icon-sm"
             aria-label={inputAction.input.confirmLabel}
-            className={cn("cursor-pointer rounded-md bg-black p-0 text-white shadow-selection-actions hover:bg-black/90 [&_svg]:size-3.5", immediate && "transition-none active:scale-100")}
+            className={cn("size-7 cursor-pointer rounded-full bg-blue-600 p-0 text-white hover:bg-blue-500 [&_svg]:size-4", immediate && "transition-none active:scale-100")}
             onClick={() => inputAction.input?.onConfirm?.(inputRef.current?.value ?? "")}
           >
-            <Check aria-hidden="true" strokeWidth={3} />
+            <ArrowUpIcon aria-hidden="true" />
           </Button>
         </motion.div>
       )}

@@ -6,7 +6,8 @@ import { useTranslation } from "react-i18next"
 import { SelectionActionsPopover } from "@/components/primitives/selection-actions-popover"
 import type { SelectionActionsRect } from "@/lib/selection-actions-position"
 import type { FileAnnotation } from "@/features/agent-message/file-annotation"
-import { useOptionalWorkspaceFiles } from "@/features/workspace/workspace-files-context"
+import { AnnotationPin } from "@/features/annotations/annotation-bar"
+import { useFileAssist } from "../element-assist/file-assist-provider"
 
 import { sourceSelectionAnchor } from "./source-selection-anchor"
 import { readSourceFileAnnotation } from "./source-file-annotation"
@@ -31,7 +32,7 @@ function readSourceSelection(surface: HTMLElement | null): { rect: SelectionActi
 
 export function SourceSelectionActions({ children, filePath, content }: { children: React.ReactNode; filePath: string; content: string }) {
   const { t } = useTranslation()
-  const workspaceFiles = useOptionalWorkspaceFiles()
+  const assist = useFileAssist()
   const reduceMotion = Boolean(useReducedMotionConfig())
   const surfaceRef = React.useRef<HTMLDivElement>(null)
   const menuRef = React.useRef<HTMLDivElement>(null)
@@ -45,6 +46,44 @@ export function SourceSelectionActions({ children, filePath, content }: { childr
   const restoredInput = React.useRef<HTMLInputElement | null>(null)
   const [anchorRect, setAnchorRect] = React.useState<SelectionActionsRect | null>(null)
   const [keyboard, setKeyboard] = React.useState(false)
+  const [typing, setTyping] = React.useState(false)
+  const [pins, setPins] = React.useState<{ id: string; index: number; left: number; top: number }[]>([])
+  const items = assist?.items
+  const focus = assist?.view.focus
+  const showPins = assist?.enabled && !assist.view.hidden
+  React.useLayoutEffect(() => {
+    const surface = surfaceRef.current
+    if (!surface || !showPins || !items?.length) return
+    const ranges = items.flatMap(item => item.position && "range" in item.position
+      ? [{ range: item.position.range, id: item.annotation.selectionId, index: item.annotation.index }] : [])
+    const highlight = new Highlight(...ranges.map(item => item.range))
+    CSS.highlights.set("source-annotations", highlight)
+    const update = () => {
+      const host = surface.getBoundingClientRect()
+      const occupied = new Map<number, number>()
+      setPins(ranges.flatMap(({ range, id, index }) => {
+        if (!surface.contains(range.startContainer) || range.collapsed) return []
+        const box = Array.from(range.getClientRects()).find(rect => rect.width > 0)
+        if (!box) return []
+        const top = Math.max(0, Math.round(box.top - host.top) - 12)
+        const left = Math.min(host.width - 26, box.right - host.left, occupied.get(top) ?? Infinity)
+        occupied.set(top, left - 26)
+        return [{ id, index, top, left: Math.max(0, left) }]
+      }))
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(surface)
+    return () => {
+      observer.disconnect()
+      if (CSS.highlights.get("source-annotations") === highlight) CSS.highlights.delete("source-annotations")
+    }
+  }, [items, showPins])
+  React.useEffect(() => {
+    if (!focus || focus.edit) return
+    const position = items?.find(item => item.annotation.selectionId === focus.id)?.position
+    if (position && "range" in position) position.range.startContainer.parentElement?.scrollIntoView({ block: "center", inline: "nearest" })
+  }, [focus, items])
 
   const clearRetainedSelection = React.useCallback(() => {
     if (CSS.highlights.get(retainedHighlightName) === retainedHighlight.current) {
@@ -55,6 +94,11 @@ export function SourceSelectionActions({ children, filePath, content }: { childr
     retainedAnnotation.current = null
     restoredInput.current = null
   }, [])
+
+  React.useEffect(() => {
+    clearRetainedSelection()
+    setAnchorRect(null)
+  }, [assist?.clearEpoch, clearRetainedSelection])
 
   const syncRetainedHighlight = React.useCallback(() => {
     const range = retainedRange.current
@@ -230,28 +274,39 @@ export function SourceSelectionActions({ children, filePath, content }: { childr
   }, [clearRetainedSelection, restoreSourceSelection, syncRetainedHighlight, syncSelection])
 
   return (
-    <div ref={surfaceRef} tabIndex={-1} className="min-h-full">
+    <div ref={surfaceRef} tabIndex={-1} className="relative min-h-full">
       {children}
+      {assist && showPins && items?.length ? pins.map(pin => <AnnotationPin key={pin.id} index={pin.index}
+        style={{ left: pin.left, top: pin.top, right: "auto" }} active={focus?.id === pin.id}
+        onClick={() => assist.view.locate(pin.id, true)} />) : null}
+      {anchorRect && typing && assist && <div className="pointer-events-none fixed z-40"
+        style={{ left: anchorRect.left + anchorRect.width, top: anchorRect.top }}>
+        <AnnotationPin index={assist.nextIndex} active />
+      </div>}
       <SelectionActionsPopover
-        anchorRect={anchorRect}
+        anchorRect={assist?.native ? anchorRect : null}
+        openInputActionId={assist?.enabled && !keyboard ? "ask-agent" : undefined}
+        onInputOpenChange={setTyping}
         instant={reduceMotion || keyboard}
         menuRef={menuRef}
         kind="file"
         label={t("filePreview.selectionMenuLabel")}
         actions={[{
           id: "ask-agent",
-          label: t("filePreview.askAgent"),
+          label: t("annotations.action"),
           icon: <MessageCircleCodeIcon aria-hidden="true" />,
           input: {
-            placeholder: t("filePreview.askAgentPlaceholder"),
-            confirmLabel: t("filePreview.confirmAgentQuestion"),
+            placeholder: t("annotations.placeholder"),
+            confirmLabel: t("annotations.save"),
+            onOpen: assist?.start,
             onConfirm: (question) => {
               const annotation = retainedAnnotation.current
-              if (!annotation || !workspaceFiles) return
+              const range = retainedRange.current
+              if (annotation?.kind !== "text" || !range || !assist) return
+              assist.addSelection(annotation, { range }, question)
               clearRetainedSelection()
               setAnchorRect(null)
               window.getSelection()?.removeAllRanges()
-              workspaceFiles.insertFileAnnotation(annotation, question)
             },
           },
         }]}

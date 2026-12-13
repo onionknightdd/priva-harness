@@ -1668,7 +1668,7 @@ Tree | Preview -> Tree      | Preview -> Tree fills the pane
 
 ### 文件预览模式 Tabs
 
-2026-10-14：按用户指定，“源码 / 预览 / Agent协助”统一使用 `@beui/tabs`，入口为
+2026-10-14：按用户指定，“源码 / 预览 / 批注”统一使用 `@beui/tabs`，入口为
 `components/motion/tabs.tsx`。共享 `FilePreviewToolbar` 使用独立受控 Tabs，
 以 `source / render / edit` 切换模式；外层文件标签继续按文件 ID 管理。
 Agent UI 文件浏览器与 Agent Workspace 文件浏览器共用此实现。
@@ -1679,12 +1679,12 @@ Agent UI 文件浏览器与 Agent Workspace 文件浏览器共用此实现。
 轨道仅覆盖实际文件标签的宽度，不延伸到空白区域；无文件时不渲染轨道。
 使用 BeUI 内置横向滚动、选中项定位与键盘操作；文件 Tab 和内容面板通过独立实例 ID
 关联 `aria-controls` / `aria-labelledby`，内容保留现有挂载、选区及切换动效。
-“Agent协助”（英文 `Agent Assist`）沿用内部 `edit` 模式；HTML、DOCX 和 PPTX 均使用元素选取与批量提问。
+“批注”（英文 `Annotate`）沿用内部 `edit` 模式；HTML、DOCX 和 PPTX 均使用元素选取与批量提问。
 仅活动文件的扩展名为 `.pptx`、`.docx`、`.html`、`.htm`、`.xhtml` 或 `.pdf` 时
 挂载此 Tab，扩展名判断不区分大小写；其他文件和未选文件时不显示。
 2026-11-04：HTML 系列加载成功后使用 finder 元素选取，移除 GrapesJS 编辑器与另存编辑稿入口。2026-10-15：DOCX / PPTX 加载成功后开放
-元素选取式 Agent 协助，继续使用 Office 预览器；PDF 保留禁用状态及
-“此文件的Agent协助暂未开放”提示。
+元素批注，继续使用 Office 预览器；PDF 保留禁用状态及
+“此文件暂不支持批注”提示。
 
 ```text
 FileBrowserPage (full / compact)
@@ -1713,7 +1713,7 @@ XLSX / CSV 底部工作表标签也使用同一 BeUI Tabs，选择 `underline` �
 长标签通过 BeUI 自带的横向滚动与边缘按钮浏览。
 
 ```text
-Preview toolbar: [Source | Preview | Agent Assist] -> BeUI segment
+Preview toolbar: [Source | Preview | Annotate] -> BeUI segment
 Workbook footer: Sheet1  Sheet2            -> BeUI underline
                  ------
 ```
@@ -1764,14 +1764,14 @@ Skill 资源树）从嵌套的折叠面板改为扁平的虚拟列表，窗口�
 ### DOCX 预览的首屏与标签切换（2026-11-11）
 
 `document-renderer.tsx` 以 `progressiveLayout` 加载 DOCX，加载返回后立即创建查看器，
-页面随排版进度出现。Agent 协助的元素拾取索引需要完整排版，改为在查看器之后建立；
+页面随排版进度出现。批注的元素拾取索引需要完整排版，改为在查看器之后建立；
 索引就绪前悬停不产生候选，就绪后行为不变。`FilePreviewPanel` 对已显示过的 DOCX
 渲染视图保持挂载，切到其他文件标签时仅隐藏，切回不再重新下载、解析和排版；关闭
 标签、切到源码或文件内容变化时照常卸载。PPTX 和其他类型的挂载规则不变。
 
 ```text
 打开 DOCX -> 读取 -> load(progressiveLayout) -> 查看器（首屏）
-                                              -> 排版完成 -> 拾取索引 -> Agent 协助可选取
+                                              -> 排版完成 -> 拾取索引 -> 批注可选取
 切到其他标签 -> DOCX 面板隐藏并保持挂载 -> 切回直接显示
 ```
 
@@ -1943,50 +1943,46 @@ PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs CHROME_PATH=/absolute/p
 
 ### 文件选区操作
 
-2026-10-14：按用户确认的范围与布局，没有“Agent协助”Tab 且能显示源码的文件，
-在源码中选中非空文字后显示“询问Agent”（英文 `Ask Agent`）；CSV 源码不显示。
-XLSX / CSV 在表格中完成用户选区后显示同一操作；文件加载时的默认 A1 不触发。
-HTML / HTM / XHTML 等带“Agent协助”Tab 的文件不显示源码选区操作。
+视频预览、文本源码、HTML、DOCX、PPTX、XLSX 和 CSV 共用
+[`AnnotationBar` 和 `AnnotationPin`](../agent-ui/src/features/annotations/annotation-bar.tsx)。
+每个文件或工程有独立的临时批次。HTML 和 Office 文档使用「批注」Tab，
+视频、源码和表格从预览工具栏的批注按钮进入。源码和表格也可以先选中内容，再点「添加批注」。
+带元素批注 Tab 的文件和 CSV 不提供源码批注。表格初始 A1 不触发批注。
 
 ```text
-Source without Agent Assist tab (except CSV)
-  -> native text selection --+
-XLSX / CSV                  |
-  -> user-selected cells ---+-> (MessageCircleCode icon | Ask Agent)
-                                  click -> (MessageCircleCode icon | Ask Agent)
-                                           [Enter your question…] [Check]
-                                               Escape -> hide question row
-                                               Check  -> Composer caret
-                                                         [file icon name range]
-                                                         question text
-                                                              |
-                                                       user sends manually
++--------------------------------------------------------------+
+| 当前文件 / 视频工程                                  [批注]  |
+|     #1 已保存的选区                                          |
+|                         #2 当前选区                          |
+|                      ( 添加评论…         [↑] )               |
+|                                                              |
+| [拖动 | 正在批注 · 1 | 定位 | 隐藏 | 列表 | 删除 | 添加到聊天 | x] |
++--------------------------------------------------------------+
+窄屏  [批注 · 1 | 定位 | 隐藏 | 更多 | 添加到聊天 | x]
+
+选中 -> 写评论 -> ↑ / Enter -> 本地编号 -> 继续选中
+                                  |
+                       点击编号或列表 -> 修改 / 定位 / 删除
+                                  |
+                        添加到聊天 -> Composer -> 用户手动发送
 ```
 
-文件与消息共用 `components/primitives/selection-actions-popover.tsx`、
-`SelectionActions` 和 `lib/selection-actions-position.ts`，使用相同的
-`MessageCircleCode` 图标、32px 胶囊、28px 按钮、视口避让和动效。
-胶囊使用共享 `shadow-selection-actions` token，在下方形成轻柔阴影：
-2px / 4px 的边缘阴影与 6px / 12px 的下方扩散阴影，浅色透明度为 5% / 10%，
-深色为 12% / 24%，保留原有细轮廓。
-文件浮层锚定实际选择的最后一个目标：源码使用文字选区的焦点终点。
-选区文本以换行结尾且换行后没有其他内容时，锚点放在当前行末尾。
-XLSX / CSV 使用最后选择的单元格或行列目标，正向和反向拖选都跟随操作终点。
-操作优先位于该目标下方，底部不足时翻到目标上方；窄屏保持同样布局并限制在视口内。
-点击文件版“询问Agent”后，保留第一行原胶囊、按钮文字及 14px 询问图标，
-下方展开第二行单行输入框和独立勾按钮；第二行总宽 288px，并受视口宽度限制，
-输入框立即获得焦点。输入框与右侧确认按钮间隔 6px，各自具有独立外框和背景。
-输入框沿用共享 Input 的主题 border / popover token；确认按钮为 32px 圆角方形，
-使用黑底、白色加粗勾图标（strokeWidth 3），浅色和深色主题保持一致。
-第一行图标不移动或变为勾；输入状态再次点击“询问Agent”仅聚焦已有输入，
-不重新锁定选区或清除已输入的问题。两行共用原来的浮层节点及视口避让逻辑，
-使用 Motion layout 与共享 easing 展开，第二行内容淡入。
-关闭时保留当前两行形状，仅透明度渐出，不位移、缩放或先收回输入状态。
-输入文字与占位文本沿用共享 Input 的默认内容内边距及 16px 行高，
-光标起点对齐输入框自身的内容线，不为原按钮图标预留缩进。
-布局测量前同步避让位置，防止展开时跳位；键盘操作和减少动态效果时立即切换。
-2026-10-15：源码、XLSX / CSV 点击勾按钮将文件选区引用与问题插入 Chat Composer 当前光标位置，
-保留已有草稿，并把焦点交给 Composer；用户再手动发送。该操作不直接调用 Agent。
+选区旁显示一个 288px 宽、受视口限制的输入胶囊，右侧为蓝色圆形上箭头。
+点击箭头或按 Enter 只保存一条，允许仅保存选区。中文输入法组词时 Enter 不触发保存。
+文件和消息复用 `SelectionActionsPopover`、`SelectionActions`、`shadow-selection-actions` 和
+`lib/selection-actions-position.ts`。胶囊优先放在目标下方，空间不足时翻转到上方。
+源码锚定原生文字选区的焦点终点，选区以换行结束时锚定当前行末尾。
+XLSX / CSV 锚定最后选择的单元格或行列目标，支持反向拖选。
+
+底栏显示已确认数量，定位按钮循环跳到下一条。点击编号可直接编辑该条评论。
+隐藏标记保留已确认项，清空将下一个编号重置为 1。窄屏通过「更多」打开列表并清空，
+极窄时可点列表内的目标名称定位。宽屏底栏支持从左侧手柄在预览内拖动。
+底栏避开工作表标签和窄屏视频面板入口。画布在悬停和键盘聚焦时保持透明。
+「添加到聊天」按编号一次插入所有已确认项，保留已有草稿，支持整批撤销、重做。
+插入失败保留已确认项。退出批注、切换文件或工程、隐藏或卸载预览清除临时批次，
+已经加入输入框的内容保留。文件批次由 `FileAssistProvider` 管理，
+视频的时间点和画面坐标由 `MotionAnnotations` 管理。
+
 源码选区保存为克隆的 DOM Range，浮层获焦后恢复浏览器原生选区。
 原文选区只在首次进入输入框、聚焦操作按钮时恢复，输入期间不写回全局 Selection，
 避免打断输入框的全选、局部选字或光标移动。仅在输入框内操作导致原生正文选区消失时，
@@ -2002,20 +1998,10 @@ input caret / text selection -> native source selection disappears
 ```
 
 Tab 可进入浮层；输入状态保留原生文本选择、方向键与 Home / End，Escape 返回
-“询问Agent”并恢复按钮焦点，中文输入法组合期间不退出。输入框内部横向滚动不关闭浮层。
-输入状态可按住输入框的空白边缘拖动整个两行浮层，文字区域仍用于原生选字，勾按钮仍只响应点击。
-拖动直接跟随指针、松手即停，位置限制在视口四周 8px 内；没有惯性或拖后回弹。
-拖动位置只用于当前浮层，关闭后重新出现时仍锚定新选区。
-
-```text
-╭────────────────╮
-│ 询问Agent      │
-╰────────────────╯
-╭──────────────────────╮  ╭───╮
-│ 输入文字区域         │  │ ✓ │
-╰──────────────────────╯  ╰───╯
- ↑ 空白边缘：拖动整个两行浮层
-```
+“添加批注”并恢复按钮焦点，中文输入法组合期间不退出。输入框内部横向滚动不关闭浮层。
+拖动输入框空白边缘可移动浮层，文字区域保留原生选字。拖动位置限制在视口四周 8px 内。
+关闭后重新出现时锚定新选区。已保存的源码批注用 CSS Highlight 标记正文，
+表格用查看器的单元格坐标重投影。浏览器范围对象和临时显示坐标不写入消息。
 
 源码、XLSX / CSV 的操作按钮状态下，Escape、外部滚动、缩放、切表、切换文件或隐藏预览时关闭。
 XLSX / CSV 使用库的公开 `getCellViewportRect` 获取最后目标的可见框，
@@ -2053,57 +2039,27 @@ Composer 中的文件引用是不可拆分的 inline 节点，可删除、撤销
 
 ```text
 source range / spreadsheet range + question
-  -> Check -> Composer caret: existing draft [file icon | name | range] question
+  -> save comment -> numbered batch -> Add to chat -> Composer
   -> user sends -> file_annotation + question -> Agent
   -> user message -> FileAnnotationReference (same inline rendering)
 ```
 
 ### DOCX / PPTX 元素选区与批量询问
 
-2026-10-15：DOCX / PPTX 的 `Agent Assist` 在已有预览上叠加元素选取层。
-普通预览保留原生文字拖选；进入 Agent 协助后，鼠标悬停定位当前内容元素，显示
-描边、外圈、高光底色和 `shadow-selection-actions`，区别于文档自身的表格边框。
-复用文件选区的 `SelectionActionsPopover`、询问输入、自动聚焦、胶囊展开、拖动、
-视口避让、IME 和 Escape 行为，不新增另一套询问输入组件。
+DOCX / PPTX 的「批注」在已有预览上叠加元素选取层。普通预览保留原生文字拖选。
+进入批注后，悬停定位内容元素，点击候选或「添加批注」固定外框并聚焦输入。
+放开 Alt 后点选仍保留整表目标。外框左上角 ×、外点或窗口失焦取消当前未确认项。
+输入框内按 Escape 先退回操作按钮，再按一次取消。删除一条后保留其他编号，
+相同元素可以保存多个问题，重叠角标错开。列表中的每条记录都可以改写或移除。
 
 ```text
-[Source | Preview | Agent Assist]  [3] [Clear] [Add to chat]
-                         |
-                   hover an element
-                         v
-               candidate frame + Ask Agent
-                         |
-              click element / Ask Agent
-                         v
-                fixed frame + x + question
-                    |                |
-            x / outside click       Check
-                    |                |
-                    |       save selection + question
-                    |       show #1 / #2 / #3 frame
-                    +---------> hover next element
-
-Clear       -> discard current draft + saved batch -> count 0, next #1
-File / mode / workspace tab change / preview hidden / file browser unmount
-            -> discard all drafts + saved batches -> count 0, next #1
-Add to chat -> confirmed batch, in index order -> Composer caret
-                +-- success: clear preview batch, focus Composer
-                +-- failure: retain saved batch and show error
-Composer    -> editable questions + inline references -> user sends manually
+[预览 | 编辑 | 批注] -> 悬停目标 -> 点击 -> 固定外框 + 评论
+                                            |          |
+                                      取消 / 外点     保存
+                                            |          v
+                                            |    已确认批次 +1
+                                            +----> 继续选取
 ```
-
-候选元素、正在输入的未确认项、已确认列表分别管理。鼠标从元素移入询问浮层时保持
-候选；点击预览中的当前悬停元素或“询问Agent”后，立即固定同一个候选外框，
-并自动展开胶囊下方的第二行、聚焦问题输入，暂停新的悬停命中。元素点击使用已悬停的目标，
-不因点击时放开 Alt 而从整表重新命中到单元格。外框右上角 ×、点击外部
-或窗口失焦取消当前未确认项；取消草稿的这次外部点击只取消，不在同一手势中创建新草稿。
-输入内 Escape 只退回询问按钮，继续保持固定目标，
-再按 Escape 可以取消。中文输入法组合期间不退出。空问题可以确认，Enter 不代替勾按钮。
-
-点击勾只把选区与问题保存到当前文件的批次，不立即插入 Composer。已确认外框保留
-从 1 开始的编号及单条删除入口；删除后其他编号不重排，后续编号继续递增。相同元素
-可以保存多个问题，重叠角标错开显示。Tab 旁的数量是实际已确认条数，不包含当前输入。
-没有已确认项时禁用“添加到聊天”；既无已确认项也无未确认项时禁用“清空”。
 
 “清空”只处理当前文件的批次与未确认草稿，清除外框、编号、浮层和错误，下一条编号
 重置为 1，继续处于悬停阶段。已插入 Composer 的引用不受预览清空影响。
@@ -2162,9 +2118,9 @@ original Office bytes ----> SHA-256 file revision
 
 ### HTML 元素选区与批量询问
 
-2026-11-04：按用户确认的 finder 方案，HTML / HTM / XHTML 的 Agent 协助复用上述
+2026-11-04：按用户确认的 finder 方案，HTML / HTM / XHTML 的批注复用上述
 Office 的悬停、点选、提问、编号、单项删除、清空和批量加入聊天流程。
-共享状态与工具栏位于 `features/files/element-assist/`；DOCX / PPTX 保留各自排版拾取器。
+文件批次位于 `features/files/element-assist/`，工具栏位于 `features/annotations/`；DOCX / PPTX 保留各自排版拾取器。
 移除 GrapesJS、块插件及其 React 包装、编辑草稿和另存为路径。
 
 ```text
@@ -2183,8 +2139,9 @@ shared FileAssistProvider -> SelectionActionsPopover -> numbered batch
 file_annotation(kind=html) -> Composer -> user sends manually
 ```
 
-预览与 Agent 协助共用同一个 iframe，切换模式不重新加载 HTML。普通预览保留页面交互；
-协助模式在 iframe 内捕获输入，点选不触发网页自身的链接或按钮。
+预览与批注共用同一个 iframe，切换模式不重新加载 HTML。普通预览保留页面交互。
+HTML 批注模式跳过内容区的入场位移，避免切换文件后首次点击落在 iframe 外层。
+批注模式在 iframe 内捕获输入，点选不触发网页自身的链接或按钮。
 默认选择鼠标下的实际元素，开放 Shadow DOM 深入内部；仅跳过无子元素、无文本、
 无语义交互标记的全屏透明装饰层，保留按钮、role、tabindex 等可交互遮罩。
 Alt 选择父级，表格内优先选择整表；点击使用已显示的候选，放开 Alt 不改变已选目标。
@@ -2210,7 +2167,7 @@ Office 批次清理规则。点击聊天引用前先检查文件版本；同一�
 
 ### 预览光标与表格悬浮外框
 
-2026-10-24：DOCX / PPTX 的 Agent 协助内容区，以及 XLSX / CSV 的表格视口，
+2026-10-24：DOCX / PPTX 的批注内容区，以及 XLSX / CSV 的表格视口，
 使用 `@animate-ui/react/primitives/cursor` 的局部 Cursor；依赖为
 `@animate-ui/react@2` 与 `motion@14`，入口为 `features/files/preview/preview-cursor.tsx`。
 光标使用带对比描边的主题色箭头，不显示跟随文字；直接跟随指针，仅以 100ms 透明度
@@ -2218,7 +2175,7 @@ Office 批次清理规则。点击聊天引用前先检查文件版本；同一�
 询问浮层、按钮、链接、行列 resize handle 与滚动条继续使用原生指针；触摸设备不挂载。
 CursorContainer 放在非滚动视口中，卸载 Cursor 时由库恢复原生指针。
 
-DOCX / PPTX Agent 协助的悬浮框在同一页内复用 Motion 节点，以 120ms 平滑平移、伸缩，
+DOCX / PPTX 批注的悬浮框在同一页内复用 Motion 节点，以 120ms 平滑平移、伸缩，
 旋转在内层独立过渡，避免和布局变换相互覆盖。多框按页面与页内序号配对，跨页只淡入淡出。
 滚动、缩放、键盘操作和减少动态效果时立即对齐；点击锁定时切换至独立草稿框，
 立即贴合真实目标，保持输入、确认、编号和发送交互。
@@ -2241,7 +2198,7 @@ XLSX / CSV 悬浮框采用 1px 淡主色描边、极浅高光和背景色隔离�
 行号 / 列标继续使用原有选行列逻辑，不新增表头悬浮框。
 
 ```text
-DOCX / PPTX Agent Assist --+-> PreviewCursor -> local Animate UI Cursor
+DOCX / PPTX Annotate ------+-> PreviewCursor -> local Animate UI Cursor
 XLSX / CSV grid -----------+
         |
         +-> pointermove -> cell / merged range -> visible pane rectangles
@@ -2256,7 +2213,7 @@ XLSX / CSV grid -----------+
 后，点击「编辑」才加载 `@p10node/office-engine@0.20.0` 和浏览器 Worker。
 通过编辑器内的「保存」或 Ctrl/⌘+S 写回原路径。切到其他文件或预览模式会保留未保存的
 编辑内容。离开文件浏览器后，在同一浏览器标签页重新打开同一路径即可继续编辑；
-关闭带有未保存标记的文件标签时可选择继续编辑或放弃修改。保存后，预览和 Agent 协助
+关闭带有未保存标记的文件标签时可选择继续编辑或放弃修改。保存后，预览和批注
 按新版本读取文件；历史选区继续使用原始字节的 SHA-256 判断能否定位。
 
 ```text
@@ -3389,7 +3346,7 @@ Git 列表头：目录名 [main v] -> [origin/main v] [刷新 Git]
 | FileUpload / Dropzone | [ui/file-upload](../agent-ui/src/components/ui/file-upload.tsx)、[FileUploadDropzone1](../agent-ui/src/components/file-upload-dropzone-1.tsx) | Dice UI / shadcnblocks 来源；虚线投放区、文件列表、校验反馈 | Skill 上传；聊天和文件浏览器另用隐藏的原生 file input 接入上传逻辑 |
 
 Toggle 用于保持按压状态的工具按钮，Switch 表达布尔开关；切换内容面板时使用
-Tabs，文件的源码 / 预览 / Agent协助模式使用上述 BeUI Tabs。不要只根据组件名字包含“toggle”
+Tabs，文件的源码 / 预览 / 批注模式使用上述 BeUI Tabs。不要只根据组件名字包含“toggle”
 就把这些交互当作同一种组件。语义可参照
 [shadcn Toggle](https://ui.shadcn.com/docs/components/base/toggle) 和
 [Switch](https://ui.shadcn.com/docs/components/base/switch)。
@@ -3434,7 +3391,7 @@ App TooltipProvider -> 首次悬浮 1s -> 连续切换 0ms
 | --- | --- | --- | --- |
 | Tabs | [assistant-ui/tabs](../agent-ui/src/components/assistant-ui/tabs.tsx)，Base UI + Motion | default / line / ghost / pills / outline 共享选中/悬浮滑块；`text` 变体列表无底色、无悬浮滑块，仅选中项带浅色滑块；属于本地通用封装 | 侧栏模式、工作流详情、用量面板与热力图模式切换 |
 | 资源 Tabs | [animate-ui/components/radix/tabs](../agent-ui/src/components/animate-ui/components/radix/tabs.tsx)，Radix + Motion | 24px 标签栏、共享底色和滑块；键盘及减少动态效果时立即切换 | Skill 文件预览、MCP 工具 / 提示词 / 资源 / 配置 |
-| 文件预览 Tabs | [motion/tabs](../agent-ui/src/components/motion/tabs.tsx)，BeUI + Motion | 文件标签使用 underline，轨道与选中下划线均为 2px；模式使用 32px segment，工作表使用 underline；键盘导航、禁用提示与减少动态效果 | 文件浏览器 / Agent Workspace 的文件、源码、预览、Agent协助模式及 XLSX / CSV 工作表切换 |
+| 文件预览 Tabs | [motion/tabs](../agent-ui/src/components/motion/tabs.tsx)，BeUI + Motion | 文件标签使用 underline，轨道与选中下划线均为 2px；模式使用 32px segment，工作表使用 underline；键盘导航、禁用提示与减少动态效果 | 文件浏览器 / Agent Workspace 的文件、源码、预览、批注模式及 XLSX / CSV 工作表切换 |
 | ExpandableTabs | [motion/expandable-tabs](../agent-ui/src/components/motion/expandable-tabs.tsx)，BE UI 衍生 | 胶囊图标展开标签；固定 26px 外框 / 18px 内容圆角、本地 tab 语义和动画 | Workspace 模块切换 |
 | Sidebar | [ui/sidebar](../agent-ui/src/components/ui/sidebar.tsx)，shadcn 衍生组合 | `sidebar-*` token；Base UI Sheet 处理移动端，拖动指示线用 CSS transition，Motion 处理行高亮 | 主侧栏、工作区侧栏 |
 | Breadcrumb | [ui/breadcrumb](../agent-ui/src/components/ui/breadcrumb.tsx) | shadcn 风格路径层级，Lucide 分隔图标 | 顶栏、设置导航、文件路径 |
@@ -3464,7 +3421,8 @@ App TooltipProvider -> 首次悬浮 1s -> 连续切换 0ms
 | Image / Lightbox | [image-renderer](../agent-ui/src/features/files/preview/renderers/image-renderer.tsx)、[interior/lightbox](../agent-ui/src/components/interior/lightbox.tsx) | 图片预览；Lightbox 为本地 Motion 手势/缩放和覆盖层实现 |
 | PDF | [pdf-renderer](../agent-ui/src/features/files/preview/renderers/pdf-renderer.tsx)，EmbedPDF | 库内查看器 UI，接入应用浅/深色与 Inter 配置；不是 shadcn 基础组件 |
 | DOCX / PPTX | [document-renderer](../agent-ui/src/features/files/preview/renderers/document-renderer.tsx)、[presentation-renderer](../agent-ui/src/features/files/preview/renderers/presentation-renderer.tsx) | @silurus/ooxml 渲染文档内容，应用外框使用项目 token |
-| HTML 元素协助 | [html-assist](../agent-ui/src/features/files/html-assist/)，原生 DOM + `@medv/finder@4.0.2` | 复用 Office 批次与 SelectionActionsPopover；iframe 内运行 picker，父页面显示主题化外框和提问 |
+| 预览批注 | [AnnotationBar、AnnotationPin](../agent-ui/src/features/annotations/annotation-bar.tsx)、[SelectionActionsPopover](../agent-ui/src/components/primitives/selection-actions-popover.tsx) | 视频、文本、HTML、Office 和 CSV 共用评论胶囊、编号、列表和底栏 |
+| HTML 元素批注 | [html-assist](../agent-ui/src/features/files/html-assist/)，原生 DOM + `@medv/finder@4.0.2` | iframe 内拾取元素，父页面显示选框和批注 |
 | HTML / JSX 生成内容 | [html-renderer](../agent-ui/src/features/files/preview/renderers/html-renderer.tsx)、[visualize-sandbox](../agent-ui/src/features/agent-message/visualize-sandbox) | iframe 中的内容；JSX 沙箱另有 Button、Badge、Card、Progress、Separator 简化实现，传入主题颜色但不共享主应用全部字号、圆角与交互 |
 | 可视化回答 | [A2UI catalog](../agent-ui/src/features/agent-message/a2ui/catalog.tsx)、[MarkdownA2ui](../agent-ui/src/features/agent-message/markdown-a2ui.tsx) | Skill 教模型嵌入 Markdown；完整 source 经普通 HTTP 编译为官方 A2UI 消息，使用 shadcn 卡片、表单和 Recharts；所有看板与正文同宽；按钮动作作为下一轮用户消息 |
 
@@ -4290,7 +4248,7 @@ Office 预览的选区坐标、文本边界、CSV 编码与格式路由回归：
 ./services/agent-runner/ts/node_modules/.bin/tsx --tsconfig agent-ui/tsconfig.app.json --test agent-ui/tests/features/files/preview/xlsx-hover.test.ts
 ```
 
-DOCX / PPTX Agent 协助的真实源定位、单元格与父表格拾取、合并 / 跨页归属，
+DOCX / PPTX 批注的真实源定位、单元格与父表格拾取、合并 / 跨页归属，
 以及 Office 注解序列化、版本、坐标系及无效引用回归：
 
 ```sh
@@ -4327,9 +4285,9 @@ PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs CHROME_PATH=/absolute/p
 可单独复现文件浏览器生命周期。
 **Select paragraph** 可显示候选外框，继续手动体验输入；追加 `?dark&zh` 检查中文深色。
 
-交互验收使用实际文件预览的“Agent协助”模式：悬停段落 / 图片 / 表格及空单元格，
+交互验收使用实际文件预览的“批注”模式：悬停段落 / 图片 / 表格及空单元格，
 Alt 悬停选择整表；点击当前元素或询问按钮后检查输入立即展开、原外框固定，放开 Alt
-点击不重选单元格。检查 × / 外点取消且同一点击不新建草稿、Escape / IME、勾后编号与计数。
+点击不重选单元格。检查 × / 外点取消且同一点击不新建草稿、Escape / IME、保存后的编号与计数。
 连续确认多条后检查单条删除不重排、重复元素编号，滚动与缩放后外框仍对齐。
 切换文件 / 预览模式 / 工作区 Tab、隐藏或卸载文件浏览器后应清除批次与输入，重开无残留，
 下一条编号为 1。检查清空同时取消输入并归零，下一条重新编号；“添加到聊天”保留现有草稿、
@@ -4344,16 +4302,16 @@ Alt 悬停选择整表；点击当前元素或询问按钮后检查输入立即�
 点击 **Run spreadsheet checks** 可仅检查 CSV 超大选区取值、公式栏展开 / 滚动和窄栏工作表标签。
 点击 **Run formula bar checks** 可仅检查短文本选字、自适应浮层高度和长文本点击展开。
 样例在内存生成，不访问用户文件。
-使用鼠标在 DOCX / PPTX Agent 协助与 XLSX / CSV 内容区检查自定义光标，移至询问输入、
+使用鼠标在 DOCX / PPTX 批注与 XLSX / CSV 内容区检查自定义光标，移至询问输入、
 公式栏、工具栏及行列 resize handle 时应恢复原生指针；普通 DOCX / PPTX 预览不替换光标。
 
 文件选区输入交互：打开 `/tests/features/files/selection/selection-actions-browser.html`，
-点击 **Run selection input checks**。覆盖第一行胶囊与图标保持、第二行输入与独立方形确认按钮、
+点击 **Run selection input checks**。覆盖单行输入胶囊与圆形保存按钮、多条暂存和整批加入聊天、
 自动焦点、整体视口避让、原生输入导航、
 长文字滚动、IME / Escape、外点关闭、输入期间源码选区高亮保持及清理，
 以及 XLSX / CSV 的选区和公式保留；点击选中后继续悬浮其他格，输入内容、焦点和浮层锚点不变。
 可使用 **Select fixture** 手动体验输入，追加 `?zh` 显示中文。
-完整页面中，勾按钮应将文件引用和问题插入 Composer 当前光标、保留已有草稿，
+完整页面中，箭头和 Enter 应只暂存批注。底栏「添加到聊天」应将已确认的引用和评论插入 Composer，保留已有草稿，
 并等待手动发送；检查源码行号、XLSX 工作表与范围、CSV 地址，以及发送前后的行内引用。
 源码选区在末尾换行处锚定当前行末尾：
 
