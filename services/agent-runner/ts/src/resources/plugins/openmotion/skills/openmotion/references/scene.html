@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>进度演示</title>
+  <script src="assets/gsap.min.js"></script>
+  <style>
+    body { margin: 0; }
+    #main { width: 1280px; height: 720px; position: relative; overflow: hidden; background: #101827; }
+    #heading { position: absolute; left: 150px; top: 240px; color: #f5f7fb; font: 600 72px sans-serif; }
+    #rail, #progress { position: absolute; top: 385px; left: 150px; width: 980px; height: 20px; }
+    #rail { background: #304056; }
+    #progress { background: #68d9bc; transform-origin: left; }
+  </style>
+</head>
+<body>
+  <main id="main" data-composition-id="main" data-start="0" data-duration="4"
+    data-width="1280" data-height="720" data-fps="30">
+    <div class="clip" id="heading" data-start="0" data-duration="4" data-track-index="0">本地导出</div>
+    <div class="clip" id="rail" data-start="0" data-duration="4" data-track-index="1"></div>
+    <div class="clip" id="progress" data-start="0" data-duration="4" data-track-index="2"></div>
+  </main>
+  <script>
+    const timeline = gsap.timeline({ paused: true })
+    timeline.from("#heading", { y: 28, opacity: 0, duration: 0.5, ease: "power2.out" }, 0)
+    timeline.from("#progress", { scaleX: 0, duration: 2.3, ease: "power2.inOut" }, 0.4)
+    window.__timelines = window.__timelines || {}
+    window.__timelines.main = timeline
+  </script>
+</body>
+</html>

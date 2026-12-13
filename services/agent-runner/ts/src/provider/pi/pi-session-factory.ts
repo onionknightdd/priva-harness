@@ -83,7 +83,7 @@ export class CodingAgentSessionFactory implements PiSessionFactory {
         sessionId: sessionManager.getSessionId(), modelRuntime,
         providerId: options.providerId, modelId: options.modelId })
       const eventBus = createEventBus()
-      const resourceLoader = await createPiResourceLoader(spec.cwd, this.agentDir, settingsManager, eventBus, host.extensions, spec.systemInstructions ? [spec.systemInstructions] : [], spec.enabledPluginIds ?? [])
+      const resourceLoader = await createPiResourceLoader(spec.cwd, this.agentDir, settingsManager, eventBus, host.extensions, spec.systemInstructions ? [spec.systemInstructions] : [], spec.enabledPluginIds ?? [], sessionManager.getSessionId())
       const { session } = await createAgentSession({
         cwd: spec.cwd,
         agentDir: this.agentDir,

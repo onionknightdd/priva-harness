@@ -7,6 +7,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { MotionRuntime, MotionWorker } from '../../../../src/core/contract/motion.js'
 import { motionRoutes } from '../../../../src/transport/http/route/motion.js'
 import { motionTools } from '../../../../src/core/plugin/motion-tools.js'
+import { enabledPluginMcpServers } from '../../../../src/core/plugin/plugin-mcp.js'
+import { resolveClaudeQueryOptions } from '../../../../src/provider/claude/claude-runtime.js'
+import { testRunSpec } from '../../../support/run-spec.js'
 
 const cleanups: (() => Promise<void>)[] = []
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup() })
@@ -147,6 +150,19 @@ it('rejects invalid inspection requests and ambiguous edits before worker startu
   expect((await send('edit_project', { projectId, requestId: 'r', expectedVersionId: randomUUID(), expectedRevision: '0'.repeat(64),
     files: [{ path: 'index.html', content: 'a', replacements: [{ oldText: 'b', newText: 'c' }] }] })).statusCode).toBe(400)
   expect(workers).toHaveLength(0)
+})
+
+it('offers only local tools and binds SDK and Pi launches without changing the global environment', () => {
+  const spec = testRunSpec({ cwd: '/tmp', enabledPluginIds: ['openmotion'] })
+  const options = resolveClaudeQueryOptions(spec)
+  expect(options.sessionId).toBeTruthy()
+  expect(options.mcpServers?.['openmotion']).toMatchObject({ env: {
+    PRIVA_PLUGIN_SESSION: JSON.stringify({ provider: 'claude', sessionId: options.sessionId, cwd: spec.cwd }),
+  } })
+  const session = { provider: 'pi', sessionId: 'second', cwd: spec.cwd }
+  expect(enabledPluginMcpServers(['openmotion'], session)[0]?.env['PRIVA_PLUGIN_SESSION']).toEqual(JSON.stringify(session))
+  expect(enabledPluginMcpServers(['openmotion'])[0]?.env['PRIVA_PLUGIN_SESSION']).toBeUndefined()
+  expect(Object.keys(motionTools)).toHaveLength(15)
 })
 
 it('scopes workers by provider and session, even with identical cwd', async () => {

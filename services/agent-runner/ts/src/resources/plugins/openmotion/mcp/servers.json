@@ -1,0 +1,6 @@
+{
+  "openmotion": {
+    "runnerModule": "provider/motion/motion-mcp",
+    "inheritEnv": ["PRIVA_PLUGIN_SESSION", "PRIVA_WHITEBOARD_ENDPOINT_FILE"]
+  }
+}

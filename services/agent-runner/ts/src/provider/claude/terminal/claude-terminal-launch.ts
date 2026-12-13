@@ -45,7 +45,10 @@ export async function claudeTerminalLaunch(input: ClaudeTerminalLaunchInput): Pr
   const { target, spec, context } = input
   assertClaudeEffort(spec.effort)
   const settingsPath = join(context.scratchDir, SETTINGS_FILE)
-  const pluginServers = enabledPluginMcpServers(spec.enabledPluginIds ?? [])
+  const pluginServers = enabledPluginMcpServers(spec.enabledPluginIds ?? [], {
+    provider: 'claude', sessionId: target.kind === 'resume' ? target.session.id : target.sessionId ?? '',
+    cwd: spec.cwd, terminalDir: context.scratchDir,
+  })
   const bridge = context.eventsUrl === undefined ? undefined : await writeClaudeTerminalHooks(context.scratchDir, context.eventsUrl)
   await saveClaudeTerminalSelection(context.scratchDir, spec)
   await writeFile(settingsPath, JSON.stringify({

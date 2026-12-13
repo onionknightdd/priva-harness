@@ -378,7 +378,15 @@ export function resolveClaudeQueryOptions(
   emitters: ClaudeToolEmitters = {},
 ): Options {
   assertClaudeEffort(spec.effort)
-  const pluginServers = enabledPluginMcpServers(spec.enabledPluginIds ?? [])
+  const ids = spec.enabledPluginIds ?? []
+  // The SDK normally generates the ID later. A session-bound MCP needs it before launch.
+  if (target.kind !== 'resume' && !target.sessionId && resolveBuiltinPlugins(ids).some(plugin =>
+    Object.values(plugin.mcpServers).some(server => server.inheritEnv.includes('PRIVA_PLUGIN_SESSION')))) {
+    target = { ...target, sessionId: crypto.randomUUID() }
+  }
+  const pluginServers = enabledPluginMcpServers(ids, {
+    provider: 'claude', sessionId: initialSessionId(target), cwd: spec.cwd,
+  })
   const options: Options = {
     cwd: spec.cwd,
     plugins: resolveBuiltinPlugins(spec.enabledPluginIds ?? []).map((plugin) => ({ type: 'local' as const, path: plugin.rootDir })),

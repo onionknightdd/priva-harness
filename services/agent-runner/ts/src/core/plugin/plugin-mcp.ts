@@ -82,6 +82,11 @@ export function resolvePluginMcpServers(
 }
 
 /** MCP servers of the plugins a session enabled. */
-export function enabledPluginMcpServers(ids: readonly string[]): PluginMcpServer[] {
-  return resolvePluginMcpServers(resolveBuiltinPlugins(ids))
+export function enabledPluginMcpServers(ids: readonly string[], session?: {
+  provider: string; sessionId: string; cwd: string; terminalDir?: string
+}): PluginMcpServer[] {
+  // A fresh environment per launch. Only servers opting in via inheritEnv see the binding.
+  return resolvePluginMcpServers(resolveBuiltinPlugins(ids), {
+    ...process.env, PRIVA_PLUGIN_SESSION: session ? JSON.stringify(session) : undefined,
+  })
 }

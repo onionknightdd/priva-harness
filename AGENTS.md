@@ -69,6 +69,18 @@ workspace (no real model calls). From `services/agent-runner/ts/`:
 - After building: `node --import tsx tests/fixtures/whiteboard/native-whiteboard-probe.ts dist/provider/claude/tools/native-product-server.js`
 - `TMPDIR=/tmp npx vitest run tests/unit/harness/whiteboard/whiteboard-service.test.ts tests/integration/transport/http/whiteboards.test.ts tests/unit/provider/whiteboard-native-launch.test.ts`
 
+OpenMotion workbench verification from `services/agent-runner/ts/` is documented
+in [docs/architecture/openmotion.md](docs/architecture/openmotion.md). The local
+`@priva/openmotion` workspace is installed by the Runner's `npm ci`. With a warm
+npm cache use `npm ci --offline --no-audit --no-fund`. The actual editor and MCP
+probes require Chromium, FFmpeg and FFprobe.
+
+- `TMPDIR=/tmp npx vitest run tests/unit/openmotion tests/unit/provider/motion tests/integration/infrastructure/motion tests/integration/transport/http/motion.test.ts tests/unit/core/plugin tests/unit/provider/claude/claude-plugin-mcp.test.ts`
+- `npm run build:motion` (also run by `npm run dev` and `npm run build`)
+- `node --import tsx tests/fixtures/motion/native-motion-probe.ts`
+- `TMPDIR=/tmp node --import tsx tests/fixtures/motion/pi-motion-probe.ts`
+- After `npm run build`, `MOTION_PROBE_RENDER=1 TMPDIR=/tmp node --import tsx tests/fixtures/motion/native-motion-probe.ts dist/provider/motion/motion-mcp.js` also checks local media import, a real MP4 with audio, export diagnosis and MCP images from the completed video.
+
 The Debian 13 / minikube development environment is documented in
 [docs/development/debian-minikube.md](docs/development/debian-minikube.md).
 From the repository root, build and deploy with
