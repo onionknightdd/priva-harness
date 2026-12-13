@@ -311,26 +311,16 @@ export function useSessionProjects(harness: AgentRunHarness | null) {
   )
 
   const remove = React.useCallback(
-    async (sessionId: string) => {
-      if (!harness) {
-        return
-      }
-      commitGroups((current) =>
-        current.map((group) => ({
-          ...group,
-          sessions: group.sessions.filter(
-            (session) => session.sessionId !== sessionId
-          ),
-        }))
-      )
-      try {
-        await deleteSession(harness, sessionId)
-        refresh()
-      } catch {
-        refresh()
-      }
+    async (sessionId: string, confirmation: string) => {
+      if (!harness) throw new Error(loadFailed)
+      await deleteSession(harness, sessionId, confirmation)
+      commitGroups(current => current.map(group => ({
+        ...group,
+        sessions: group.sessions.filter(session => session.sessionId !== sessionId),
+      })))
+      refresh()
     },
-    [commitGroups, harness, refresh]
+    [commitGroups, harness, refresh, loadFailed]
   )
 
   const prependSession = React.useCallback((session: SessionInfo) => {

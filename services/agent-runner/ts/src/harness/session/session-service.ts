@@ -1,4 +1,4 @@
-import type { MotionService } from '../motion/motion-service.js'
+import { SessionResources } from './session-resources.js'
 import { sentMotionReferences } from '../motion/workspace.js'
 import type { SessionConfiguration } from '../../core/event/agent-event.js'
 import type { BackgroundTask } from '../../core/resource/background-task.js'
@@ -179,7 +179,7 @@ export class SessionService {
     | ((ref: SessionRef, spec?: ProviderRunSpec) => Promise<ContextUsage>)
     | undefined
 
-  readonly resources: { motion?: MotionService } = {}
+  readonly resources = new SessionResources()
   readonly runModes: SessionRunModes
 
   constructor(private readonly options: SessionServiceOptions) {
@@ -358,12 +358,34 @@ export class SessionService {
     await this.options.metadata.upsert(ref, { motionReferences: [...references.values()] })
   }
 
-  async delete(harness: ProviderId, sessionId: string): Promise<void> {
+  private async sharedBoards(ref: SessionRef, cwd: string | null) {
+    const provider = ref.provider === 'pi' ? 'claude' : 'pi'
+    try {
+      const other = await this.provider(provider).sessions.read({ provider, id: ref.id })
+      return !!other.cwd && !!cwd && await realpath(other.cwd) === await realpath(cwd)
+    } catch (error) {
+      if (error instanceof SessionError && error.kind === 'session-not-found') return false
+      throw error
+    }
+  }
+
+  async deletionPreview(harness: ProviderId, sessionId: string) {
+    const ref = this.ref(harness, sessionId)
+    const { cwd } = await this.provider(harness).sessions.read(ref)
+    this.rejectIfLive(ref)
+    const inventory = await this.resources.preview(ref, cwd, () => this.sharedBoards(ref, cwd))
+    return { ...inventory, references: (await this.motionReferences(ref)).map(item => item.title) }
+  }
+
+  async delete(harness: ProviderId, sessionId: string, confirmation?: string): Promise<void> {
     const ref = this.ref(harness, sessionId)
     const provider = this.provider(harness)
-    await provider.sessions.read(ref)
+    const { cwd } = await provider.sessions.read(ref)
     this.rejectIfLive(ref)
-    await provider.sessions.delete(ref)
+    await this.resources.remove(ref, cwd, () => this.sharedBoards(ref, cwd), confirmation, async () => {
+      this.rejectIfLive(ref)
+      await provider.sessions.delete(ref)
+    })
     await this.options.metadata.delete(ref)
   }
 

@@ -8,6 +8,7 @@ import {
   addDirsSchema,
   archiveSessionSchema,
   deleteSessionSchema,
+  deletionPreviewSchema,
   forkSessionSchema,
   listRunningSessionsSchema,
   listSessionsSchema,
@@ -199,11 +200,17 @@ export const sessionRoutes: FastifyPluginCallback<SessionRoutesOptions> = (
     ),
   )
 
-  fastify.delete<{ Params: SessionParams; Querystring: HarnessQuery }>(
+  fastify.get<{ Params: SessionParams; Querystring: HarnessQuery }>(
+    `${SESSION_ROUTE_PREFIX}/:session_id/deletion-preview`,
+    { schema: deletionPreviewSchema },
+    async request => await sessionService.deletionPreview(request.query.harness, request.params.session_id),
+  )
+
+  fastify.delete<{ Params: SessionParams; Querystring: HarnessQuery & { confirmation: string } }>(
     `${SESSION_ROUTE_PREFIX}/:session_id`,
     { schema: deleteSessionSchema },
     async (request) => {
-      await sessionService.delete(request.query.harness, request.params.session_id)
+      await sessionService.delete(request.query.harness, request.params.session_id, request.query.confirmation)
       auditRoute(recorder, 'session.deleted', { sessionId: request.params.session_id, details: { harness: request.query.harness } })
       return { status: 'ok' }
     },

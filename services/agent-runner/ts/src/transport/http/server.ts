@@ -172,7 +172,7 @@ export function buildHttpServer(options: BuildHttpServerOptions): FastifyInstanc
   if (options.motion) void server.register(motionRoutes, {
     runtime: options.motion, ...(options.sessionService && { sessions: options.sessionService }),
   })
-  void server.register(whiteboardRoutes, { service: new WhiteboardService() })
+  void server.register(whiteboardRoutes, { service: options.sessionService?.resources.boards ?? new WhiteboardService() })
   void server.register(computerRoutes, options.computer === undefined ? {} : { computer: options.computer })
   void server.register(modelProfileRoutes, { service: options.modelProfileService,
     ...(options.piEffortLevels ? { piEffortLevels: options.piEffortLevels } : {}),

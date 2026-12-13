@@ -1,3 +1,4 @@
+import { SessionError } from '../../core/resource/session.js'
 import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
@@ -7,6 +8,7 @@ import { type Whiteboard, type WhiteboardClaim, type WhiteboardContext, type Whi
 const MAX_BOARD_BYTES = 4 * 1024 * 1024
 export interface WhiteboardFile { name: string; path: string }
 export type WhiteboardEvent =
+  | { type: 'deleted' }
   | { type: 'change'; path: string; revision: number; title: string; order: string[]; ops: WhiteboardOperation[]; source: 'agent' | 'user' }
   | { type: 'presence'; contexts: (WhiteboardContext & { id: string })[]; claims: WhiteboardClaim[] }
 type Listener = (event: WhiteboardEvent) => void
@@ -17,6 +19,24 @@ export class WhiteboardService {
   private readonly listeners = new Map<string, Set<Listener>>()
   private readonly contexts = new Map<string, Map<string, WhiteboardContext>>()
   private readonly claims = new Map<string, Map<string, { claim: WhiteboardClaim; expires: number }>>()
+
+  private readonly frozen = new Set<string>()
+
+  freeze(root: string) {
+    if ([...this.queues.keys()].some(file => file.startsWith(root + path.sep))) {
+      throw new SessionError('session-busy', 'Whiteboard is in use. Wait for edits to finish.')
+    }
+    this.frozen.add(root)
+  }
+
+  unfreeze(root: string) { this.frozen.delete(root) }
+
+  forget(file: string) {
+    this.broadcast(file, { type: 'deleted' })
+    this.contexts.delete(file)
+    this.claims.delete(file)
+    this.listeners.delete(file)
+  }
 
   async listSession(cwd: string, sessionId: string): Promise<WhiteboardFile[]> {
     const parsedSession = whiteboardSessionIdSchema.safeParse(sessionId)
@@ -63,6 +83,7 @@ export class WhiteboardService {
     const requestedWorkspace = path.resolve(cwd)
     const workspace = await realpath(requestedWorkspace)
     const root = path.join(workspace, '.whiteboard', parsedSession.data)
+    if (create && this.frozen.has(root)) throw new WhiteboardError(409, 'Session is being deleted')
     const normalized = path.normalize(requested)
     if (normalized === '.canvas' || normalized.startsWith(`.canvas${path.sep}`)) throw new WhiteboardError(403, 'Whiteboards belong in the current session .whiteboard directory; .canvas paths are not accepted')
     let target: string
@@ -125,6 +146,7 @@ export class WhiteboardService {
   }
 
   async write(file: string, value: unknown, source: 'agent' | 'user', owner: string): Promise<Whiteboard> {
+    if ([...this.frozen].some(root => file.startsWith(root + path.sep))) throw new WhiteboardError(409, 'Session is being deleted')
     const parsed = whiteboardWriteSchema.safeParse(value)
     if (!parsed.success) throw new WhiteboardError(400, parsed.error.message)
     return this.serial(file, async () => {

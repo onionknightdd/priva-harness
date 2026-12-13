@@ -90,14 +90,14 @@ export function connectWhiteboard(path: string, callbacks: ConnectionCallbacks, 
         current.close()
       }
     })
-    current.addEventListener("close", () => {
+    current.addEventListener("close", event => {
       if (!currentAttempt()) return
       ready = false
       clearTimeout(snapshotTimer)
       callbacks.status("disconnected")
       callbacks.claims([])
       clearPending("Connection interrupted. Changes may not have been saved; reconnect to check.")
-      retryTimer = setTimeout(open, 1500)
+      if (event.code !== 4004) retryTimer = setTimeout(open, 1500)
     })
     current.addEventListener("error", () => {
       if (!currentAttempt()) return

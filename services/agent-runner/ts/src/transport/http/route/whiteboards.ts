@@ -63,7 +63,11 @@ export const whiteboardRoutes: FastifyPluginCallback<{ service: WhiteboardServic
       const input = locationSchema.parse(request.query)
       file = await service.resolvePath(input.path, input.cwd, false, true)
       if (!isOpen()) return
-      unsubscribe = service.subscribe(file, (event) => { if (ready) send(event); else buffered.push(event) })
+      unsubscribe = service.subscribe(file, (event) => {
+        if (event.type === 'deleted') { socket.close(4004, 'Whiteboard deleted'); return }
+        if (ready) send(event)
+        else buffered.push(event)
+      })
       const board = await service.read(file).catch((error: unknown) => {
         if (error instanceof WhiteboardError && error.statusCode === 404) return { v: 1 as const, title: path.basename(input.path, '.board.json'), revision: 0, order: [], elements: {} }
         throw error

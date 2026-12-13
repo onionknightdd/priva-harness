@@ -1,11 +1,11 @@
 import { workflowLaunch, workflowSnapshot, workflowTranscript } from '../../../fixtures/claude-workflow.js'
 import { mapClaudeMessage } from '../../../../src/provider/claude/session/claude-session-store.js'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import type { FastifyInstance } from 'fastify'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AgentHarness } from '../../../../src/harness/agent-harness.js'
 import { LiveRunRegistry } from '../../../../src/harness/run/live-run-registry.js'
@@ -46,7 +46,7 @@ describe('/api/sandbox/agent/sessions', () => {
       defaultModel: 'unique-model',
     })
     seedClaude(claude.sessions, testRoot)
-    seedPi(pi.sessions)
+    seedPi(pi.sessions, testRoot)
     await metadata.upsert({ provider: 'claude', id: 'claude-1' }, {
       pinned: true,
       runMode: 'agent',
@@ -329,6 +329,59 @@ describe('/api/sandbox/agent/sessions', () => {
     expect(stored).toEqual({ recap: 'Did the thing', turns: 2 })
   })
 
+  it('confirms the server inventory, rejects stale reviews and deletes only session-owned resources', async () => {
+    const url = '/api/sandbox/agent/sessions/claude-1'
+    const video = join(testRoot, '.motion/claude/claude-1')
+    const boards = join(testRoot, '.whiteboard/claude-1')
+    const keep = ['.motion/standalone/projects/cut/original.mp4', '.motion/pi/other/projects.json',
+      '.whiteboard/other/keep.board.json', '.whiteboard/claude-1/notes.txt', '.canvas/page.html', 'original.mp4']
+    for (const path of [...keep, '.whiteboard/claude-1/nested/plan.board.json', ...[
+      'projects/cut/assets/movie.mp4', 'history/a/first', 'phase1/versions', 'exports/job/out.mp4', 'jobs/job/log',
+    ].map(name => '.motion/claude/claude-1/' + name)]) {
+      await mkdir(join(testRoot, path, '..'), { recursive: true })
+      await writeFile(join(testRoot, path), 'test')
+    }
+    const project = { id: 'cut', title: 'Demo' }
+    await writeFile(join(video, 'projects.json'), JSON.stringify({ projects: [project] }))
+    const preview = async () => (await server.inject({ url: url + '/deletion-preview?harness=claude' })).json<{ revision: string }>()
+    const remove = (revision: string) => server.inject({ method: 'DELETE', url: url + '?harness=claude&confirmation=' + revision })
+    expect((await server.inject({ method: 'DELETE', url: url + '?harness=claude' })).statusCode).toBe(422)
+    const first = await preview()
+    expect(first).toMatchObject({ projects: [project], boards: ['nested/plan.board.json'], videoData: true })
+    await writeFile(join(boards, 'second.board.json'), '{}')
+    expect((await remove(first.revision)).statusCode).toBe(409)
+    expect(claude.sessions.deleted).toHaveLength(0)
+    const updated = await preview()
+    vi.spyOn(claude.sessions, 'delete').mockRejectedValueOnce(new Error('storage busy'))
+    expect((await remove(updated.revision)).statusCode).toBe(500)
+    expect(await readFile(join(boards, 'second.board.json'), 'utf8')).toBe('{}')
+    expect(await readFile(join(video, 'exports/job/out.mp4'), 'utf8')).toBe('test')
+    expect((await remove(updated.revision)).statusCode).toBe(200)
+    await expect(stat(video)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(stat(join(boards, 'nested'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(stat(join(boards, 'second.board.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+    for (const path of keep) expect(await readFile(join(testRoot, path), 'utf8')).toBe('test')
+  })
+
+  it('refuses symlink ancestors and retains a whiteboard shared across providers until its final owner is deleted', async () => {
+    const video = join(testRoot, '.motion')
+    const id = 'claude-1'
+    await symlink(extraDir, video)
+    await expect(sessionService.delete('claude', id)).rejects.toThrow('Symbolic links')
+    expect(claude.sessions.deleted).toHaveLength(0)
+    await rm(video)
+    const existing = await claude.sessions.read({ provider: 'claude', id })
+    pi.sessions.seed({ ...existing, ref: { provider: 'pi', id } })
+    const folder = join(testRoot, '.whiteboard', id)
+    await mkdir(folder, { recursive: true })
+    await writeFile(join(folder, 'shared.board.json'), '{}')
+    expect(await sessionService.deletionPreview('claude', id)).toMatchObject({ boards: [], sharedBoards: true })
+    await sessionService.delete('claude', id)
+    expect(await readFile(join(folder, 'shared.board.json'), 'utf8')).toBe('{}')
+    await sessionService.delete('pi', id)
+    await expect(stat(folder)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   it('renames, tags, pins, archives, stores add_dirs, and deletes', async () => {
     const renamed = await server.inject({
       method: 'PATCH',
@@ -385,22 +438,24 @@ describe('/api/sandbox/agent/sessions', () => {
 
     const missing = await server.inject({
       method: 'DELETE',
-      url: '/api/sandbox/agent/sessions/missing?harness=claude',
+      url: '/api/sandbox/agent/sessions/missing?harness=claude&confirmation=' + '0'.repeat(64),
     })
     expect(missing.statusCode).toBe(404)
 
+    const preview = await server.inject({ url: '/api/sandbox/agent/sessions/bb-1/deletion-preview?harness=pi' })
+    const confirmation = preview.json<{ revision: string }>().revision
     liveRuns.start({ runId: 'busy', provider: 'pi', cwd: testRoot })
     liveRuns.attachSession('busy', 'bb-1')
     const busy = await server.inject({
       method: 'DELETE',
-      url: '/api/sandbox/agent/sessions/bb-1?harness=pi',
+      url: '/api/sandbox/agent/sessions/bb-1?harness=pi&confirmation=' + confirmation,
     })
     expect(busy.statusCode).toBe(409)
     liveRuns.finish('busy')
 
     const deleted = await server.inject({
       method: 'DELETE',
-      url: '/api/sandbox/agent/sessions/bb-1?harness=pi',
+      url: '/api/sandbox/agent/sessions/bb-1?harness=pi&confirmation=' + confirmation,
     })
     expect(deleted.statusCode).toBe(200)
     expect(parseJson(deleted)).toEqual({ status: 'ok' })
@@ -589,7 +644,7 @@ function seedClaude(store: FakeSessionStore, cwd: string): void {
   })
 }
 
-function seedPi(store: FakeSessionStore): void {
+function seedPi(store: FakeSessionStore, cwd: string): void {
   store.seed({
     ref: { provider: 'pi', id: 'bb-1' },
     summary: 'bb',
@@ -598,7 +653,7 @@ function seedPi(store: FakeSessionStore): void {
     customTitle: 'BB',
     firstPrompt: 'tool me',
     gitBranch: null,
-    cwd: '/tmp/bb',
+    cwd,
     tag: null,
   }, [
     {

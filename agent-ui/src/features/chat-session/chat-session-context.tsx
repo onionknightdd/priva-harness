@@ -5,6 +5,7 @@ import * as React from "react"
 import type { AgentThreadMessage } from "@/features/agent-message/agent-message-data"
 import { useHarness } from "@/features/sidebar/header/harness-context"
 import { useSessionProjects } from "@/features/sidebar/content/use-session-projects"
+import { forgetMotion } from "@/features/workspace/motion/resume"
 import {
   forkSession,
   listSessionThread,
@@ -12,6 +13,7 @@ import {
   type SessionRunMode,
 } from "@/lib/api/sandbox-sessions"
 
+import { DeleteSessionDialog } from "./delete-session-dialog"
 import { threadMessagesFromApi } from "./session-thread-messages"
 import {
   LiveSessionContext,
@@ -41,8 +43,8 @@ type MessagesStatus = "idle" | "loading" | "ready" | "error"
 // need a callback never re-render because of session state at all.
 export type SessionListValue = Omit<
   SessionProjectsValue,
-  LiveSessionProjectKey
->
+  LiveSessionProjectKey | "remove"
+> & { remove: (session: SessionInfo) => void }
 
 export type ActiveSessionValue = {
   /** Stable while a draft acquires its first session ID. */
@@ -254,6 +256,7 @@ export function ChatSessionProvider({
     setThreadMessages([])
     setMessagesStatus("idle")
     setRunSessionId(null)
+    setDeleting(undefined)
     setRunCwd("")
     setForking(false)
     setForkError(null)
@@ -476,17 +479,11 @@ export function ChatSessionProvider({
     [prependSession, setRunModePending]
   )
 
-  const remove = React.useCallback(
-    async (sessionId: string) => {
-      const { activeSession, runSessionId } = latest.current
-      if (activeSession?.sessionId === sessionId || runSessionId === sessionId) {
-        closeSession()
-      }
-
-      await removeProject(sessionId)
-    },
-    [closeSession, removeProject]
-  )
+  const [deleting, setDeleting] = React.useState<{ session: SessionInfo; harness: NonNullable<typeof runHarnessId> }>()
+  const remove = React.useCallback((session: SessionInfo) => {
+    const harness = latest.current.runHarnessId
+    if (harness) setDeleting({ session, harness })
+  }, [])
 
   const highlightedSessionId = activeSession?.sessionId ?? runSessionId
   const canFork = Boolean(
@@ -660,6 +657,18 @@ export function ChatSessionProvider({
             <LiveSessionContext.Provider value={liveValue}>
               <LiveSessionStatusContext.Provider value={liveStatusValue}>
                 {children}
+                {deleting && deleting.harness === runHarnessId && <DeleteSessionDialog
+                  key={deleting.session.sessionId}
+                  harness={deleting.harness} session={deleting.session} onDismiss={() => setDeleting(undefined)}
+                  onConfirm={async revision => {
+                    const { sessionId } = deleting.session
+                    await removeProject(sessionId, revision)
+                    forgetMotion(deleting.harness, sessionId)
+                    const current = latest.current
+                    if (current.runHarnessId === deleting.harness &&
+                      (current.activeSession?.sessionId === sessionId || current.runSessionId === sessionId)) closeSession()
+                    setDeleting(undefined)
+                  }} />}
               </LiveSessionStatusContext.Provider>
             </LiveSessionContext.Provider>
           </ChatThreadContext.Provider>

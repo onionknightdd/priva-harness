@@ -51,7 +51,7 @@ export function SessionMenuItems({
       <DropdownMenuItem
         variant="destructive"
         onClick={() => {
-          void remove(session.sessionId)
+          remove(session)
         }}
       >
         <Trash2Icon />

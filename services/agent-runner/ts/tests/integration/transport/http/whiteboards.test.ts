@@ -18,7 +18,8 @@ async function fixture() {
   cleanups.push(() => rm(cwd, { recursive: true, force: true }))
   const app = Fastify()
   await app.register(websocket)
-  await app.register(whiteboardRoutes, { service: new WhiteboardService() })
+  const service = new WhiteboardService()
+  await app.register(whiteboardRoutes, { service })
   await app.listen({ host: '127.0.0.1', port: 0 })
   cleanups.push(() => app.close())
   const address = app.server.address()
@@ -27,7 +28,7 @@ async function fixture() {
   const endpoint = path.join(cwd, 'endpoint.json')
   await writeFile(endpoint, JSON.stringify({ url }))
   vi.stubEnv(WHITEBOARD_ENDPOINT_ENV, endpoint)
-  return { cwd, app, url, endpoint, context: { cwd, session: { provider: 'claude' as const, id: 'agent' }, signal: new AbortController().signal } }
+  return { cwd, app, url, endpoint, service, context: { cwd, session: { provider: 'claude' as const, id: 'agent' }, signal: new AbortController().signal } }
 }
 const shape = { type: 'shape', kind: 'database', x: 10, y: 20, w: 120, h: 60, text: 'Original' }
 
@@ -52,6 +53,17 @@ async function connect(url: string) {
 }
 
 describe('live whiteboard transport and tools', () => {
+  it('closes viewers permanently when the owner removes a whiteboard', async () => {
+    const { service, url, cwd, context } = await fixture()
+    const file = await service.resolveSessionPath('test.board.json', cwd, context.session.id, true)
+    await service.write(file, { ops: [] }, 'agent', 'owner')
+    const viewer = await connect(url.replace('http:', 'ws:') + '/api/sandbox/whiteboards/stream?path=' + encodeURIComponent(file))
+    await viewer.next('snapshot')
+    const closed = once(viewer.socket, 'close')
+    service.forget(file)
+    expect((await closed)[0]).toBe(4004)
+  })
+
   it('lists the current session and discovers newly created Agent boards without a registry', async () => {
     const { app, cwd, context } = await fixture()
     const list = async (sessionId = context.session.id) => app.inject({ method: 'POST', url: '/api/sandbox/whiteboards/list', payload: { cwd, sessionId } })

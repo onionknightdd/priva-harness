@@ -278,9 +278,18 @@ export const sessionRecapSchema = {
   },
 } as const
 
-export const deleteSessionSchema = {
+export const deletionPreviewSchema = {
   params: sessionIdParams,
   querystring: harnessQueryObject,
+} as const
+
+export const deleteSessionSchema = {
+  params: sessionIdParams,
+  querystring: {
+    ...harnessQueryObject,
+    required: ['harness', 'confirmation'],
+    properties: { ...harnessQueryObject.properties, confirmation: { type: 'string', pattern: '^[a-f0-9]{64}$' } },
+  },
   response: {
     200: okStatusSchema,
   },

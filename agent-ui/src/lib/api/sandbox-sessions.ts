@@ -186,9 +186,24 @@ export function renameSession(
   )
 }
 
-export function deleteSession(harness: AgentRunHarness, sessionId: string) {
+export type DeletionPreview = {
+  revision: string
+  projects: { id: string; title: string }[]
+  videoData: boolean
+  boards: string[]
+  sharedBoards: boolean
+  references: string[]
+}
+
+export function previewSessionDeletion(harness: AgentRunHarness, sessionId: string, signal: AbortSignal) {
+  return requestJson<DeletionPreview>(
+    `${sessionPath(sessionId, "/deletion-preview")}?${harnessQuery(harness)}`, { signal }
+  )
+}
+
+export function deleteSession(harness: AgentRunHarness, sessionId: string, confirmation: string) {
   return requestJson<{ status: "ok" }>(
-    `${sessionPath(sessionId)}?${harnessQuery(harness)}`,
+    `${sessionPath(sessionId)}?${harnessQuery(harness, { confirmation })}`,
     { method: "DELETE" }
   )
 }
