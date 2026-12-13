@@ -89,6 +89,8 @@ export const zhCN = {
     failed: "失败",
     cancelled: "已取消",
     copyResult: "复制结果",
+    copyCommand: "复制命令",
+    copyOutput: "复制输出",
     runAgain: "重新运行",
     applyingChanges: "正在应用更改",
     changesApplied: "更改已应用",

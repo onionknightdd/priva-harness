@@ -89,6 +89,8 @@ export const en = {
     failed: "Failed",
     cancelled: "Cancelled",
     copyResult: "Copy result",
+    copyCommand: "Copy command",
+    copyOutput: "Copy output",
     runAgain: "Run again",
     applyingChanges: "Applying changes",
     changesApplied: "Changes applied",

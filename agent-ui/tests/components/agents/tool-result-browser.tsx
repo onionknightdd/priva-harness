@@ -31,13 +31,14 @@ const i18n = createInstance()
 await i18n.use(initReactI18next).init({ lng: query.has("zh") ? "zh-CN" : "en", resources: { en: { translation: en }, "zh-CN": { translation: zhCN } }, interpolation: { escapeValue: false } })
 
 const longInput = `node scripts/check.mjs --input=${"very_long_input_".repeat(35)} --last-argument=visible`
+const longOutput = `  ${"result line\n".repeat(20)}done\n`
 const longFile = `${"very-long-file-name-".repeat(25)}.ts`
 const inlinePath = "/workspace/images/screenshot.png"
 rememberFileExists(inlinePath, true)
 const agent: AgentToolView = {
   id: "fixture-agent", label: "Agent steps", state: "completed", toolCount: 1, notifications: [], inbox: [],
   blocks: [{ type: "tool_use", blockId: "long-bash", id: "long-bash", index: 0, name: "bash",
-    tool: { id: "long-bash", name: "bash", status: "completed", ok: true, input: { command: longInput }, output: "done" } }],
+    tool: { id: "long-bash", name: "bash", status: "completed", ok: true, input: { command: longInput }, output: longOutput } }],
 }
 
 export function Fixtures() {
@@ -101,6 +102,44 @@ document.getElementById("run")!.addEventListener("click", async () => {
     item("main-chat").querySelector<HTMLButtonElement>('[data-state] > button[aria-controls]')!.click()
     await until(() => (item("main-chat").querySelector<HTMLElement>('[role="log"]')?.clientHeight ?? 0) > 0, "main chat tool output expands")
     check("expanded main chat tools do not introduce horizontal scrolling", [...item("main-chat").querySelectorAll<HTMLElement>('[role="log"]')].every(el => el.scrollWidth <= el.clientWidth))
+    const log = item("main-chat").querySelector<HTMLElement>('[role="log"]')!
+    const commandToggle = log.querySelector<HTMLElement>('[role="button"][aria-expanded]')!
+    const command = commandToggle.lastElementChild as HTMLElement
+    const output = log.querySelectorAll("pre")[1]
+    const lineHeight = parseFloat(getComputedStyle(command).lineHeight)
+    check("wrapped commands are clamped to two visual lines", command.clientHeight === 2 * lineHeight &&
+      getComputedStyle(command).webkitLineClamp === "2" && command.scrollHeight > command.clientHeight)
+    check("only the command is clamped", output.textContent === longOutput.trim() && output.clientHeight > log.clientHeight)
+    const [copyCommand, copyOutput] = log.querySelectorAll("button")
+    check("Bash has separate localized copy actions", log.querySelectorAll("button").length === 2 &&
+      copyCommand.ariaLabel === i18n.t("toolCard.copyCommand") && copyOutput.ariaLabel === i18n.t("toolCard.copyOutput"))
+    const writes: string[] = []
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => writes.push(value) } })
+    try {
+      copyCommand.click()
+      await until(() => copyCommand.ariaLabel === i18n.t("common.copied"), "command copied")
+      check("copy command includes the hidden suffix and no output", writes[0] === longInput && copyOutput.ariaLabel === i18n.t("toolCard.copyOutput"))
+      check("copying does not toggle the command", commandToggle.ariaExpanded === "false")
+      commandToggle.click()
+      await until(() => commandToggle.ariaExpanded === "true", "command expanded")
+      check("expanded input scrolls within five lines", command.clientHeight === 5 * lineHeight &&
+        command.scrollHeight > command.clientHeight && command.textContent === longInput)
+      command.scrollTop = command.scrollHeight
+      check("command scroll is independent of the output", command.scrollTop > 0 && log.scrollTop === 0)
+      commandToggle.click()
+      await until(() => commandToggle.ariaExpanded === "false", "command collapsed")
+      check("collapse restores the first two lines", command.scrollTop === 0 && command.clientHeight === 2 * lineHeight)
+      log.scrollTop = log.scrollHeight
+      check("output copy stays in view when scrolled", copyOutput.getBoundingClientRect().top >= log.getBoundingClientRect().top &&
+        copyOutput.getBoundingClientRect().bottom <= log.getBoundingClientRect().bottom)
+      copyOutput.click()
+      check("copy output preserves original whitespace and excludes command", writes.length === 2 && writes[1] === longOutput)
+      log.scrollTop = 0
+    } finally {
+      if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard)
+      else Reflect.deleteProperty(navigator, "clipboard")
+    }
     const originalText = marquee("long").textContent
     marquee("long").dispatchEvent(pointer("pointerover"))
     await until(() => marquee("long").dataset.overflowing === "true", "hover measures long input")

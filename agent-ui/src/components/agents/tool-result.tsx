@@ -39,6 +39,7 @@ import {
   TOOL_OUTPUT_INSET_CLASS,
 } from "@/components/agents/tool-output-frame";
 import { SPRING_PRESS, SPRING_SWAP } from "@/lib/ease";
+import { writeClipboardText } from "@/lib/clipboard";
 import { focusRing } from "@/lib/surfaces";
 import { cn } from "@/lib/utils";
 import { TooltipHint } from "@/components/ui/tooltip";
@@ -188,6 +189,58 @@ function ToolResultAction({
   );
 }
 
+export function ToolResultActions({
+  copyText,
+  copyLabel,
+  onCopy,
+  onRetry,
+  className,
+}: Pick<ToolResultProps, "copyText" | "onCopy" | "onRetry" | "className"> & {
+  copyLabel?: string;
+}) {
+  const { t } = useTranslation();
+  const [feedback, setFeedback] = useState<"copied" | "copyFailed" | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  async function handleCopy() {
+    try {
+      if (onCopy) await onCopy();
+      else if (copyText) await writeClipboardText(copyText);
+      setFeedback("copied");
+    } catch {
+      setFeedback("copyFailed");
+    }
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setFeedback(null), 1600);
+  }
+
+  const Icon = feedback === "copied" ? Check : feedback === "copyFailed" ? CircleXFilled : Copy;
+  return (
+    <div
+      className={className ?? cn(
+        "absolute top-1.5 right-1.5 flex items-center gap-0.5 rounded-lg bg-tool-output/90 p-0.5 opacity-0 transition-opacity duration-150 ease-out group-hover/frame:opacity-100 group-focus-within/frame:opacity-100 pointer-coarse:opacity-100 motion-reduce:transition-none",
+        feedback && "opacity-100",
+      )}
+    >
+      {copyText || onCopy ? (
+        <ToolResultAction
+          label={feedback ? t(`common.${feedback}`) : copyLabel ?? t("toolCard.copyResult")}
+          onClick={handleCopy}
+        >
+          <Icon className="size-3.5" />
+        </ToolResultAction>
+      ) : null}
+      {onRetry ? (
+        <ToolResultAction label={t("toolCard.runAgain")} onClick={onRetry}>
+          <RotateCcw className="size-3.5" />
+        </ToolResultAction>
+      ) : null}
+    </div>
+  );
+}
+
 function ToolResultViewport({
   viewportRef,
   maxHeight,
@@ -255,20 +308,15 @@ export function ToolResult({
   className,
   contentClassName,
 }: ToolResultProps) {
-  const { t } = useTranslation();
   const reduce = useReducedMotion() ?? false;
   const baseId = useId();
   const triggerId = `${baseId}-trigger`;
   const contentId = `${baseId}-content`;
   const viewportRef = useRef<HTMLDivElement>(null);
   const previousStatus = useRef(status);
-  const copyTimer = useRef<number | undefined>(undefined);
-  const [copied, setCopied] = useState(false);
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
   const currentOpen = open ?? internalOpen;
   const running = status === "running";
-  const canCopy = Boolean(copyText || onCopy);
-  const hasActions = canCopy || Boolean(onRetry);
   const titleKey = getSwapKey(title, status);
   const metaKey = getSwapKey(meta, `${status}-meta`);
   const toolKey = getSwapKey(tool, `${status}-tool`);
@@ -305,13 +353,6 @@ export function ToolResult({
     };
   }, [collapseDelayMs, collapseOnComplete, reduce, setOpen, status]);
 
-  useEffect(
-    () => () => {
-      if (copyTimer.current) window.clearTimeout(copyTimer.current);
-    },
-    [],
-  );
-
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport || !currentOpen || !running) return;
@@ -328,15 +369,6 @@ export function ToolResult({
     });
     return () => cancelAnimationFrame(frame);
   });
-
-  const handleCopy = useCallback(async () => {
-    if (onCopy) await onCopy();
-    else if (copyText) await navigator.clipboard?.writeText(copyText);
-
-    setCopied(true);
-    if (copyTimer.current) window.clearTimeout(copyTimer.current);
-    copyTimer.current = window.setTimeout(() => setCopied(false), 1600);
-  }, [copyText, onCopy]);
 
   return (
     <div
@@ -416,37 +448,8 @@ export function ToolResult({
                     {children}
                   </ToolResultViewport>
                 </div>
-                {hasActions ? (
-                  // Actions float over the top-right corner instead of taking a
-                  // footer row: the output keeps its full height and the buttons
-                  // only surface on hover/focus (always on touch, which has no hover).
-                  <div
-                    className={cn(
-                      "absolute top-1.5 right-1.5 flex items-center gap-0.5 rounded-lg bg-tool-output/90 p-0.5 opacity-0 transition-opacity duration-150 ease-out group-hover/frame:opacity-100 group-focus-within/frame:opacity-100 pointer-coarse:opacity-100 motion-reduce:transition-none",
-                      copied && "opacity-100",
-                    )}
-                  >
-                    {canCopy ? (
-                      <ToolResultAction
-                        label={copied ? t("common.copied") : t("toolCard.copyResult")}
-                        onClick={handleCopy}
-                      >
-                        {copied ? (
-                          <Check className="size-3.5" />
-                        ) : (
-                          <Copy className="size-3.5" />
-                        )}
-                      </ToolResultAction>
-                    ) : null}
-                    {onRetry ? (
-                      <ToolResultAction
-                        label={t("toolCard.runAgain")}
-                        onClick={onRetry}
-                      >
-                        <RotateCcw className="size-3.5" />
-                      </ToolResultAction>
-                    ) : null}
-                  </div>
+                {copyText || onCopy || onRetry ? (
+                  <ToolResultActions copyText={copyText} onCopy={onCopy} onRetry={onRetry} />
                 ) : null}
               </div>
             ) : (

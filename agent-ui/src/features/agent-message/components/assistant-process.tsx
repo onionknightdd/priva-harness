@@ -18,6 +18,7 @@ import { FileDiff } from "@/components/agents/file-diff"
 import { FileRead } from "@/components/agents/file-read"
 import {
   ToolResult,
+  ToolResultActions,
   ToolResultOutput,
   ToolResultStatusIndicator,
   type ToolResultStatus,
@@ -472,7 +473,8 @@ function BashToolItem({ block, onOpenChange }: ToolRowProps) {
   const input = usefulToolInput(block.tool?.input) ?? usefulToolInput(block.input)
   const command = stringInput(input, "command")
   const description = stringInput(input, "description")
-  const output = block.tool?.backgroundTask ? "" : block.tool?.output?.trim() ?? ""
+  const rawOutput = block.tool?.backgroundTask ? "" : block.tool?.output ?? ""
+  const output = rawOutput.trim()
   const status = toolResultStatus(block.tool)
   const shouldReduceMotion = Boolean(useReducedMotion())
   const inputStreaming =
@@ -485,20 +487,23 @@ function BashToolItem({ block, onOpenChange }: ToolRowProps) {
   )
   const awaitingOutput =
     !block.tool?.backgroundTask && status === "running" && !inputStreaming && !commandCaret
-  const copyText = [command, output].filter(Boolean).join("\n")
   const showPrompt =
     inputStreaming || Boolean(command || output) || awaitingOutput
   const showOutput = Boolean(output) || (awaitingOutput && !shouldReduceMotion)
   const body = showPrompt ? (
-    <div className="flex flex-col gap-2">
-      <BashCommandLine text={typedCommand} caret={commandCaret} />
+    <div className="group/bash">
+      <BashSection text={command} label={t("toolCard.copyCommand")}>
+        <BashCommandLine text={typedCommand} caret={commandCaret} />
+      </BashSection>
       {showOutput ? (
-        <pre className="m-0 whitespace-pre-wrap break-words font-mono text-sm leading-5 text-muted-foreground">
-          {output}
-          {awaitingOutput && !shouldReduceMotion ? (
-            <CommandCaret className="bg-muted-foreground" />
-          ) : null}
-        </pre>
+        <BashSection text={output && rawOutput} label={t("toolCard.copyOutput")}>
+          <pre className="m-0 whitespace-pre-wrap break-words font-mono text-sm leading-5 text-muted-foreground">
+            {output}
+            {awaitingOutput && !shouldReduceMotion ? (
+              <CommandCaret className="bg-muted-foreground" />
+            ) : null}
+          </pre>
+        </BashSection>
       ) : null}
     </div>
   ) : null
@@ -512,19 +517,30 @@ function BashToolItem({ block, onOpenChange }: ToolRowProps) {
         onOpenChange={onOpenChange}
         icon={<ToolIcon kind={toolIconKind(block.name, command)} />}
         status={status}
-        copyText={copyText || undefined}
-        onCopy={
-          copyText
-            ? () => {
-                void writeClipboardText(copyText)
-              }
-            : undefined
-        }
         defaultOpen={false}
         collapseOnComplete
       >
         {body}
       </ToolResult>
+    </div>
+  )
+}
+
+function BashSection({ text, label, children }: {
+  text?: string
+  label: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className="group/section grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1 not-first:pt-1">
+      {children}
+      {text ? (
+        <ToolResultActions
+          copyText={text}
+          copyLabel={label}
+          className="sticky top-0 self-start opacity-0 group-[:not(:has(:focus-visible))]/bash:group-hover/section:opacity-100 has-[:focus-visible]:opacity-100 pointer-coarse:opacity-100 motion-safe:group-hover/section:transition-opacity"
+        />
+      ) : null}
     </div>
   )
 }
@@ -536,21 +552,51 @@ function BashCommandLine({
   text: string
   caret: boolean
 }) {
+  const [expanded, setExpanded] = React.useState(false)
+  const viewport = React.useRef<HTMLDivElement>(null)
+  function toggle() {
+    const node = viewport.current
+    if (!node || window.getSelection()?.isCollapsed === false) return
+    if (!expanded && node.scrollHeight <= node.clientHeight + 1) return
+    node.scrollTop = 0
+    setExpanded(!expanded)
+  }
+
   return (
-    <div className="flex items-start">
+    <div
+      role="button"
+      tabIndex={0}
+      aria-expanded={expanded}
+      className={cn("flex cursor-pointer select-text items-start", focusRing)}
+      onClick={toggle}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault()
+          toggle()
+        }
+      }}
+    >
       <span className="shrink-0 select-none whitespace-pre font-mono text-sm leading-none">
         {"$ "}
       </span>
-      {caret ? (
-        <span className="min-w-0 flex-1 whitespace-pre-wrap break-words font-mono text-sm leading-none text-foreground/80">
-          {text}
-          <CommandCaret />
-        </span>
-      ) : text ? (
-        <ToolResultOutput className="min-w-0 flex-1 leading-none" language="bash">
-          {text}
-        </ToolResultOutput>
-      ) : null}
+      <div
+        ref={viewport}
+        className={cn(
+          "min-w-0 flex-1 font-mono text-sm leading-none",
+          expanded ? "max-h-[5lh] overflow-y-auto overscroll-contain" : "line-clamp-2",
+        )}
+      >
+        {caret ? (
+          <span className="whitespace-pre-wrap break-words text-foreground/80">
+            {text}
+            <CommandCaret />
+          </span>
+        ) : text ? (
+          <ToolResultOutput className="overflow-visible leading-none" language="bash">
+            {text}
+          </ToolResultOutput>
+        ) : null}
+      </div>
     </div>
   )
 }
