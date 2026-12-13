@@ -1,0 +1,176 @@
+/* Embedded editor. These rules stay inside the Studio document. */
+.workbench-history {
+  display: flex;
+  align-items: center;
+  gap: var(--motion-space-4);
+  margin-inline-start: var(--motion-space-8);
+  padding-inline-end: var(--motion-space-8);
+  border-inline-end: 1px solid var(--motion-border);
+}
+
+:root[data-motion-ui] .hf-dock .dv-tabs-and-actions-container:has([data-preview-heading]) {
+  background: var(--motion-panel);
+  border-bottom: 1px solid var(--motion-border-subtle);
+}
+
+.motion-preview-viewport {
+  margin-inline: var(--motion-space-8);
+  border-radius: var(--motion-radius-md);
+}
+
+:root[data-motion-ui] .motion-preview-player:not(:fullscreen) {
+  background: color-mix(in srgb, var(--motion-inset) 68%, var(--motion-panel));
+}
+
+:root[data-motion-ui] .motion-player-control-row {
+  min-height: 36px;
+  padding-inline: var(--motion-space-12);
+}
+
+:root[data-motion-ui] .motion-player-control-row [data-studio-control="playback"]:enabled {
+  color: var(--motion-strong);
+  background: var(--motion-chrome-active);
+  border-radius: var(--motion-radius-md);
+}
+
+:root[data-motion-ui] .motion-timeline-toolbar.motion-timeline-icon-controls {
+  background: var(--motion-panel);
+  border-bottom: 1px solid var(--motion-border-subtle);
+}
+
+/* Overlay a single label without shrinking the thumbnail, waveform or hit area. */
+.workbench-clip-label {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  top: 5px;
+  inset-inline-start: 5px;
+  max-inline-size: calc(100% - 12px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 5px;
+  border-radius: var(--motion-radius-sm);
+  font-size: 11px;
+  font-weight: var(--motion-weight-medium);
+  line-height: 16px;
+  background: var(--motion-media-action-bg);
+  color: var(--motion-neutral-n1);
+}
+
+.timeline-clip:has([data-testid="clip-badges"]) .workbench-clip-label {
+  max-inline-size: calc(100% - 36px);
+}
+.timeline-clip[data-workbench-kind="caption"] {
+  background: color-mix(in srgb, var(--motion-selected) 14%, var(--motion-panel));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--motion-selected) 25%, transparent);
+}
+.timeline-clip[data-workbench-kind="caption"] .timeline-clip__content { opacity: 0.08; }
+.timeline-clip[data-workbench-kind="caption"] .workbench-clip-label {
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  color: var(--motion-strong);
+}
+.timeline-clip.is-selected .workbench-clip-label {
+  background: var(--motion-selected);
+  color: var(--motion-neutral-n1);
+}
+.timeline-clip.is-selected .timeline-clip__handle-bar {
+  background: var(--motion-selected) !important;
+}
+.motion-track-badge[data-main-track],
+.motion-track-badge[data-track-kind="C"] {
+  background: color-mix(in srgb, var(--motion-selected) 13%, var(--motion-panel));
+  color: var(--motion-strong);
+}
+.motion-panel-empty-content { color: var(--motion-muted); }
+.motion-panel-empty-content svg { color: var(--motion-muted); }
+.motion-panel-empty-content p { text-wrap: balance; }
+
+.workbench-sheet {
+  height: clamp(min(260px, 47dvh), calc(100dvh - 56.25vw - 134px), 54dvh);
+  background: var(--panel-card-bg);
+}
+
+/* Scroll the whole form when a fixed header and button would crowd out the input. */
+@media (max-height: 600px) {
+  .workbench-sheet[data-compact-panel="captions"] .workbench-sheet-body > section {
+    height: auto;
+    min-height: 100%;
+  }
+  .workbench-sheet textarea { max-height: 72px; }
+}
+
+.workbench-extra-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--motion-space-4);
+  max-width: min(100vw - 40px, 250px);
+  padding: var(--motion-space-4);
+}
+.workbench-extra-tools button {
+  min-width: 34px;
+  min-height: 34px;
+}
+.workbench-extra-tools .motion-timeline-zoom {
+  display: flex;
+  gap: var(--motion-space-4);
+  margin-inline: 0;
+}
+.workbench-extra-tools .motion-timeline-zoom::before,
+.workbench-extra-tools .motion-timeline-zoom::after { display: none; }
+
+@media (max-width: 639px) {
+  [data-compact-tabs] {
+    background: var(--motion-panel);
+    padding-inline: var(--motion-space-4);
+  }
+  [data-compact-tabs] > button {
+    color: var(--motion-muted);
+    font-weight: var(--motion-weight-medium);
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+  [data-compact-tabs] > button[aria-pressed="true"] {
+    background: var(--motion-chrome-active);
+    color: var(--motion-strong);
+  }
+  :root[data-motion-ui] .motion-player-control-row {
+    grid-template-columns: minmax(0, 1fr) 32px minmax(0, 1fr);
+    padding-inline: var(--motion-space-8);
+  }
+  .motion-player-secondary { grid-column: auto; }
+  .motion-timeline-ruler-corner .motion-timeline-timecode {
+    padding-inline: 2px;
+    margin-inline: 0;
+    font-size: 10px;
+  }
+  .motion-track-controls {
+    gap: 0;
+    flex-wrap: nowrap;
+    padding-inline: 2px;
+  }
+  .motion-track-controls button { width: 28px; height: 32px; }
+  :root[data-motion-ui] .motion-timeline-toolbar.motion-timeline-icon-controls > div {
+    flex-wrap: nowrap;
+    padding-inline: var(--motion-space-4);
+  }
+  :root[data-motion-ui] .motion-timeline-toolbar.motion-timeline-icon-controls > div > div { flex-wrap: nowrap; }
+  :root[data-motion-ui] .motion-timeline-toolbar.motion-timeline-icon-controls button { height: 34px; }
+}
+@media (min-width: 320px) and (max-width: 639px) {
+  :root[data-motion-ui] .motion-timeline-toolbar.motion-timeline-icon-controls button { min-width: 34px; }
+}
+@media (max-width: 359px) {
+  .workbench-history { margin-inline-start: 2px; padding-inline-end: 2px; gap: 0; }
+  :root[data-motion-ui] .hf-dock .dv-tabs-container:has([data-preview-heading]) { visibility: hidden; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workbench-sheet:not([hidden]) { animation: sheet-enter 160ms ease-out; }
+  @keyframes sheet-enter { from { opacity: 0; transform: translateY(6px); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-compact-tabs] > button { transition: none; }
+}

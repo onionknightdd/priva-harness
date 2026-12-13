@@ -30,7 +30,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       libx11-6 libxi6 libxkbcommon0 \
       xfce4-session xfce4-panel xfce4-settings xfwm4 xfdesktop4 thunar \
       sassc gtk2-engines-murrine gnome-themes-extra librsvg2-common \
-      mousepad xterm chromium xdotool maim \
+      mousepad xterm chromium ffmpeg xdotool maim \
       fonts-noto-cjk fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /opt/agent-runner /data \
@@ -49,11 +49,13 @@ RUN curl --fail --location --retry 3 --connect-timeout 15 --max-time 180 \
 
 WORKDIR /opt/agent-runner
 COPY --chown=node:node package.json package-lock.json ./
+COPY --chown=node:node openmotion/package.json ./openmotion/
 ARG NPM_REGISTRY=https://registry.npmjs.org
 USER node
 RUN --mount=type=cache,target=/home/node/.npm,uid=1000,gid=1000,sharing=locked \
     npm ci --registry="$NPM_REGISTRY" --no-audit --no-fund
 COPY --chown=node:node tsconfig.json tsconfig.build.json eslint.config.js vitest.config.mjs ./
+COPY --chown=node:node openmotion ./openmotion
 COPY --chown=node:node src ./src
 COPY --chown=node:node tests ./tests
 COPY --chown=node:node scripts ./scripts
@@ -94,6 +96,6 @@ ENV HOME=/data/home \
     COMPUTER_VNC_PORT=5900 \
     DISABLE_AUTOUPDATER=1
 USER node
-EXPOSE 8001 9229
+EXPOSE 8001 8002 9229
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/runner-entrypoint"]
 CMD ["node", "node_modules/tsx/dist/cli.mjs", "watch", "--clear-screen=false", "--inspect=127.0.0.1:9229", "src/main.ts"]

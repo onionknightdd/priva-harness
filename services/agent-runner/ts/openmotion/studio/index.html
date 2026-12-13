@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN" data-motion-ui data-motion-studio>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Priva Studio</title>
+    <script>
+      // Standalone defaults to Dark; embedded (embed=1) defaults to System and follows
+      // the host until the user picks a theme. Resolve before paint; main.tsx binds live changes.
+      const embedded = new URLSearchParams(location.search).get("embed") === "1";
+      let preference = embedded ? "system" : "dark";
+      try {
+        const prefs = JSON.parse(localStorage.getItem("hf-studio-ui-preferences") || "{}");
+        const saved = embedded ? prefs?.embeddedTheme : prefs?.theme;
+        if (saved === "light" || saved === "dark" || saved === "system") preference = saved;
+      } catch (e) {}
+      document.documentElement.dataset.themePreference = preference;
+      let theme = preference;
+      if (preference === "system")
+        theme = window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ? "dark" : "light";
+      if (theme === "light") document.documentElement.dataset.theme = "paper";
+      else delete document.documentElement.dataset.theme;
+      const chromeColor = document.querySelector('meta[name="theme-color"]');
+      if (chromeColor) chromeColor.content = chromeColor.dataset[theme];
+    </script>
+    <link rel="stylesheet" href="/design-system/tokens.css" />
+    <link rel="stylesheet" href="/design-system/fonts.css" />
+    <link rel="stylesheet" href="/design-system/loading.css" />
+  </head>
+  <body>
+    <div id="root">
+      <div class="motion-loading" role="status">
+        <span class="motion-loading-mark" aria-hidden="true"></span>
+        <span class="motion-loading-label">正在打开项目…</span>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -31,5 +31,10 @@ lerna-debug.log*
 *.pem
 *.key
 
+# Local video projects and generated Studio assets
+.motion/
+services/agent-runner/ts/.openmotion/
+services/agent-runner/ts/openmotion/studio/build/
+
 # Computer Use runtime copied from the desktop app; how it is stored is undecided
 services/agent-runner/ts/src/resources/plugins/*/mcp/runtime/

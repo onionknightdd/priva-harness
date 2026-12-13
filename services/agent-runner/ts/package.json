@@ -7,12 +7,14 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && node scripts/copy-builtin-resources.mjs",
+    "build:motion": "npm run build --workspace @priva/openmotion",
+    "predev": "npm run build:motion",
+    "build": "npm run build:motion && tsc -p tsconfig.build.json && node scripts/copy-builtin-resources.mjs",
     "dev": "tsx watch src/main.ts",
     "lint": "eslint src tests",
     "start": "node dist/main.js",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json && npm run typecheck --workspace @priva/openmotion"
   },
   "dependencies": {
     "@a2ui/agent": "0.0.2",
@@ -26,6 +28,7 @@
     "@modelcontextprotocol/client": "2.0.0",
     "@modelcontextprotocol/core": "2.0.0",
     "@modelcontextprotocol/server": "^2.0.0",
+    "@priva/openmotion": "file:openmotion",
     "@quintinshaw/pi-dynamic-workflows": "3.14.0",
     "@tintinweb/pi-subagents": "0.21.0",
     "fastify": "^5.12.0",
@@ -53,5 +56,8 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.67.0",
     "vitest": "^4.1.10"
-  }
+  },
+  "workspaces": [
+    "openmotion"
+  ]
 }
