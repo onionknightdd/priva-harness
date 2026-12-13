@@ -1,22 +1,14 @@
-import mcpIcon from "@lobehub/icons-static-svg/icons/mcp.svg"
-import { MousePointerClick } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 import { ToolResult } from "@/components/agents/tool-result"
 import { cn } from "@/lib/utils"
 
 import type { StreamBlock } from "../agent-message-data"
-import { DESKTOP_MCP_SERVERS } from "../computer-tool-data"
 import { mcpToolInputText, mcpToolTitle, type McpToolName } from "../mcp-tool-data"
-import { StructuredResult } from "./codemode-tool-item"
 import { isToolRunning } from "../tool-activity"
-
-export function McpToolIcon({ name }: { name: McpToolName }) {
-  return DESKTOP_MCP_SERVERS.includes(name.serverName)
-    ? <MousePointerClick aria-hidden="true" className="size-[1em]" />
-    : <span data-slot="mcp-tool-icon" aria-hidden="true" className="block size-[1em] bg-current"
-        style={{ maskImage: `url("${mcpIcon}")`, maskPosition: "center", maskRepeat: "no-repeat", maskSize: "contain" }} />
-}
+import { toolIconKind } from "../tool-icon-kind"
+import { StructuredResult } from "./codemode-tool-item"
+import { ToolIcon } from "./tool-icon"
 
 export function McpToolItem({
   block,
@@ -40,7 +32,7 @@ export function McpToolItem({
     <ToolResult
       tool={null}
       title={title}
-      icon={<McpToolIcon name={name} />}
+      icon={<ToolIcon kind={toolIconKind(name)} />}
       onOpenChange={onOpenChange}
       status={status}
       defaultOpen={false}

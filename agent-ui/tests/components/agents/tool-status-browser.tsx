@@ -87,7 +87,7 @@ export function ToolStatusFixture() {
     <section data-case="sidebar-tool" className="bg-sidebar p-2"><ToolResult tool="ToolResult" title="Sidebar surface" meta="2.5s" status={state}>Result body</ToolResult></section>
     <section data-case="direct-read"><FileRead tool="FileRead" file={file} status={fileStatus} view={{ kind: "text", content: "const after = true", startLine: 1 }} /></section>
     <section data-case="direct-diff"><FileDiff tool="FileDiff" file={file} status={fileStatus} lines={lines} /></section>
-    {cases.map(item => <section key={item.id} data-case={item.id}><ToolItem block={blockFor(item, state)} /></section>)}
+    {cases.map(item => <section key={item.id} data-case={item.id}><ToolItem current block={blockFor(item, state)} /></section>)}
   </main>
 }
 createRoot(document.querySelector("#root")!).render(<StrictMode><MotionConfig reducedMotion={reduced ? "always" : "never"}><TooltipProvider>
@@ -110,7 +110,7 @@ const rows = () => [...document.querySelectorAll<HTMLElement>("[data-case]")]
 const header = (row: Element) => row.querySelector<HTMLElement>("[data-tool-status]")!
 const normalIconPaints = new Map<string, string>()
 function originalIconPaints(row: HTMLElement) {
-  return [...header(row).querySelectorAll('svg, [data-slot="mcp-tool-icon"]')]
+  return [...header(row).querySelectorAll('svg, [data-slot="mcp-tool-icon"], [data-tool-still], [data-tool-frames]')]
     .filter(element => !element.closest('[data-slot="tool-error-indicator"]') && !element.classList.contains("lucide-loader-circle"))
     .map(element => {
       const style = getComputedStyle(element)
@@ -227,6 +227,17 @@ document.querySelector<HTMLButtonElement>("#run")!.addEventListener("click", asy
       for (const row of rows()) {
         const current = header(row), name = row.dataset.case!
         const statusIcon = current.querySelector('svg.lucide-loader-circle')
+        const animated = !reduced && !matchMedia("(prefers-reduced-motion: reduce)").matches
+        if (["read", "skill"].includes(name) && !animated) {
+          check(!!current.querySelector('[data-tool-still="memory"]'), `${name}: static icon matches Memory`)
+        } else if (name === "skill") {
+          check(!!current.querySelector('[data-tool-frames="skill"]'), `skill: ${state} uses the animated book`)
+        } else if (["read", "write", "edit"].includes(name)) {
+          const fileIcon = current.querySelector("svg.lucide-file-scan, svg.lucide-file-plus-corner, svg.lucide-file-pen-line")!
+          const playing = fileIcon.getAnimations({ subtree: true }).some(animation =>
+            animation instanceof CSSAnimation && animation.animationName.startsWith("tool-"))
+          check(playing === animated, `${name}: the current ${state} file icon respects motion preferences`)
+        }
         const indicators = current.querySelectorAll('[data-slot="tool-error-indicator"]')
         if (state === "running") {
           check(name === "generic" ? !!current.querySelector('[data-slot="badge"]') : !!statusIcon, `${name}: running feedback remains available`)

@@ -82,8 +82,8 @@ test("the real tool dispatcher renders the MCP icon, compact title and normal in
     assert.ok(!view.title().querySelector('[data-slot="badge"]'))
     assert.ok(view.title().textContent!.includes("GitHub:list_issues"))
     assert.ok(!view.title().textContent!.includes("mcp__"))
-    const icon = view.host.querySelector<HTMLElement>('[data-slot="mcp-tool-icon"]')!
-    assert.ok(icon.style.maskImage.endsWith('mcp.svg")'))
+    const icon = view.title().querySelector<HTMLElement>('[data-slot="mcp-tool-icon"]')
+    assert.ok(icon)
     assert.equal(icon.getAttribute("aria-hidden"), "true")
     assert.ok(icon.classList.contains("bg-current"))
     await view.open()
@@ -171,7 +171,7 @@ test("native Bash keeps its terminal card while an external tool named Read uses
   } finally { await external.close() }
 })
 
-test("a Computer Use js card shows the title the model gave it, with the pointer icon for desktop servers", async () => {
+test("Computer Use and Node keep their titles and use static desktop and terminal icons with reduced motion", async () => {
   const name = "mcp__cua_repl__js"
   const tool = { ...completed.tool!, name, status: "running" as const }
   const block = { ...completed, name, tool, input: { code: "await cua.getState();", title: "Reading available apps" } }
@@ -179,7 +179,7 @@ test("a Computer Use js card shows the title the model gave it, with the pointer
   try {
     assert.ok(view.title().textContent!.includes("Reading available apps"))
     assert.equal(view.title().getAttribute("aria-expanded"), "false")
-    assert.equal(view.host.querySelector(".lucide-mouse-pointer-click")?.getAttribute("aria-hidden"), "true")
+    assert.equal(view.host.querySelector('[data-tool-still="computer"]')?.getAttribute("aria-hidden"), "true")
     assert.equal(view.host.querySelector('[data-slot="mcp-tool-icon"]'), null)
     // Until the streamed arguments are complete, the card falls back to the tool name.
     await view.update({ ...block, tool: { ...tool, inputRaw: '{"title":"Reading' } })
@@ -194,18 +194,22 @@ test("a Computer Use js card shows the title the model gave it, with the pointer
     // A registered computer is a desktop too; the general JS worker is not.
     await view.update({ ...block, name: "mcp__registered_computers__js" })
     assert.ok(view.title().textContent!.includes("Reading available apps"))
-    assert.ok(view.host.querySelector(".lucide-mouse-pointer-click"))
+    assert.ok(view.host.querySelector('[data-tool-still="computer"]'))
     await view.update({ ...block, name: "mcp__node_repl__js" })
     assert.ok(view.title().textContent!.includes("Reading available apps"))
-    assert.equal(view.host.querySelector(".lucide-mouse-pointer-click"), null)
-    assert.ok(view.host.querySelector('[data-slot="mcp-tool-icon"]'))
+    assert.equal(view.host.querySelector('[data-slot="mcp-tool-icon"]'), null)
+    const terminal = document.createElement("div")
+    terminal.innerHTML = renderToStaticMarkup(<QiRectangleTerminalAi />)
+    assert.equal(view.title().querySelector("svg")?.innerHTML, terminal.querySelector("svg")!.innerHTML)
 
-    // Other tools of the same servers, and other servers, keep the plain name and icon.
     await view.update({ ...block, name: "mcp__cua_repl__js_reset" })
     assert.ok(view.title().textContent!.includes("cua_repl:js_reset"))
+    assert.ok(view.title().querySelector('[data-tool-still="computer"]'))
+    await view.update({ ...block, name: "mcp__cdp__navigate" })
+    assert.ok(view.title().querySelector('[data-tool-still="browser"]'))
     await view.update({ ...block, name: "mcp__other__js" })
     assert.ok(view.title().textContent!.includes("other:js"))
     assert.ok(view.host.querySelector('[data-slot="mcp-tool-icon"]'))
-    assert.equal(view.host.querySelector(".lucide-mouse-pointer-click"), null)
+    assert.equal(view.host.querySelector("[data-tool-still]"), null)
   } finally { await view.close() }
 })

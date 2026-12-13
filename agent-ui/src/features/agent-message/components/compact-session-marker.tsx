@@ -1,4 +1,4 @@
-import { ChevronDownIcon, FoldVerticalIcon } from "lucide-react"
+import { ChevronDownIcon } from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils"
 
 import type { CompactMarker } from "../slash-command-envelope"
 import { QuoteSelectable } from "./quote-selectable"
+import { ToolIcon } from "./tool-icon"
 
 export function CompactSessionMarker({ compact, inline = false }: { compact: CompactMarker; inline?: boolean }) {
   const { t } = useTranslation()
@@ -54,7 +55,7 @@ export function CompactSessionMarker({ compact, inline = false }: { compact: Com
                 focusRing
               )}
             >
-              {inline && <FoldVerticalIcon aria-hidden className="size-[1em]" />}
+              {inline && <ToolIcon kind="compact" />}
               <MarkerContent>
                 {t("agentMessage.conversationCompacted")}
               </MarkerContent>
@@ -82,8 +83,7 @@ export function CompactSessionMarker({ compact, inline = false }: { compact: Com
         </Collapsible>
       ) : (
         <Marker variant={inline ? "default" : "separator"} role="status" className={inline ? "gap-1.5 py-0.5 text-ui text-muted-foreground/70" : undefined}>
-          {inline && !compacting && <FoldVerticalIcon aria-hidden className="size-[1em]" />}
-          {compacting ? (
+          {inline ? <ToolIcon kind="compact" /> : compacting ? (
             <MarkerIcon>
               <Spinner
                 className="size-3.5 motion-reduce:animate-none"

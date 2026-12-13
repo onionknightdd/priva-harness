@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { AgentThreadMessage, StreamBlock } from "../../../src/features/agent-message/agent-message-data"
 import { assistantPieces } from "../../../src/features/agent-message/assistant-pieces"
-import { fileReadView } from "../../../src/features/agent-message/file-read-view"
+import { fileReadKind, fileReadView } from "../../../src/features/agent-message/file-read-view"
 import { groupTraceBlocks, type TraceTool } from "../../../src/features/agent-message/trace-groups"
 import { groupThreadTurns, turnStickyParts } from "../../../src/features/agent-message/thread-turns"
 import { threadMessagesFromApi } from "../../../src/features/chat-session/session-thread-messages"
@@ -55,6 +55,31 @@ test("image details reuse a parsed Read until its output changes", () => {
   card.output = '{"$read":"text","content":"Hello","startLine":3}'
   assert.deepEqual(fileReadView(card), { kind: "text", content: "Hello", startLine: 3 })
   assert.deepEqual(rows([read]), [["tools", "Read"]])
+})
+
+test("grouping skips text decoding, details decode once and a replacement output is reclassified", (context) => {
+  const read = tool(0, "Read", "example")
+  const output = JSON.stringify({ $read: "text", content: 'large file "$read" image', startLine: 7 })
+  const card = { id: read.id, name: read.name, status: "completed" as const, output }
+  read.tool = card
+  const parse = context.mock.method(JSON, "parse")
+  const decodes = () => parse.mock.calls.filter(call => call.arguments[0] === output).length
+  assert.deepEqual(rows([read]), [["tools", "Read"]])
+  assert.equal(decodes(), 0)
+  const detail = fileReadView(card)
+  assert.deepEqual(detail, { kind: "text", content: 'large file "$read" image', startLine: 7 })
+  assert.equal(fileReadView(card), detail)
+  assert.equal(decodes(), 1)
+  card.output = '{"b64":"eA==","$read":"image"}'
+  assert.deepEqual(rows([read]), [["images", "Read"]])
+  card.output = 'raw text with "$read"'
+  assert.deepEqual(rows([read]), [["tools", "Read"]])
+  assert.deepEqual(fileReadView(card), { kind: "text", content: card.output, startLine: 1 })
+  for (const empty of ["", "  \n ", '{"$read":"image","b64":""}']) {
+    card.output = empty
+    assert.equal(fileReadKind(card), undefined)
+    assert.equal(fileReadView(card), undefined)
+  }
 })
 
 test("special displays are independent, hidden tools do not break visible runs", () => {

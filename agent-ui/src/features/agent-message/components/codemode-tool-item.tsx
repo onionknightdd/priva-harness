@@ -1,5 +1,4 @@
 import type { ReactNode } from "react"
-import { Braces, Code2, ImageIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 import { ToolResult, type ToolResultStatus } from "@/components/agents/tool-result"
@@ -8,10 +7,11 @@ import { Skeleton } from "@/components/ui/skeleton"
 import type { ModelInvocation, StreamBlock } from "../agent-message-data"
 import { isToolRunning } from "../tool-activity"
 import { ImageToolPreview } from "./image-tool-preview"
+import { ToolIcon } from "./tool-icon"
 
 type ToolBlock = Extract<StreamBlock, { type: "tool_use" }>
 
-export function CodemodeToolItem({ block, children }: { block: ToolBlock; children?: ReactNode }) {
+export function CodemodeToolItem({ block, current = false, children }: { block: ToolBlock; current?: boolean; children?: ReactNode }) {
   const { t } = useTranslation()
   const tool = block.tool
   const input = tool?.input ?? block.input
@@ -21,13 +21,13 @@ export function CodemodeToolItem({ block, children }: { block: ToolBlock; childr
   const modelPaths = new Set(calls.flatMap((call) => call.artifacts?.map((artifact) => artifact.path) ?? []))
   const outputImages = tool?.artifacts?.filter((artifact) => !modelPaths.has(artifact.path)) ?? []
   return (
-    <ToolResult tool={null} title="Codemode" icon={<Code2 className="size-[1em]" />} status={status}
+    <ToolResult tool={null} title="Codemode" icon={<ToolIcon kind="codemode" />} status={status}
       defaultOpen={false} collapseOnComplete={false} maxHeight={640} contentClassName="min-w-0 space-y-3" copyText={tool?.output}>
-      {code ? <ToolResult tool={null} title="JavaScript" icon={<Code2 className="size-[1em]" />} status={status} defaultOpen={false} copyText={code}>
+      {code ? <ToolResult tool={null} title="JavaScript" icon={<ToolIcon kind="codemode" />} status={status} defaultOpen={false} copyText={code}>
         <StructuredResult value={code} raw />
       </ToolResult> : null}
       {children}
-      {calls.map((call) => <ModelCallItem key={call.id} call={call} />)}
+      {calls.map((call) => <ModelCallItem key={call.id} call={call} current={current && call === calls.at(-1)} />)}
       {outputImages.map((artifact) => <ImageToolPreview key={artifact.path} path={artifact.path} alt={t("agentMessage.generatedImage")} />)}
       {tool?.nestedCallsComplete === false ? <p className="text-xs text-muted-foreground">{t("toolCard.nestedHistoryLimited")}</p> : null}
       {tool?.structuredContent !== undefined ? <StructuredResult value={tool.structuredContent} /> : null}
@@ -36,13 +36,13 @@ export function CodemodeToolItem({ block, children }: { block: ToolBlock; childr
   )
 }
 
-function ModelCallItem({ call }: { call: ModelInvocation }) {
+function ModelCallItem({ call, current }: { call: ModelInvocation; current: boolean }) {
   const { t } = useTranslation()
   const status: ToolResultStatus = call.status === "completed" ? "success" : call.status === "failed" ? "error" : call.status === "aborted" ? "cancelled" : "running"
   const image = call.operation === "generateImages"
   return (
     <ToolResult tool={t(image ? "toolCard.imageModel" : "toolCard.classifierModel")} title={`${call.provider}/${call.model}`}
-      icon={image ? <ImageIcon className="size-[1em]" /> : <Braces className="size-[1em]" />}
+      icon={<ToolIcon kind={image ? "imageGen" : "classifier"} current={current} />}
       status={status} defaultOpen={false} collapseOnComplete={false} maxHeight={560} contentClassName="min-w-0 space-y-2"
       meta={call.durationMs !== undefined ? `${(call.durationMs / 1000).toFixed(1)}s` : undefined}>
       {status === "running" ? <Skeleton className="h-5 w-2/3 motion-reduce:animate-none" role="status"><span className="sr-only">{t("toolCard.running")}</span></Skeleton> : null}

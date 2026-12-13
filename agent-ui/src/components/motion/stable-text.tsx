@@ -1,6 +1,6 @@
 "use client"
 
-import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react"
+import { AnimatePresence, motion, MotionConfigContext, useReducedMotionConfig } from "motion/react"
 import { useContext, useEffect, useLayoutEffect, useRef, useState, createContext, memo, type ReactNode } from "react"
 
 import { TextCascade } from "@/components/motion/text-cascade"
@@ -27,6 +27,16 @@ export function LiveTextScope({ children }: { children: ReactNode }) {
     setLive(true)
   }, [])
   return <LiveTextContext.Provider value={live}>{children}</LiveTextContext.Provider>
+}
+
+/** Keep the clock and the animated words mounted when the sweep stops. */
+export function StatusLineShimmer({ active, children, className }: { active: boolean; children: ReactNode; className?: string }) {
+  const { reducedMotion } = useContext(MotionConfigContext)
+  return (
+    <span className={cn(className, active && reducedMotion !== "always" && "status-line-shimmer")}>
+      <span><span>{children}</span></span>
+    </span>
+  )
 }
 
 export function StableText({
@@ -60,8 +70,8 @@ export function StableText({
     </motion.span>
   ))
 
-  return (
-    <span className={cn("relative inline min-w-0", shimmer && "status-line-shimmer", className)}>
+  const label = (
+    <span className={cn("relative inline min-w-0", className)}>
       <span className="sr-only">{pieces.map((piece) => piece.text).join("")}</span>
       {/* Keep removed phrases visible while their replacements enter. Popped
           layers don't stretch the new sentence or duplicate accessible text. */}
@@ -72,6 +82,9 @@ export function StableText({
       )}
     </span>
   )
+  return shimmer
+    ? <StatusLineShimmer active={!reduce} className="inline-block max-w-full align-bottom">{label}</StatusLineShimmer>
+    : label
 }
 
 const StablePieceView = memo(function StablePieceView({

@@ -1,0 +1,99 @@
+[data-tool-still] {
+  --frames: 7;
+  --frame: 0;
+  background: currentColor;
+  mask: url("./tool-icons/still.webp") calc(100% * var(--frame) / (var(--frames) - 1)) 0 / calc(100% * var(--frames)) 100% no-repeat;
+}
+
+[data-tool-still="web"] { --frame: 1; }
+[data-tool-still="image"] { --frame: 2; }
+[data-tool-still="memory"] { --frame: 3; }
+[data-tool-still="computer"] { --frame: 4; }
+[data-tool-still="browser"] { --frame: 5; }
+[data-tool-still="compact"] { --frame: 6; }
+
+[data-tool-frames] {
+  overflow: hidden;
+  direction: ltr;
+}
+
+[data-tool-frames="list"] { --strip: url("./tool-icons/list.webp"); --frames: 72; }
+[data-tool-frames="web"] { --strip: url("./tool-icons/web.webp"); --frames: 100; }
+[data-tool-frames="skill"] { --strip: url("./tool-icons/skill.webp"); --frames: 36; }
+[data-tool-frames="memory"] { --strip: url("./tool-icons/memory.webp"); --frames: 90; }
+[data-tool-frames="computer"] { --strip: url("./tool-icons/computer.webp"); --frames: 180; }
+[data-tool-frames="generate"] { --strip: url("./tool-icons/generate.webp"); --frames: 240; }
+
+[data-tool-frames]::before {
+  content: "";
+  display: block;
+  width: calc(100% * var(--frames));
+  height: 100%;
+  background: currentColor;
+  mask: var(--strip) 0 0 / 100% 100% no-repeat;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-tool-frames]:not([inert] *)::before {
+    animation: tool-frames calc(var(--frames) * 1s / 60) steps(var(--frames)) infinite;
+  }
+
+  .tool-read:not([inert] *) > path:last-child {
+    animation: tool-scan 1.66667s var(--ease-in-out) infinite;
+  }
+
+  /* Slide each round-ended stroke through its own fixed outline. */
+  .tool-write > g {
+    clip-path: inset(9px 7px 13px 7px round 1px) view-box;
+    --line-start: -8px;
+    --line-full: 66.6667%;
+  }
+
+  .tool-write > g:last-child {
+    clip-path: inset(13px 11px 9px 7px round 1px) view-box;
+    --line-start: -4px;
+    --line-full: 33.3333%;
+  }
+
+  .tool-write:not([inert] *) > g > path {
+    animation: tool-lines 1.66667s linear infinite;
+  }
+
+  .tool-edit:not([inert] *) > path:first-child {
+    animation: tool-pen 1.66667s var(--ease-in-out) infinite;
+  }
+
+  .tool-dashboard:not([inert] *) > path:last-child {
+    transform-origin: 17.25px 6.75px;
+    animation: tool-spark 1.5s var(--ease-in-out) infinite;
+  }
+
+  .tool-clapper:not([inert] *) > g {
+    transform-origin: 2px 9.5px;
+    animation: tool-clap 1.5s var(--ease-in-out) infinite;
+  }
+}
+
+@keyframes tool-frames { to { transform: translateX(-100%); } }
+@keyframes tool-scan {
+  0%, 100% { transform: translateY(0); opacity: 0; }
+  25%, 75% { opacity: 1; }
+  50% { transform: translateY(6px) scaleX(0.75); }
+}
+@keyframes tool-lines {
+  0%, 10% { transform: translateX(var(--line-start)); opacity: 0; animation-timing-function: linear(0, 1 var(--line-full)); }
+  10.001% { opacity: 1; }
+  65%, 100% { transform: translateX(0); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes tool-pen {
+  20%, 60% { transform: translate(-2px, 1px); }
+  40% { transform: translate(-4px, -1px); }
+  80% { transform: translate(0, -1px); }
+}
+@keyframes tool-spark { 50% { transform: scale(0.6) rotate(90deg); } }
+@keyframes tool-clap {
+  0%, 65%, 100% { transform: rotate(-13deg); }
+  35% { transform: rotate(0); }
+}

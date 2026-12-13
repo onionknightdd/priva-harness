@@ -1,0 +1,17 @@
+/* Move the clipping window and its contents in opposite directions so the
+   artwork stays fixed. Only transforms change during the scan. */
+.image-scan { --scan-to: -105%; }
+.image-scan > span { --scan-to: 105%; }
+.image-scan-line { --scan-from: 1400%; --scan-to: -80%; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.image-scan, .image-scan > span, .image-scan-line):not([inert] *) {
+    animation: image-scan 2.7s cubic-bezier(0.175, 0.885, 0.32, 1) infinite;
+  }
+}
+
+/* 1.5s out, 1s back, 0.2s at rest. */
+@keyframes image-scan {
+  0%, 92.5926%, 100% { transform: translateX(var(--scan-from, 0%)); }
+  55.5556% { transform: translateX(var(--scan-to)); }
+}

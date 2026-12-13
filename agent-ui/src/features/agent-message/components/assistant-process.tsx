@@ -9,16 +9,8 @@ import { AgentToolItem } from "./agent-tool-item"
 import { isWorkflowTool } from "../workflow-data"
 import { WorkflowToolItem } from "./workflow-tool-item"
 import * as React from "react"
-import {
-  ChevronDownIcon,
-  FilePenLineIcon,
-  FilePlusCornerIcon,
-  ImageIcon,
-  ScrollTextIcon,
-  WrenchIcon,
-} from "lucide-react"
+import { ChevronDownIcon, ImageIcon } from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
-import { QiRectangleTerminalAi } from "qingicon-react"
 import { useTranslation } from "react-i18next"
 
 import { AgentDisclosure } from "@/components/agents/agent-disclosure"
@@ -63,7 +55,7 @@ import {
   fileDiffLinesFromEdit,
   fileDiffLinesFromUnified,
 } from "../file-diff-lines"
-import { fileReadView, isImageFilePath } from "../file-read-view"
+import { fileReadKind, fileReadView, isImageFilePath } from "../file-read-view"
 import { ProcessStatusText } from "./process-status-text"
 import {
   isBashTool,
@@ -73,7 +65,9 @@ import {
   isWriteTool,
   toolItemStatusLabel,
 } from "../tool-activity"
+import { skillIconKind, toolIconKind } from "../tool-icon-kind"
 import { QuoteSelectable } from "./quote-selectable"
+import { ToolIcon, ToolIconScope } from "./tool-icon"
 import { CanvasToolItem } from "./canvas-tool-item"
 import { codemodeParent } from "../codemode-tool-data"
 import { CodemodeToolItem } from "./codemode-tool-item"
@@ -83,7 +77,6 @@ import { isCanvasTool } from "../canvas-html"
 import { externalMcpToolName } from "../mcp-tool-data"
 import { isVisualizeTool } from "../visualize-jsx"
 import { isImageEditTool, isImageGenTool, isImageReadTool } from "../image-tools"
-import { AgentDashboardIcon } from "./agent-dashboard-icon"
 import { ImageGenToolItem, ImageReadToolItem } from "./image-tool-item"
 import { ImageEditToolItem } from "./image-edit-tool-item"
 import { CompactSessionMarker } from "./compact-session-marker"
@@ -120,10 +113,12 @@ export function AssistantProcess({
   const renderedAgents = new Set<string>()
   // assistantPieces has already split off the answer. Re-evaluating a shorter
   // prefix here would discard the last progress text before the answer.
-  for (const entry of groupTraceBlocks(blocks)) {
+  const timeline = groupTraceBlocks(blocks)
+  const tail = message.content.trim() ? undefined : timeline.at(-1)
+  for (const entry of timeline) {
     if (entry.kind === "delivery") continue
     if (entry.kind !== "item") {
-      rows.push(<TraceToolRun key={entry.tools[0].id} group={entry} live={isStreaming} />)
+      rows.push(<TraceToolRun key={entry.tools[0].id} group={entry} live={isStreaming} atEnd={entry === tail} />)
       continue
     }
     const { block } = entry
@@ -177,7 +172,7 @@ export function AssistantProcess({
         rows.push(<WorkflowToolItem key={block.id} workflow={workflow} />)
         renderedWorkflows.add(workflow.workflowToolUseId)
       } else {
-        rows.push(<ToolItem key={block.id} block={block} blocks={blocks} />)
+        rows.push(<ToolItem key={block.id} block={block} blocks={blocks} current={isStreaming && entry === tail} />)
       }
       if (block.tool?.backgroundTask && !isAgentTool(block.name)) rows.push(<BackgroundTaskCard key={`${block.id}:background`} task={block.tool.backgroundTask} />)
     }
@@ -338,29 +333,34 @@ export function ImageItem({
   )
 }
 
-function renderTool(block: TraceTool, onOpenChange?: (open: boolean) => void) {
-  return <ToolItem block={block} onOpenChange={onOpenChange} />
+const GroupedToolItem = React.memo(ToolItem)
+
+function renderTool(block: TraceTool, current: boolean, onOpenChange?: (open: boolean) => void) {
+  return <GroupedToolItem block={block} current={current} onOpenChange={onOpenChange} />
 }
 
-export function TraceToolRun({ group, live }: { group: TraceGroup; live: boolean }) {
-  return <TraceGroupView group={group} live={live} renderTool={renderTool} />
+export function TraceToolRun(props: { group: TraceGroup; live: boolean; atEnd: boolean }) {
+  return <TraceGroupView {...props} renderTool={renderTool} />
 }
 
 type ToolRowProps = { block: TraceTool; onOpenChange?: (open: boolean) => void }
 
-export function ToolItem({
-  block,
-  blocks = [],
-  onOpenChange,
-}: ToolRowProps & {
+export function ToolItem({ current = false, blocks = [], ...props }: ToolRowProps & {
+  current?: boolean
   blocks?: readonly StreamBlock[]
 }) {
+  const { block } = props
   if (block.name === "codemode") {
-    return <CodemodeToolItem block={block}>
-      {blocks.filter((child): child is Extract<StreamBlock, { type: "tool_use" }> => child.type === "tool_use" && codemodeParent(child, blocks) === block.id)
-        .map((child) => <ToolItem key={child.id} block={child} blocks={blocks} />)}
+    const children = blocks.filter((child): child is TraceTool => child.type === "tool_use" && codemodeParent(child, blocks) === block.id)
+    return <CodemodeToolItem block={block} current={current}>
+      {children.map((child) => <ToolItem key={child.id} block={child} blocks={blocks}
+        current={current && !block.tool?.modelCalls?.length && child === children.at(-1)} />)}
     </CodemodeToolItem>
   }
+  return <ToolIconScope current={current}><ToolRow {...props} /></ToolIconScope>
+}
+
+function ToolRow({ block, onOpenChange }: ToolRowProps) {
   if (isBashTool(block.name)) {
     return <BashToolItem block={block} onOpenChange={onOpenChange} />
   }
@@ -415,12 +415,12 @@ function SkillToolItem({ block }: { block: Extract<StreamBlock, { type: "tool_us
   const status = toolResultStatus(block.tool)
   const output = block.tool?.output?.trim() ?? ""
   const skill = stringInput(input, "skill") ?? ""
-  const dashboard = skill === "agent-dashboard" || skill === "agent-dashboard:agent-dashboard"
+  const kind = skillIconKind(skill)
   return (
     <ToolResult
       tool={t(status === "running" ? "agentMessage.toolItem.skillRunning" : "agentMessage.toolItem.skillDone")}
-      title={dashboard ? "Agent dashboard" : skill}
-      icon={dashboard ? <AgentDashboardIcon className="size-[1em]" /> : <ScrollTextIcon className="size-[1em]" />}
+      title={kind === "dashboard" ? "Agent dashboard" : skill}
+      icon={<ToolIcon kind={kind} />}
       status={status}
       defaultOpen={false}
       maxHeight={280}
@@ -441,7 +441,7 @@ function GenericToolItem({ block, onOpenChange }: ToolRowProps) {
 
   return (
     <ProcessRow
-      icon={<WrenchIcon />}
+      icon={<ToolIcon kind={toolIconKind(block.name, stringInput(tool?.input ?? block.input, "command"))} className="size-4" />}
       title={toolItemStatusLabel(block.name, running, t)}
       toolStatus={status}
       onOpenChange={onOpenChange}
@@ -510,13 +510,7 @@ function BashToolItem({ block, onOpenChange }: ToolRowProps) {
         title={description ?? (inputStreaming ? "" : command) ?? ""}
         kind="terminal"
         onOpenChange={onOpenChange}
-        icon={
-          <QiRectangleTerminalAi
-            aria-hidden
-            size="1.25em"
-            className="block size-[1.25em] shrink-0 -my-[0.125em]"
-          />
-        }
+        icon={<ToolIcon kind={toolIconKind(block.name, command)} />}
         status={status}
         copyText={copyText || undefined}
         onCopy={
@@ -668,12 +662,7 @@ function WriteToolItem({ block, onOpenChange }: ToolRowProps) {
       lines={lines}
       status={running ? "streaming" : status === "error" ? "error" : "complete"}
       language={languageFromPath(filePath)}
-      icon={
-        <FilePlusCornerIcon
-          aria-hidden="true"
-          className="block size-[1em] shrink-0 text-muted-foreground/70"
-        />
-      }
+      icon={<ToolIcon kind="write" className="text-muted-foreground/70" />}
       copyText={copyText || undefined}
       onCopy={
         copyText
@@ -709,12 +698,7 @@ function EditToolItem({ block, onOpenChange }: ToolRowProps) {
       lines={lines}
       status={running ? "streaming" : status === "error" ? "error" : "complete"}
       language={languageFromPath(filePath)}
-      icon={
-        <FilePenLineIcon
-          aria-hidden="true"
-          className="block size-[1em] shrink-0 text-muted-foreground/70"
-        />
-      }
+      icon={<ToolIcon kind="edit" className="text-muted-foreground/70" />}
       copyText={copyText || undefined}
       onCopy={
         copyText
@@ -738,18 +722,22 @@ function ReadToolItem({ block, onOpenChange }: ToolRowProps) {
   const running = status === "running"
   const imageHint = isImageFilePath(filePath)
   // Known image paths can wait until the collapsed row actually mounts its thumbnail.
-  const previewByPath = imageHint && status === "success"
-  const view = running || previewByPath ? undefined : fileReadView(block.tool)
+  const kind = running ? undefined : imageHint && status === "success" ? "image" : fileReadKind(block.tool)
+  const image = imageHint || kind === "image"
+  function readText() {
+    const view = fileReadView(block.tool)
+    return view?.kind === "text" ? view : undefined
+  }
 
   return (
     <FileRead
       onOpenChange={onOpenChange}
       tool={toolItemStatusLabel(block.name, running, t)}
       file={<ToolFileName path={filePath} status={status} />}
-      imageHint={imageHint}
-      view={previewByPath || view?.kind === "image"
+      icon={<ToolIcon kind={image ? "imageRead" : "read"} className="me-[0.25em] text-muted-foreground/70" />}
+      view={kind === "image"
         ? { kind: "image", preview: <TraceImageStrip tools={[block]} /> }
-        : view}
+        : kind === "text" ? readText : undefined}
       status={running ? "streaming" : status === "error" ? "error" : "complete"}
       language={languageFromPath(filePath)}
       defaultOpen={false}

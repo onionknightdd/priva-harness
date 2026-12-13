@@ -1,14 +1,13 @@
-import { ImageIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 import { ToolResult } from "@/components/agents/tool-result"
-import { AnalyzingImage } from "@/components/loading-ui/analyzing-image"
 import { Skeleton } from "@/components/ui/skeleton"
 
 import { imageOutputPath, imageToolInput, imageToolString, type ImageToolBlock } from "../image-tool-data"
 import { isToolRunning, toolItemStatusLabel } from "../tool-activity"
 import { ImageToolPreview } from "./image-tool-preview"
 import { QuoteSelectable } from "./quote-selectable"
+import { ToolIcon } from "./tool-icon"
 import { ImageReadPreviews } from "./trace-image-strip"
 
 export function ImageGenToolItem({ block }: { block: ImageToolBlock }) {
@@ -24,7 +23,7 @@ export function ImageGenToolItem({ block }: { block: ImageToolBlock }) {
     <ToolResult
       tool={toolItemStatusLabel(block.name, running, t)}
       title=""
-      icon={<ImageIcon className="size-[1em]" />}
+      icon={<ToolIcon kind="imageGen" />}
       status={status}
       defaultOpen={false}
       collapseOnComplete={false}
@@ -68,7 +67,7 @@ export function ImageReadToolItem({ block, cwd }: { block: ImageToolBlock; cwd: 
     <ToolResult
       tool={toolItemStatusLabel(block.name, running, t)}
       title=""
-      icon={<AnalyzingImage active={running} className="size-[1em]" />}
+      icon={<ToolIcon kind="imageRead" />}
       status={status}
       defaultOpen={false}
       collapseOnComplete={false}

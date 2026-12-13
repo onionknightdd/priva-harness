@@ -1210,14 +1210,83 @@ Answer
   手动打开的单个工具保留展开状态。组展开后，整段内容共用一条左侧竖线，
   跨越行间距和工具详情，到组末结束。组内各工具保持自己的折叠和复制行为。
 - 折叠运行组参考 [Be UI Reasoning Text 的 Swap](https://beui.dev/components/agents/loading-states/reasoning-text)。
-  最新在途调用占一整行，上一项向上移动并在渐变区保留约三分之一行。
-  由工具调用变化驱动，200ms ease-out，减少动效时直接替换。全部结束或历史回放时显示
-  调用总数和失败数。组计数与整条消息的分类统计独立。
+  图标和文字沿半径为一行高的圆弧自下向上滚动。等角反向旋转抵消文字倾斜，
+  让标签始终朝前，透视和纵向缩放表现远近。上一项在渐变区保留约三分之一行，
+  下次切换时沿弧线淡出。按调用 ID 触发 `SPRING_SWAP`，减少动效时直接替换。
+  并发调用完成时不倒退。
+  流式回复末尾的组在两次调用间保留滚轮，当前图标在调用完成后继续播放，
+  文字高亮随执行结束而停止。上方上一项和正在退出的项使用静止图标。
+  组内调用结束且出现后续内容、回复结束或历史回放时显示调用总数和失败数。
+  组计数与整条消息的分类统计独立。
 - Read 读取图片、image_read 及其 MCP 别名连续出现时默认展开图片组。单次读取
   使用原工具行，展开后与图片组共用同一预览。缩略图高 80px，宽度随原图比例变化，边框覆盖在图像边缘，
   不裁切、不加内边距。图片可横向滚动，点击或按 Enter 打开共享 Lightbox。
   普通 Read 的信息按钮在图下显示路径。image_read 的信息按钮在图上显示输入，
   在图下显示模型输出。生成及编辑图片继续使用各自的卡片。
+
+### Agent 工具图标
+
+主聊天与 Workspace 子 Agent 的工具行、折叠滚轮共用
+[ToolIcon](../agent-ui/src/features/agent-message/components/tool-icon.tsx)。它只负责左侧工具图标，
+不处理右侧状态、组摘要或详情。工具行通过 `ToolIconScope` 传递当前项标记，
+滚轮和 Codemode 模型调用直接给 `ToolIcon` 传入 `current`。默认使用静止图标。
+
+```text
+工具行 / 滚轮 -> 按调用名、命令或服务名选 kind -> ToolIcon
+  +-- 只有静态组件                   -> 原图标
+  +-- 历史 / 非当前项 / 减少动态效果 -> 静止图标
+  +-- 本轮末尾工具且支持动效         -> Motion 共享可视区监听
+        +-- 屏幕内                   -> 局部 SVG、帧带或组件动效
+        +-- 屏幕外或已折叠           -> 仅保留同尺寸的图标位置
+```
+
+[图标识别](../agent-ui/src/features/agent-message/tool-icon-kind.ts) 与工具统计、标题和分组分开。
+Bash / shell 只检查首个执行文件，允许常见的 `cd … &&`、环境变量和命令路径前缀；
+不执行命令，不从描述、参数或管道后续命令推断图标。未识别的命令保留 Qingicon 终端动效。
+
+| 调用 | 当前项动效 | 静止 |
+| --- | --- | --- |
+| Read 文本、`cat` / `head` / `tail` | 文件内扫描 | Codex 书本（与 Memory 共用） |
+| Write / Edit | 写入行 / 笔尖移动 | FilePlusCorner / FilePenLine |
+| `ls` / `tree`、原生 ls | 逐行列出 | 文件夹 |
+| `rg` / `grep` / `git grep` / `fd`、原生 Grep / Glob / find | 文件外框固定，内容行复用 Bash 的分段上卷动效 | SearchCode |
+| `curl` / `wget` / HTTPie、WebFetch / WebSearch | 旋转地球 | 地球 |
+| Skill | Dashboard 星光、OpenMotion 场记板、Computer Use 指针；其他技能快速翻页 | 专属图标或与 Memory 共用书本 |
+| memory | 慢速翻页 | 书本 |
+| Read 单图、`image_read` | AnalyzingImage 扫描 | Codex 图片（imageView） |
+| `image_gen` / `image_edit` | 共用图片生成动效 | Image / Images |
+| `cua_repl` / `registered_computers` / `cdp` | 指针移动、点击 | 显示器 / 显示器 / 云浏览器 |
+| 其他 Bash / shell、`node_repl` | 终端光标闪烁与输出上卷 | QiRectangleTerminalAi |
+
+显式 Skill 和 memory 按调用识别；Read 读取 `SKILL.md`、`MEMORY.md` 仍是文本文件。
+每个正在回复的 Trace 最多播放一个工具图标。末项为独立工具时播放该工具，
+末项为工具组时只播放组内最后一个工具，展开与折叠使用同一规则。
+该工具完成后保持播放，直到下一项出现（包括文本、思考、压缩、最终回答）或本轮结束。
+之前的并发调用即使仍在运行也保持静止。历史 Trace 重新展开时所有图标均静止。
+执行状态仍由标题、运行提示及错误标记表达。当前图标滚出可视区后暂停，其他项不接替。
+滚轮只保留当前行、上一行及最多一条正在退场的旧行，调用 ID 决定行的复用。
+可见的运行中标题沿用原来的深浅色扫光，移出视口后停止。系统「减少动态效果」
+在运行中切换时立即更新当前图标和滚轮。图片扫描和 Write 使用位移与固定裁剪，
+吸顶摘要的遮罩和文字等距反向移动，整句扫光不复制文字。
+
+普通工具组按未变化的 block 引用跳过重复渲染。收起已打开的分组会保留详情状态，
+隐藏区域的运行指示器停止旋转。Read 按工具和输出复用分类，标准文本输出只在首次
+打开详情时解码，输出替换后重新判断。图片路径、缩略图和灯箱沿用原来的显示规则。
+
+```text
+流式更新 -> 变化的工具行 -> 保留其余详情
+Read     -> 输出分类     -> 展开时读取正文
+滚轮     -> 退场行 (0..1) + 上一行 + 当前行
+```
+
+静态图标直接在映射表中引用已有组件。帧带取自本机 Codex 26.1209.22210 的图标资源，
+按原节奏采样为每秒 60 帧的 32px 单行 WebP 遮罩；`tool-icon.css` 中 `--frames` 是宽高比。
+`still.webp` 从左到右为目录、网页、图片、书本、桌面、浏览器、会话压缩。不为别名复制资源，
+运行时不依赖本机安装 Codex。
+
+Agent、Workflow、Canvas、白板、Visualize、Codemode 外层及未匹配的 MCP 保留静态图标和原有状态提示。
+Codemode 内部按显示顺序只允许最后一项播放，模型调用排在子工具之后。
+`generateImages` 复用图片生成动效，分类调用仍用静态图标。
 
 ### 权限审批与回答问题
 
@@ -2442,7 +2511,7 @@ config     [按结构嵌套的字段           ]
 
 ### 外部 MCP 工具卡片
 
-外部 MCP 调用复用 `ToolResult` 的状态、折叠、滚动和复制行为，图标读取现有
+外部 MCP 调用复用 `ToolResult` 的状态、折叠、滚动和复制行为，未匹配专用图标时读取现有
 `@lobehub/icons-static-svg/icons/mcp.svg`，用 mask 继承工具行的文本颜色。标题显示
 `服务器名:工具名`：服务器名取第一个与第二个 `__` 之间的部分，工具名取最后一个
 `__` 之后的部分，保留大小写。仅匹配完整的 `mcp__服务器__工具` 名称，普通工具与
@@ -2460,13 +2529,13 @@ mcp__github__list_issues
 2026-11-21：Computer Use 插件的工具卡沿用通用 MCP 卡片。`mcp__cua_repl__js`、
 `mcp__registered_computers__js` 和 `mcp__node_repl__js` 从完整输入读取模型填写的 `title`
 作为标题；输入尚未完整或没有标题时保留 `服务名:工具名`。操作桌面的两个服务（`cua_repl`、
-`registered_computers`）使用 Lucide `MousePointerClick`，图标继承工具行尺寸和文本颜色并设置
-`aria-hidden`；`node_repl` 和其他服务使用通用 MCP 图标。调用原名和输入输出保持原值。
+`registered_computers`）和 CDP 执行时显示移动指针，`node_repl` 复用 Bash 终端。
+图标继承工具行尺寸和文本颜色并设置 `aria-hidden`。调用原名和输入输出保持原值。
 
 ```text
 mcp__cua_repl__js + 完整输入里的 title
   -> computer-tool-data -> 卡片标题
-  -> [MousePointerClick] 正在打开计算器 [状态] [展开]
+  -> [移动指针] 正在打开计算器 [状态] [展开]
        输入 { ... }
        输出 ...
 ```
@@ -2514,8 +2583,9 @@ Agent message 内容区域
 
 2026-09-12：`image_read` 的工具行接入用户指定的
 [Loading UI AnalyzingImage](../agent-ui/src/components/loading-ui/analyzing-image.tsx)，
-执行中显示扫描，成功 / 失败及减少动态效果时保持静止；`image_edit` 使用 Lucide
-Images。两者均覆盖 MCP 别名，图标复用工具行尺寸并作为装饰元素隐藏于辅助技术。
+执行中显示扫描，成功 / 失败及减少动态效果时使用 Codex 静态图片图标。普通 Read 单图共用此规则。
+图片生成与编辑共用运行帧，静止图标分别使用 Image 与 Images。均覆盖 MCP 别名，
+图标复用工具行尺寸并作为装饰元素隐藏于辅助技术。
 中文名称固定为“查看图片 / 编辑图片 / 创建图片”，执行状态由旁边的状态图标表示。
 展开单个查看图片工具后先显示缩略图。单图和图片组均复用
 [TraceImageStrip](../agent-ui/src/features/agent-message/components/trace-image-strip.tsx)。
@@ -2526,8 +2596,8 @@ Images。两者均覆盖 MCP 别名，图标复用工具行尺寸并作为装饰
 切换信息按钮时保留缩略图和横向滚动位置。
 
 ```text
-image_read / MCP alias -> AnalyzingImage -> running: scan / settled: static
-image_edit / MCP alias -> Images
+Read (image) / image_read / MCP alias -> running: AnalyzingImage / settled: Codex imageView
+image_gen / image_edit / MCP alias -> running: generate / settled: Image / Images
 
 [AnalyzingImage] 查看图片 / 状态           v
   输入                       (i 展开时)
@@ -2543,7 +2613,6 @@ image_edit / MCP alias -> Images
   | 或文件路径               (选中 Read)
 ```
 
-Bash / shell 的工具行和折叠组使用同一个 Qingicon `QiRectangleTerminalAi` 图标。
 AnalyzingImage 通过 `agent-ui/components.json` 的 registry 安装：
 `npx shadcn@latest add @loading-ui/analyzing-image`。
 本地补充 `active` 和减少动态效果控制，更新上游组件时须保留这些行为。
@@ -3155,6 +3224,7 @@ Context Usage               ×
 `compact:` 自动压缩标记及邻接的续答投影到同一轮 Trace，保留开始时间、原始顺序
 和最后回复的分支入口。自动压缩后尚无内容的流式续答也参与分轮，等待续写时继续显示
 同一条吸顶摘要。只有回复完成且有回答正文时才显示复制、分支、下载和时间。
+自动压缩行使用 Codex 同款压缩图标，压缩时仅文字显示 shimmer。
 Pi 从磁盘加载的原生压缩记录没有保存触发原因，只有夹在
 两段助手回复之间且后段为续答的原生标记才合入 Trace。
 用户提交的 `/compact` 继续以独立分隔线展示。两种形式都
@@ -3417,6 +3487,7 @@ App TooltipProvider -> 首次悬浮 1s -> 连续切换 0ms
 | --- | --- | --- |
 | 会话终端镜像 | [session-terminal-view](../agent-ui/src/features/agent-message/components/session-terminal-view.tsx)，xterm.js（`@xterm/xterm`、`addon-fit`、`addon-webgl`） | 托管在 runner tmux 中的 harness TUI；容器使用 `bg-background` + `border-border` 圆角，配色对齐 neutral token，字体取 `--font-code`；覆盖层与状态条为本地实现 |
 | Message / Markdown | [ai-elements/message](../agent-ui/src/components/ai-elements/message.tsx)，AI Elements + Streamdown | 用户气泡与助手正文；内容渲染插件处理代码、数学、Mermaid，操作复用本地 Button/Tooltip |
+| 工具图标 | [ToolIcon](../agent-ui/src/features/agent-message/components/tool-icon.tsx) | 工具行和滚轮共用同一映射，仅本轮末尾工具可播放，历史静止。 |
 | 附件卡 / 文件卡 / 消息标记 | [ui/attachment](../agent-ui/src/components/ui/attachment.tsx)、[assistant-ui/file](../agent-ui/src/components/assistant-ui/file.tsx)、[ui/marker](../agent-ui/src/components/ui/marker.tsx) | 分别服务 composer 附件、上传队列、消息/压缩标记；尺寸、圆角与状态表现有不同变体 |
 | ToolResult / FileRead / FileDiff / CodeBlock | [components/agents](../agent-ui/src/components/agents) | 本地领域封装 + Shiki + Motion/CSS；工具背景、状态图标、代码和 Diff 配色。CodeBlock 类型标题栏上下内边距各为 `4rem / 9`（约 7.11px），比原值减少 1/3 |
 | Plan / Workflow | [elements/agent-plan](../agent-ui/src/components/elements/agent-plan.tsx)、[workflow-overview](../agent-ui/src/features/agent-message/components/workflow-overview.tsx)、[workflow-pipeline](../agent-ui/src/features/agent-message/components/workflow-pipeline.tsx) | 本地步骤/进度，组合 Card、Badge、Button 和 Disclosure |
@@ -4266,16 +4337,19 @@ Node 入口：
 ./services/agent-runner/ts/node_modules/.bin/tsx --tsconfig agent-ui/tsconfig.app.json --test agent-ui/tests/features/agent-message/sticky-freeze.test.ts
 ```
 
-Trace 分组回归从仓库根目录运行
+Trace 分组和工具图标识别回归从仓库根目录运行
 
 ```sh
-./services/agent-runner/ts/node_modules/.bin/tsx --tsconfig agent-ui/tsconfig.app.json --test agent-ui/tests/features/agent-message/trace-groups.test.ts
+./services/agent-runner/ts/node_modules/.bin/tsx --tsconfig agent-ui/tsconfig.app.json --test agent-ui/tests/features/agent-message/trace-groups.test.ts agent-ui/tests/features/agent-message/tool-icon-kind.test.ts
 ```
 
 在 `agent-ui/` 运行 `npm run dev -- --host 127.0.0.1`，打开
 `/tests/features/agent-message/trace-groups-browser.html` 并点击 **Run checks**。
-覆盖单工具升级、详情保留、连续文本、自动压缩、轨道、滚轮、单图和组图等高贴边、
-信息按钮切换与收起、子 Agent 分组。
+覆盖单工具升级、详情保留、连续文本、自动压缩与等待续答时隐藏操作栏、轨道、
+连续调用间的滚轮保留、Swap 圆弧轨迹、文字不倾斜和前一项淡出、单图和组图等高贴边、
+信息按钮切换与收起、子 Agent 分组、MCP 遮罩加载、完成时的动效连续性、历史工具组
+展开和收起，以及并发调用、Codemode 嵌套调用和本轮结束时的图标切换。
+还检查快速连续插入时滚轮最多三行、收起后隐藏的转圈停止、重新展开后 Read 详情保持打开。
 另用 390px 宽度和 `?dark&reduced-motion` 验证窄屏。
 
 图片工具卡片浏览器回归：在 `agent-ui/` 运行
@@ -4284,9 +4358,9 @@ Trace 分组回归从仓库根目录运行
 **Run image tool checks**。独立服务使用自己的依赖缓存和合成图片，覆盖加载、
 生成占位、原始错误、预览重试、灯箱关闭及焦点恢复，同时覆盖 image_read 的信息按钮、
 图上输入与图下输出、相对路径、混合图片组的选择切换、Edit 的原图选择、并排 / 滑杆模式、键盘端点、运行中转为
-完成、对比图片重载、图片上方文件名链接、Read / Edit 的图标映射、MCP 别名、扫描停止，
+完成、对比图片重载、图片上方文件名链接、Read / Edit 的图标映射、MCP 别名、末项完成后的持续扫描，
 横图 / 竖图 / 小图的自适应宽度、消息及并排列宽约束、单像素正反向拖动与裁切同步，
-以及 Bash / shell 的终端图标。追加 `?zh&dark&reduced-motion`
+以及 Bash / shell 的终端图标、暂停和恢复、滚出与返回、命令图标、技能专属图标和工具帧带解码。追加 `?zh&dark&reduced-motion`
 检查中文、深色和图标的减少动态效果分支；使用 390px 视口及真实 Tab / Enter / Esc
 检查窄屏与键盘操作。数据回归包含在 Agent message 的 `*.test.ts` 命令中。
 

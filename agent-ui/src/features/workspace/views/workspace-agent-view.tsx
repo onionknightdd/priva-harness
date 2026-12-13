@@ -95,7 +95,7 @@ function AgentDetail({ agent, agents, onSelectAgent, initialTab, notificationId 
             {value === "process" ? <div className="space-y-2">
               {timeline.map((entry) => {
                 if (entry.kind === "delivery") return <Delivery key={entry.key} body={entry.item.body} sender={entry.item.senderName} />
-                if (entry.kind !== "item") return <TraceToolRun key={entry.tools[0].id} group={entry} live={agent.state === "running"} />
+                if (entry.kind !== "item") return <TraceToolRun key={entry.tools[0].id} group={entry} live={agent.state === "running"} atEnd={entry === timeline.at(-1)} />
                 const { block } = entry
                 const key = block.blockId
                 if (block.type === "text") return <TextItem key={key} text={block.text} />
@@ -103,7 +103,8 @@ function AgentDetail({ agent, agents, onSelectAgent, initialTab, notificationId 
                 if (block.type === "image") return <ImageItem key={key} block={block} defaultOpen={true} />
                 if (block.type === "tool_use") {
                   const child = isAgentTool(block.name) ? agents.find((item) => item.id === block.id) : undefined
-                  return child ? <AgentToolSummary key={key} agent={child} onOpen={() => onSelectAgent(child.id)} /> : <ToolItem key={key} block={block} blocks={agent.blocks} />
+                  return child ? <AgentToolSummary key={key} agent={child} onOpen={() => onSelectAgent(child.id)} />
+                    : <ToolItem key={key} block={block} blocks={agent.blocks} current={agent.state === "running" && entry === timeline.at(-1)} />
                 }
                 return null
               })}

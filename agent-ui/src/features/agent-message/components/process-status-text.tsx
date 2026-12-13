@@ -1,8 +1,7 @@
 import { memo } from "react"
 import { useTranslation } from "react-i18next"
 
-import { LiveTextScope, StableText } from "@/components/motion/stable-text"
-import { cn } from "@/lib/utils"
+import { LiveTextScope, StableText, StatusLineShimmer } from "@/components/motion/stable-text"
 
 import type { AgentThreadMessage, StreamBlock } from "../agent-message-data"
 import { useProcessElapsedLabel, type ProcessElapsedMessage } from "../process-elapsed"
@@ -39,7 +38,7 @@ export function ProcessStatusText({
   isStreaming: boolean
 }) {
   return (
-    <span className={cn("relative inline min-w-0 whitespace-normal", isStreaming && "status-line-shimmer")}>
+    <StatusLineShimmer active={isStreaming} className="relative inline min-w-0 whitespace-normal">
       <ProcessElapsedText
         id={message.id}
         createdAt={message.createdAt}
@@ -50,6 +49,6 @@ export function ProcessStatusText({
       <LiveTextScope>
         <ProcessActivityText blocks={message.blocks ?? EMPTY_BLOCKS} isStreaming={isStreaming} />
       </LiveTextScope>
-    </span>
+    </StatusLineShimmer>
   )
 }

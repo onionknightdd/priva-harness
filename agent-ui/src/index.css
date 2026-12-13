@@ -96,6 +96,8 @@
     --color-tool-output: var(--tool-output);
     /* Tool spinners: the default 1s `animate-spin` reads as idle; 0.7s reads as work. */
     --animate-spin-fast: spin 0.7s linear infinite;
+    --animate-bash-scroll: bash-scroll 1.66667s var(--ease-in-out) infinite;
+    --animate-bash-cursor: bash-cursor 1.66667s step-end infinite;
     --animate-loading-state-pixel: loading-state-pixel 1550ms var(--ease-in-out) infinite both;
     --color-context-system: var(--context-system);
     --color-context-tools: var(--context-tools);
@@ -530,6 +532,18 @@
   initial-value: 1;
 }
 
+@keyframes bash-cursor {
+  0%, 8%, 16%, 100% { opacity: 1; }
+  4%, 12% { opacity: 0; }
+}
+
+@keyframes bash-scroll {
+  0%, 28% { transform: translateY(0); }
+  39%, 43% { transform: translateY(-10px); }
+  53%, 58% { transform: translateY(-16px); }
+  68%, 100% { transform: translateY(-26px); }
+}
+
 @keyframes loading-state-pixel {
   0%, 100% {
     opacity: 0.28;
@@ -541,41 +555,40 @@
   }
 }
 
-/* One sweep across the whole status line. The text-clip shimmer utility
-   paints only in-flow glyphs and hides the cascade layers. */
-.status-line-shimmer {
-  -webkit-mask-image: linear-gradient(
-    105deg,
-    #000 0%,
-    #000 40%,
-    rgb(0 0 0 / 0.4) 50%,
-    #000 60%,
-    #000 100%
-  );
-  mask-image: linear-gradient(
-    105deg,
-    #000 0%,
-    #000 40%,
-    rgb(0 0 0 / 0.4) 50%,
-    #000 60%,
-    #000 100%
-  );
-  -webkit-mask-size: 200% 100%;
-  mask-size: 200% 100%;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  animation: status-line-shimmer 2.4s linear infinite;
+/* Disclosures retain their children to preserve open details. */
+[inert][aria-hidden="true"] .animate-spin-fast {
+  animation: none;
+}
+
+/* Translate the whole mask and counter-translate the text by the same
+   distance. The clock and changing words still form one wrapping line. */
+@media (prefers-reduced-motion: no-preference) {
+  .status-line-shimmer {
+    overflow: clip;
+  }
+
+  .status-line-shimmer > span {
+    display: block;
+    width: 200%;
+    mask-image: linear-gradient(105deg, #000 40%, rgb(0 0 0 / 0.4) 50%, #000 60%);
+    animation: status-line-shimmer 2.4s linear infinite;
+  }
+
+  .status-line-shimmer > span > span {
+    display: block;
+    width: 50%;
+    animation: status-line-text 2.4s linear infinite;
+  }
 }
 
 @keyframes status-line-shimmer {
-  from {
-    -webkit-mask-position: 100% 0;
-    mask-position: 100% 0;
-  }
-  to {
-    -webkit-mask-position: 0% 0;
-    mask-position: 0% 0;
-  }
+  from { transform: translateX(-50%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes status-line-text {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
 }
 
 @media (prefers-reduced-motion: reduce) {

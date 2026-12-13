@@ -1,6 +1,5 @@
 import { useWorkspaceWhiteboard, whiteboardScope } from "@/features/workspace/workspace-whiteboard-context"
 import { useHarness } from "@/features/sidebar/header/harness-context"
-import { AppWindowIcon, PanelsTopLeftIcon } from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
 import { useTranslation } from "react-i18next"
 
@@ -21,6 +20,7 @@ import {
 import { whiteboardPathFromTool, whiteboardToolKind } from "../whiteboard-tools"
 import { isToolRunning, toolItemStatusLabel } from "../tool-activity"
 import { TooltipHint } from "@/components/ui/tooltip"
+import { ToolIcon } from "./tool-icon"
 
 export function CanvasToolItem({
   block,
@@ -38,7 +38,6 @@ export function CanvasToolItem({
   const status = canvasStatus(tool?.ok, running)
   const input = tool?.input ?? block.input
   const whiteboard = whiteboardToolKind(block.name) !== null
-  const Icon = whiteboard ? PanelsTopLeftIcon : AppWindowIcon
   const path = whiteboard
     ? whiteboardPathFromTool(tool?.output, input, runCwd, runSessionId)
     : resolveAgainstCwd(canvasPathFromTool(tool?.output, input), runCwd)
@@ -77,7 +76,7 @@ export function CanvasToolItem({
             !canOpen && "cursor-default"
           )}
         >
-          <Icon className="me-[0.25em] size-4 shrink-0" aria-hidden="true" />
+          <ToolIcon kind={whiteboard ? "whiteboard" : "canvas"} className="me-[0.25em] size-4" />
           <span data-tool-text className={cn("min-w-0", running && "shimmer")}>
             {toolItemStatusLabel(block.name, running, t)}
           </span>

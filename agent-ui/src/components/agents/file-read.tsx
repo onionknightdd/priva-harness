@@ -4,7 +4,6 @@ import {
   ChevronDown,
   FileScan,
   LoaderCircle,
-  ScanSearch,
 } from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
 import {
@@ -36,8 +35,8 @@ export type FileReadView =
 
 export interface FileReadProps {
   file: ReactNode
-  view?: FileReadView
-  imageHint?: boolean
+  view?: FileReadView | (() => FileReadView | undefined)
+  icon?: ReactNode
   tool?: ReactNode
   status?: FileReadStatus
   language?: AgentCodeLanguage
@@ -53,7 +52,7 @@ export interface FileReadProps {
 export function FileRead({
   file,
   view,
-  imageHint = false,
+  icon,
   tool = "Read",
   status = "streaming",
   language = "text",
@@ -75,7 +74,6 @@ export function FileRead({
   const [internalOpen, setInternalOpen] = useState(defaultOpen)
   const currentOpen = open ?? internalOpen
   const streaming = status === "streaming"
-  const kind = view?.kind ?? (imageHint ? "image" : "text")
 
   const setOpen = useCallback(
     (next: boolean) => {
@@ -109,8 +107,6 @@ export function FileRead({
     }
   }, [collapseDelayMs, collapseOnComplete, reduce, setOpen, status])
 
-  const Icon = kind === "image" ? ScanSearch : FileScan
-
   return (
     <div
       data-state={status}
@@ -134,10 +130,7 @@ export function FileRead({
           </span>
         </button>
         <div className="pointer-events-none relative z-10 flex min-w-0 items-center gap-1 py-0.5">
-          <Icon
-            aria-hidden="true"
-            className="me-[0.25em] block size-[1em] shrink-0 text-muted-foreground/70"
-          />
+          {icon ?? <FileScan aria-hidden className="me-[0.25em] block size-[1em] shrink-0 text-muted-foreground/70" />}
           <span data-tool-text className="flex min-w-0 flex-1 items-center gap-2 leading-none">
             {tool ? (
               <span className="shrink-0 font-normal text-muted-foreground/70">
@@ -183,23 +176,31 @@ export function FileRead({
         aria-labelledby={triggerId}
         open={currentOpen && !!view}
       >
-        <div className="pt-[10px] pl-[calc(1em+0.25rem)] text-sm">
-          {view?.kind === "text" ? (
-            <div className="pl-[4px]" data-message-selectable="assistant">
-              <CodeBlock
-                code={view.content}
-                language={language}
-                status={streaming ? "streaming" : "complete"}
-                showHeader={false}
-                startLine={view.startLine}
-                maxHeight={maxHeight}
-                className="rounded-xl [--tool-output-inset:var(--radius-xl)]"
-              />
-            </div>
-          ) : null}
-          {view?.kind === "image" ? <div className="pl-[4px]">{view.preview}</div> : null}
-        </div>
+        <FileReadBody view={view} language={language} status={status} maxHeight={maxHeight} />
       </AgentDisclosure>
+    </div>
+  )
+}
+
+// AgentDisclosure mounts the body on first open and retains it through later collapses.
+function FileReadBody({ view, language, status, maxHeight }: Pick<FileReadProps, "view" | "language" | "status" | "maxHeight">) {
+  const detail = typeof view === "function" ? view() : view
+  return (
+    <div className="pt-[10px] pl-[calc(1em+0.25rem)] text-sm">
+      {detail?.kind === "text" ? (
+        <div className="pl-[4px]" data-message-selectable="assistant">
+          <CodeBlock
+            code={detail.content}
+            language={language}
+            status={status === "streaming" ? "streaming" : "complete"}
+            showHeader={false}
+            startLine={detail.startLine}
+            maxHeight={maxHeight}
+            className="rounded-xl [--tool-output-inset:var(--radius-xl)]"
+          />
+        </div>
+      ) : null}
+      {detail?.kind === "image" ? <div className="pl-[4px]">{detail.preview}</div> : null}
     </div>
   )
 }

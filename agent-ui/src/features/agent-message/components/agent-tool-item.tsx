@@ -1,5 +1,5 @@
 import { workflowDuration } from "../workflow-data"
-import { BotIcon, SquareArrowOutUpRightIcon } from "lucide-react"
+import { SquareArrowOutUpRightIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { LiveTextScope, StableText } from "@/components/motion/stable-text"
 import { Card } from "@/components/ui/card"
@@ -13,6 +13,7 @@ import { useWorkspaceWorkflow } from "@/features/workspace/use-workspace-workflo
 import type { AgentToolView } from "../agent-tool-data"
 import { countPhrasePieces, tokenPieces } from "../status-pieces"
 import { BackgroundTaskStopButton } from "./background-task-card"
+import { ToolIcon } from "./tool-icon"
 
 export function AgentToolItem({ agent, agents }: { agent: AgentToolView; agents: AgentToolView[] }) {
   const { activeSession, runSessionId } = useActiveSession()
@@ -30,7 +31,7 @@ export function AgentToolSummary({ agent, onOpen }: { agent: AgentToolView; onOp
       <div data-tool-status={status} className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="flex min-w-0 items-center gap-1.5 text-ui leading-5 text-muted-foreground">
-            <BotIcon aria-hidden="true" className="size-3.5 shrink-0" />
+            <ToolIcon kind="agent" className="size-3.5" />
             <span data-tool-text="" className="min-w-0 break-words">{agent.label}</span>
           </span>
           {agent.state === "failed" ? <ToolResultStatusIndicator status="error" />

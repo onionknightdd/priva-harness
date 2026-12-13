@@ -2,8 +2,6 @@ import type { StreamFrame } from "./run-stream-reducer"
 
 const cuaJsTool = "mcp__cua_repl__js"
 const TITLED_JS_TOOLS = new Set([cuaJsTool, "mcp__node_repl__js", "mcp__registered_computers__js"])
-/** MCP servers whose tools operate a desktop. Their cards use the pointer icon. */
-export const DESKTOP_MCP_SERVERS: readonly string[] = ["cua_repl", "registered_computers"]
 // Only the documented single-statement selections identify a native app without
 // evaluating JavaScript or guessing which surface owns a persistent binding.
 const selectNativeApp = /^(?:(?:let|const|var)\s+[\w$]+\s*=\s*)?await\s+cua\.getApp\(\s*(?:(["'])[^"'\\\r\n]+\1|\{\s*windowId\s*:\s*\d+\s*\})\s*\)\s*;?$/u

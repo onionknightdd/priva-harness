@@ -1,4 +1,3 @@
-import { PresentationIcon } from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
 import { useTranslation } from "react-i18next"
 
@@ -14,6 +13,7 @@ import { isToolRunning, toolItemStatusLabel } from "../tool-activity"
 import { visualizeJsxFromTool } from "../visualize-jsx"
 import { VisualizeSandboxFrame } from "../visualize-sandbox/visualize-sandbox-frame"
 import { visualizeAssetsFromInput } from "../visualize-sandbox/assets"
+import { ToolIcon } from "./tool-icon"
 
 export function VisualizeToolItem({
   block,
@@ -33,7 +33,7 @@ export function VisualizeToolItem({
       title=""
       kind="custom"
       status={status}
-      icon={<PresentationIcon className="size-[1em]" />}
+      icon={<ToolIcon kind="visualize" />}
       defaultOpen={false}
       collapseOnComplete={false}
       framed={false}

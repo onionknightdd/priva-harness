@@ -8,6 +8,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next"
 import { AnalyzingImage } from "../../../src/components/loading-ui/analyzing-image"
 import { SidebarProvider } from "../../../src/components/ui/sidebar"
 import { ToolItem } from "../../../src/features/agent-message/components/assistant-process"
+import { ToolIconScope } from "../../../src/features/agent-message/components/tool-icon"
 import { ImageGenToolItem, ImageReadToolItem } from "../../../src/features/agent-message/components/image-tool-item"
 import { ImageEditToolItem } from "../../../src/features/agent-message/components/image-edit-tool-item"
 import { ImageReadPreviews } from "../../../src/features/agent-message/components/trace-image-strip"
@@ -43,7 +44,16 @@ function gen(id: string, output: string, status: "running" | "completed" = "comp
 }
 
 const iconCases: ToolCard[] = [
-  { id: "bash-running", name: "bash", status: "running", input: { command: "printf ready", description: "Terminal icon" }, output: "ready" },
+  { id: "shell-search", name: "shell", status: "running", input: { command: "rg -n word" } },
+  { id: "search-completed", name: "Bash", status: "completed", ok: true, input: { command: "rg -n word" } },
+  { id: "shell-web", name: "Bash", status: "running", input: { command: "curl -s https://example.com" } },
+  { id: "shell-list", name: "Bash", status: "running", input: { command: "ls src" } },
+  { id: "skill", name: "Skill", status: "running", input: { skill: "fixture" } },
+  { id: "dashboard", name: "Skill", status: "running", input: { skill: "agent-dashboard" } },
+  { id: "clapper", name: "Skill", status: "running", input: { skill: "openmotion:openmotion" } },
+  { id: "memory", name: "memory", status: "running" },
+  { id: "cdp", name: "mcp__cdp__navigate", status: "running" },
+  { id: "node", name: "mcp__node_repl__js", status: "running" },
   { id: "bash-completed", name: "bash", status: "completed", ok: true, input: { command: "pwd" }, output: "/workspace" },
   { id: "bash-failed", name: "shell", status: "completed", ok: false, input: { command: "exit 1" }, output: "Command exited with code 1" },
   { id: "read-running", name: "image_read", status: "running", output: "Reading the image…" },
@@ -69,16 +79,22 @@ function read(id: string, name: string, input: Record<string, string>, output: s
 
 export function Fixtures() {
   const [editStatus, setEditStatus] = useState<"running" | "completed">("running")
+  const [paused, setPaused] = useState(false)
+  const bash: ToolCard = {
+    id: "bash-running", name: "bash", status: "running", input: { command: "printf ready", description: "Terminal icon" }, output: "ready",
+    backgroundTask: { taskId: "job", kind: "bash", status: paused ? "paused" : "running" },
+  }
   return <main className="mx-auto max-w-3xl space-y-8 p-4 pb-12">
     <section data-case="edit-preview" id="edit-preview"><ImageEditToolItem cwd="/image-tool-fixtures" block={edit("edit-preview")} /></section>
     <section data-case="edit-live"><ImageEditToolItem cwd="/image-tool-fixtures" block={edit("edit-live", editStatus, "source.png")} /><button id="complete-edit" onClick={() => setEditStatus("completed")}>Complete edit</button></section>
     <section data-case="edit-retry"><ImageEditToolItem cwd="/image-tool-fixtures" block={edit("edit-retry", "completed", "retry.png")} /></section>
-    {iconCases.map((tool) => <section key={tool.id} data-case={tool.id}>
+    <button id="toggle-bash" onClick={() => setPaused(!paused)}>Pause / resume Bash</button>
+    {[bash, ...iconCases].map((tool) => <section key={tool.id} data-case={tool.id}>
       {isImageReadTool(tool.name)
         ? <ImageReadToolItem cwd="/image-tool-fixtures" block={{ type: "tool_use", id: tool.id, blockId: tool.id, index: 0, name: tool.name, input: { prompt: "Describe the mountain in this picture.", image_path: "source.png" }, tool }} />
         : isImageEditTool(tool.name)
           ? <ImageEditToolItem cwd="/image-tool-fixtures" block={{ ...edit(tool.id), name: tool.name, tool }} />
-          : <ToolItem block={{ type: "tool_use", id: tool.id, blockId: tool.id, index: 0, name: tool.name, tool }} />}
+          : <ToolItem current block={{ type: "tool_use", id: tool.id, blockId: tool.id, index: 0, name: tool.name, tool }} />}
     </section>)}
     <section data-case="mixed-images">
       <ImageReadPreviews cwd="/image-tool-fixtures" tools={[
@@ -105,7 +121,10 @@ const root = createRoot(document.getElementById("root")!)
 function renderFixtures() {
   flushSync(() => root.render(<I18nextProvider i18n={i18n}>
     <SidebarProvider className="block min-h-0" stateCookieName={false} widthCookieName={false}>
-      <WorkspaceFilesProvider><Fixtures key={crypto.randomUUID()} /></WorkspaceFilesProvider>
+      <WorkspaceFilesProvider>
+        {/* Each case represents the current tool of an independent response. */}
+        <ToolIconScope current><Fixtures key={crypto.randomUUID()} /></ToolIconScope>
+      </WorkspaceFilesProvider>
     </SidebarProvider>
   </I18nextProvider>))
 }
@@ -156,11 +175,20 @@ async function runChecks() {
     if (query.has("reduced-motion")) check("reduced motion removes the active scan", item("active-icon").querySelectorAll("div").length === 1)
 
     const icon = (name: string) => item(name).querySelector<HTMLElement>('[data-slot="item-media"], button[aria-expanded] > span[aria-hidden="true"]')!
-    check("Read uses analyzing-image for running, completed, and failed MCP calls", ["read-running", "read-completed", "read-failed"].every((name) => Boolean(icon(name).querySelector('[aria-label="Analyzing image"]')) && !icon(name).querySelector(".lucide-wrench")))
+    const reduced = query.has("reduced-motion") || matchMedia("(prefers-reduced-motion: reduce)").matches
+    async function showIcon(name: string) {
+      const slot = icon(name)
+      slot.scrollIntoView({ block: "center", behavior: "instant" })
+      await until(() => !!slot.querySelector("svg, [data-tool-frames], [data-tool-still]"), `${name} icon is visible`)
+      return slot
+    }
+    for (const name of ["read-running", "read-completed", "read-failed"]) {
+      const slot = await showIcon(name)
+      check(`${name} scans while current unless motion is reduced`, reduced ? !!slot.querySelector('[data-tool-still="image"]')
+        : slot.querySelectorAll('[aria-label="Analyzing image"] > div').length === 2)
+    }
     check("Read icon fits the header and stays decorative", icon("read-failed").getBoundingClientRect().width <= 16 && icon("read-failed").getAttribute("aria-hidden") === "true")
-    check("finished Read icons stop scanning", ["read-completed", "read-failed"].every((name) => icon(name).querySelector('[aria-label="Analyzing image"]')!.querySelectorAll("div").length === 1))
-    check("running Read respects the reduced-motion setting", icon("read-running").querySelector('[aria-label="Analyzing image"]')!.querySelectorAll("div").length === (query.has("reduced-motion") ? 1 : 2))
-    check("Edit uses Images while unrelated tools retain Wrench", Boolean(icon("edit-icon").querySelector(".lucide-images")) && Boolean(icon("generic-icon").querySelector(".lucide-wrench")))
+    check("unrelated tools retain Wrench", !!icon("generic-icon").querySelector(".lucide-wrench"))
     for (const name of ["read-completed", "read-failed", "edit-failed"]) {
       item(name).querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!.click()
       await until(() => Boolean(item(name).querySelector('button[aria-expanded="true"]')), `${name} expands`)
@@ -193,7 +221,58 @@ async function runChecks() {
     await until(() => mixed.innerText.includes("portrait.png"), "switch to a file Read")
     check("Read shows its path without stale model input or output", !mixed.innerText.includes("发生了什么变化") && !mixed.innerText.includes("月亮升起来了"))
     const terminal = item("expected-terminal").querySelector("svg")!.innerHTML
-    check("Bash and shell keep the terminal glyph in every state", ["bash-running", "bash-completed", "bash-failed"].every((name) => item(name).querySelector("button svg")?.innerHTML === terminal && !item(name).querySelector('[data-slot="loading-ui-terminal"]')))
+    for (const [name, sequence, fallback] of [
+      ["shell-list", "list", '[data-tool-still="list"]'], ["shell-web", "web", '[data-tool-still="web"]'],
+      ["skill", "skill", '[data-tool-still="memory"]'], ["memory", "memory", '[data-tool-still="memory"]'],
+      ["cdp", "computer", '[data-tool-still="browser"]'], ["pending", "generate", ".lucide-image"], ["edit-live", "generate", ".lucide-images"],
+      ["gen", "generate", ".lucide-image"], ["edit-icon", "generate", ".lucide-images"],
+    ]) {
+      const slot = await showIcon(name)
+      const glyph = slot.querySelector<HTMLElement | SVGElement>(reduced ? fallback : `[data-tool-frames="${sequence}"]`)!
+      check(`${name} chooses the correct motion or static icon`, !!glyph && glyph.getAnimations({ subtree: true }).length === (reduced ? 0 : 1))
+      if (glyph instanceof SVGElement) continue
+      const mask = getComputedStyle(glyph, reduced ? null : "::before").maskImage
+      const image = new Image()
+      image.src = mask.slice(5, -2)
+      await image.decode()
+      const frames = Number(getComputedStyle(glyph).getPropertyValue("--frames"))
+      check(`${name} loads a strip of square frames`, image.width === image.height * frames)
+    }
+    for (const name of ["node", "shell-search", "dashboard", "clapper"]) {
+      const slot = await showIcon(name)
+      check(`${name} animates only when enabled`, !!slot.getAnimations({ subtree: true }).length === !reduced)
+    }
+    const searchGlyph = reduced ? ".lucide-search-code" : ".lucide-file-scan svg .animate-bash-scroll"
+    check("completed rg keeps the same glyph as a running search", !!(await showIcon("search-completed")).querySelector(searchGlyph))
+    const search = await showIcon("shell-search")
+    check("rg keeps the file outline while scrolling only its contents", !!search.querySelector(searchGlyph))
+    const runningIcon = (await showIcon("bash-running")).querySelector("svg")!
+    if (!reduced) {
+      const scroll = (element: Element) => getComputedStyle(element.querySelector(".animate-bash-scroll")!)
+      const terminalScroll = scroll(runningIcon), searchScroll = scroll(search)
+      check("rg uses the same scroll and cadence as Bash", searchScroll.animationName === terminalScroll.animationName &&
+        searchScroll.animationDuration === terminalScroll.animationDuration && searchScroll.animationTimingFunction === terminalScroll.animationTimingFunction)
+    }
+    const iconWidth = runningIcon.getBoundingClientRect().width
+    check("running Bash keeps its original frame", (runningIcon.querySelector("svg") ?? runningIcon).innerHTML === terminal)
+    const animations = runningIcon.getAnimations({ subtree: true }).map((animation) => (animation as CSSAnimation).animationName)
+    check("Bash scrolls and blinks only with motion enabled", reduced ? animations.length === 0 : animations.includes("bash-scroll") && animations.includes("bash-cursor"))
+    const toggleBash = document.getElementById("toggle-bash")!
+    flushSync(() => toggleBash.click())
+    check("pausing a visible shell keeps its icon", runningIcon.isConnected && runningIcon.getAnimations({ subtree: true }).length === animations.length)
+    flushSync(() => toggleBash.click())
+    check("resuming a visible shell keeps its icon", runningIcon.isConnected && runningIcon.getAnimations({ subtree: true }).length === animations.length)
+    for (const name of ["bash-completed", "bash-failed"]) {
+      const glyph = (await showIcon(name)).querySelector("svg")!
+      check(`${name} keeps terminal motion and dimensions`, (glyph.querySelector("svg") ?? glyph).innerHTML === terminal &&
+        glyph.getBoundingClientRect().width === iconWidth && glyph.getAnimations({ subtree: true }).length === animations.length)
+    }
+    if (!reduced) {
+      await showIcon("pending")
+      await until(() => !icon("bash-completed").querySelector(".animate-bash-scroll") &&
+        !icon("read-completed").querySelector('[aria-label="Analyzing image"]'), "offscreen icons stop animating")
+      check("returning to a completed shell restarts its icon", !!(await showIcon("bash-completed")).querySelector(".animate-bash-scroll"))
+    }
     if (query.has("zh")) check("image tool names match the requested Chinese labels", item("read-completed").querySelector('button[aria-expanded]')!.textContent!.includes("查看图片") && item("edit-icon").textContent!.includes("编辑图片") && item("gen").querySelector('button[aria-expanded]')!.textContent!.includes("创建图片"))
 
     const editPreview = item("edit-preview")

@@ -1,15 +1,15 @@
 "use client";
 
 import type { ComponentProps } from "react";
-import { useReducedMotionConfig } from "motion/react";
 
+import { useMotionPreference } from "@/hooks/use-motion-preference";
 import { cn } from "@/lib/utils";
 
 // beUI Agent Progress. The surrounding status line already owns the clock.
 const cellDelays = Array.from({ length: 9 }, (_, index) => index * 140);
 
 function LoadingState({ className, ...props }: ComponentProps<"span">) {
-  const reduceMotion = useReducedMotionConfig();
+  const reduceMotion = useMotionPreference();
 
   return (
     <span

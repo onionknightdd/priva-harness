@@ -41,22 +41,51 @@ const prefix = [tool(0, "Skill", { skill: "frontend-design" }), text(1, "我会�
   tool(2, "Bash", { command: "npm run lint" }, "completed", "Found 0 warnings and 0 errors."), tool(3, "mcp__github__list_issues", {}),
   text(4, "已经找到渲染入口。"), text(5, "接下来对比几种不同宽高比的截图。"), ...images]
 const marker: AgentThreadMessage = { ...user, id: "compact:demo:1", content: "/compact", compact: { phase: "compacted", summary: "已检查消息列表。" } }
-function render(stage: "single" | "image" | "running" | "next" | "done" | "agent") {
+function render(stage: "single" | "reading" | "image" | "after-image" | "compacting" | "waiting" | "running" | "list" | "gap" | "batch" | "next" | "thinking" | "answer" | "done" | "agent" | "agent-done" | "nested" | "models", burst = 0) {
   const done = stage === "done"
   const reply: AgentThreadMessage = { id: "a", role: "assistant", status: "complete", content: "", blocks: prefix, createdAt }
-  const tail = [tool(12, "Read", { file_path: "agent-message.tsx" }), tool(13, "Bash", { command: "npm run test" }, done || stage === "next" ? "completed" : "running", done ? "test failed" : "", !done)]
-  if (stage === "next" || done) tail.push(tool(14, "mcp__cua_repl__js", { title: "检查窄屏布局" }, done ? "completed" : "running"))
-  if (done) tail.push(text(15, "**检查完成。** 工具组和图片都按原始顺序展示。"))
-  const messages: AgentThreadMessage[] = stage === "single" || stage === "image"
-    ? [user, { ...reply, status: "streaming", blocks: stage === "image" ? [images[0]] : prefix.slice(0, 3) }]
-    : [user, reply, marker, { ...reply, id: "continued", status: done ? "complete" : "streaming", durationMs: done ? 32000 : undefined, blocks: tail }]
+  const answering = done || stage === "answer"
+  const listing = stage === "list" || stage === "gap" || stage === "batch"
+  const command = listing ? { command: "ls src", description: "列出源码" } : { command: "npm run test" }
+  const finished = answering || stage === "gap" || stage === "batch"
+  const tail = [tool(12, "Read", { file_path: "agent-message.tsx" }, "completed", '{"$read":"text","content":"fixture content","startLine":5}'),
+    tool(13, "Bash", command, finished ? "completed" : "running", answering ? "test failed" : "", !answering)]
+  for (let i = 0; i < burst; i++) tail.push(tool(16 + i, "Bash", { command: `echo ${i}` }))
+  if (stage === "batch") tail.push(tool(14, "Read", { file_path: "settings.ts" }))
+  if (stage === "next" || stage === "thinking" || answering) tail.push(tool(14, "mcp__cua_repl__js", { title: "检查窄屏布局" }, answering ? "completed" : "running"))
+  if (stage === "thinking") tail.push({ type: "thinking", index: 15, blockId: "15", text: "核对布局" })
+  if (answering) tail.push(text(15, "**检查完成。** 工具组和图片都按原始顺序展示。"))
+  const boundary: AgentThreadMessage = stage === "compacting" ? { ...marker, compact: { phase: "compacting" } } : marker
+  const continuation = stage === "compacting" || stage === "waiting" ? [] : tail
+  const single = stage === "nested" || stage === "models" ? codemodeBlocks(stage === "models")
+    : stage === "single" ? prefix.slice(0, 3) : stage === "image" ? [images[0]]
+    : stage === "after-image" ? [images[0], text(8, "读取完成。")]
+    : stage === "reading" ? [tool(7, "Read", { path: "preview-7.png" }, "running", "")] : undefined
+  const messages: AgentThreadMessage[] = single
+    ? [user, { ...reply, status: "streaming", blocks: single }]
+    : [user, reply, boundary, { ...reply, id: "continued", status: done ? "complete" : "streaming", durationMs: done ? 32000 : undefined, blocks: continuation }]
   root.render(<MotionConfig reducedMotion={query.has("reduced-motion") ? "always" : "user"}><TooltipProvider>
     <AgentPreferencesProvider><HarnessProvider><ChatSessionProvider><SessionViewProvider chatKey="fixture" sessionId="fixture">
-      {stage === "agent" ? <WorkspaceAgentView target={{ sourceKey: "fixture", selectedId: "sub", navigationId: 1, agents: [
-        { id: "sub", label: "检查组件", state: "running", toolCount: 2, blocks: prefix, notifications: [], inbox: [] },
+      {stage === "agent" || stage === "agent-done" ? <WorkspaceAgentView target={{ sourceKey: "fixture", selectedId: "sub", navigationId: 1, agents: [
+        { id: "sub", label: "检查组件", state: stage === "agent" ? "running" : "completed", toolCount: 2,
+          blocks: [...prefix, tool(12, "Skill", { skill: "second" })], notifications: [], inbox: [] },
       ] }} /> : <div className="@container/agent-message h-full min-h-0 bg-background text-foreground"><AgentMessageThread messages={messages} /></div>}
     </SessionViewProvider></ChatSessionProvider></HarnessProvider></AgentPreferencesProvider>
   </TooltipProvider></MotionConfig>)
+}
+
+function codemodeBlocks(withModels: boolean): StreamBlock[] {
+  const parent = tool(0, "codemode", {}, "running")
+  const children = [tool(1, "Bash", { command: "ls src" }), tool(2, "Bash", { command: "npm test" })]
+  for (const child of children) {
+    if (child.type === "tool_use" && child.tool) child.tool.parentToolCallId = "0"
+  }
+  if (withModels && parent.type === "tool_use" && parent.tool) {
+    parent.tool.modelCalls = ["first", "last"].map(id => ({
+      id, parentToolCallId: "0", operation: "generateImages", provider: "local", model: id, status: "completed",
+    }))
+  }
+  return [parent, ...children]
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 420))
@@ -71,9 +100,27 @@ document.querySelector("#run")!.addEventListener("click", async () => {
   }
   result.textContent = "Running"
   try {
+    const motionEnabled = !(query.has("reduced-motion") || matchMedia("(prefers-reduced-motion: reduce)").matches)
+    const animatedIcons = () => host.querySelectorAll('[data-tool-frames], .animate-bash-scroll, .tool-read, .tool-write, .tool-edit, [aria-label="Analyzing image"]')
+    const actions = () => host.querySelectorAll('[data-slot="assistant-actions"]')
+    for (const stage of ["compacting", "waiting"] as const) {
+      render(stage)
+      await settle()
+      check(host.querySelectorAll('[data-slot="working-status-line"]').length === 1 && actions().length === 0, `one live reply without actions while ${stage}`)
+      const glyph = $('[data-compact-phase] [data-tool-still="compact"]')
+      check(!!glyph && getComputedStyle(glyph).maskPosition.startsWith("100% "), `compact icon while ${stage}`)
+      check(!animatedIcons().length, `tools before compaction are static while ${stage}`)
+    }
+    render("reading")
+    await settle()
+    const staticImage = '[data-tool-status] [data-tool-still="image"]'
+    check(motionEnabled ? host.querySelectorAll('[data-tool-status] [aria-label="Analyzing image"] > div').length === 2
+      : !!$(staticImage), "a file Read shares the image_read scan while running")
     render("image")
     await settle()
     check(!host.querySelector("[data-trace-group]") && host.innerText.includes("preview-7.png"), "a single Read keeps its file row")
+    check(motionEnabled ? host.querySelectorAll('[data-tool-status] [aria-label="Analyzing image"] > div').length === 2
+      : !!$(staticImage), "visible file Read keeps scanning on completion")
     $("[data-tool-status] button[aria-expanded]").click()
     await settle()
     const singleImage = $("[data-trace-images] img")
@@ -84,10 +131,15 @@ document.querySelector("#run")!.addEventListener("click", async () => {
     $("[data-trace-images] button[aria-expanded]").click()
     await settle()
     check(singleImage.isConnected && singleImage.closest("[data-trace-images]")!.parentElement!.innerText.includes("preview-7.png"), "single Read info keeps its thumbnail and shows its path")
+    render("after-image")
+    await settle()
+    check(!!$(staticImage) && !animatedIcons().length && !!$("[data-reply]"), "the first answer text stops the preceding image scan")
     render("single")
     await settle()
     check(!groups().length, "single call has no group")
     const single = [...host.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent?.includes("npm run lint"))!
+    check(!!single.querySelector(".animate-bash-scroll") === motionEnabled && !!$('[data-tool-still="memory"]'),
+      "only the latest standalone tool can animate, even after it completes")
     single.click()
     await settle()
     render("running")
@@ -95,6 +147,11 @@ document.querySelector("#run")!.addEventListener("click", async () => {
     check(single.isConnected && single.ariaExpanded === "true", "first detail survives grouping")
     check(groups().length === 2 && groups()[0].querySelector("button")?.ariaExpanded === "true", "expanded singleton grows in place")
     const steps = groups()[0].querySelectorAll<HTMLElement>("[data-layout-scroll-anchor]")
+    const mask = getComputedStyle(steps[1].querySelector<HTMLElement>('[data-slot="mcp-tool-icon"]')!)
+    const mark = new Image()
+    mark.src = mask.maskImage.slice(5, -2)
+    await mark.decode()
+    check(mark.naturalWidth > 0 && mask.maskSize === "contain" && mask.maskRepeat === "no-repeat", "MCP mask loads and fits the row")
     const track = steps[0].parentElement!
     check(steps[1].parentElement === track && getComputedStyle(track).borderLeftStyle === "solid" &&
       track.getBoundingClientRect().height >= steps[1].getBoundingClientRect().bottom - steps[0].getBoundingClientRect().top - 1,
@@ -122,25 +179,127 @@ document.querySelector("#run")!.addEventListener("click", async () => {
     await settle()
     check(!strip.parentElement!.innerText.includes("preview-8.png"), "a second click closes the active detail")
     const wheel = $("[data-trace-wheel]")
-    check(wheel.innerText.includes("npm run test"), "shows current call")
+    check(wheel.innerText.includes("npm run test") && actions().length === 0 && host.querySelectorAll("[data-trace-wheel]").length === 1, "only the current group swaps after compaction, without reply actions")
+    const bashScrolls = () => groups()[1].getAnimations({ subtree: true }).some((animation) =>
+      animation instanceof CSSAnimation && animation.animationName === "bash-scroll")
+    check(bashScrolls() === motionEnabled && !!wheel.querySelector('[data-tool-still="memory"]'), "current Bash respects reduced motion and Read shows the book")
+    render("list")
+    await settle()
+    const glyph = (kind: string) => `[data-tool-${motionEnabled ? "frames" : "still"}="${kind}"]`
+    check(wheel.innerText.includes("列出源码") && !!wheel.querySelector(glyph("list")) && !bashScrolls(), "a new command changes the wheel icon without changing the description")
+    const outgoing = wheel.lastElementChild!
+    const listIcon = outgoing.querySelector(glyph("list"))!
+    const listMotion = listIcon.getAnimations({ subtree: true }).find(animation =>
+      animation instanceof CSSAnimation && animation.animationName === "tool-frames")
+    render("gap")
+    await settle()
+    check(wheel.isConnected && wheel.lastElementChild === outgoing && outgoing.querySelector(glyph("list")) === listIcon &&
+      !wheel.querySelector(".shimmer"), "the current icon keeps moving after completion while the running text effect stops")
+    check(motionEnabled ? listMotion?.playState === "running" && listIcon.getAnimations({ subtree: true }).includes(listMotion)
+      : !listMotion, "completion does not restart the current icon animation")
+    const fading = wheel.firstElementChild!
+    render("batch")
+    let rolled = false
+    let faded = false
+    const start = performance.now()
+    while (performance.now() - start < 350) {
+      await new Promise(requestAnimationFrame)
+      const incoming = wheel.lastElementChild!
+      const leaving = new DOMMatrix(getComputedStyle(outgoing).transform)
+      const entering = new DOMMatrix(getComputedStyle(incoming).transform)
+      if (leaving.m42 < -1 && entering.m42 > 1) {
+        const radius = outgoing.clientHeight
+        const onArc = (matrix: DOMMatrix) => Math.abs(matrix.m23) < 0.01 && matrix.m43 < 0 &&
+          Math.abs(Math.hypot(matrix.m42, radius + matrix.m43) - radius) < 0.1
+        rolled = onArc(leaving) && onArc(entering)
+        faded ||= fading.isConnected && Number(getComputedStyle(fading).opacity) < 0.75
+      }
+    }
+    check(rolled === motionEnabled && faded === motionEnabled && wheel.firstElementChild === outgoing &&
+      wheel.lastElementChild!.textContent?.includes("settings.ts") === true,
+      "both labels follow a circular arc without tilting and the top preview rolls away unless motion is reduced")
+    render("running")
+    await settle()
     render("next")
     await settle()
     check(wheel.innerText.includes("检查窄屏布局") && wheel.children.length === 2, "swap drops older items")
+    check(!bashScrolls() && !!wheel.firstElementChild!.querySelector("svg") &&
+      !!wheel.lastElementChild!.querySelector(glyph("computer")), "only the current desktop call can animate in the wheel")
     const previous = wheel.firstElementChild!.getBoundingClientRect()
-    const visible = (previous.bottom - wheel.getBoundingClientRect().top) / previous.height
-    check(visible > 0.29 && visible < 0.42, "previous row fades above current")
+    const current = wheel.lastElementChild!.getBoundingClientRect()
+    const visible = (previous.bottom - wheel.getBoundingClientRect().top) / current.height
+    check(getComputedStyle(wheel).perspective !== "none" && previous.height < current.height && previous.bottom <= current.top,
+      "the previous tool recedes in perspective without overlapping the current tool")
+    check(visible > 0.29 && visible < 0.42, "previous tool fades over one third of a full row")
     wheel.closest("button")!.click()
     await settle()
     check(!host.querySelector("[data-trace-wheel]") && groups()[1].querySelectorAll("[data-layout-scroll-anchor]").length === 3, "expanded chronological track")
+    check(!bashScrolls() && !!groups()[1].querySelector('[data-tool-still="memory"]') &&
+      !!groups()[1].querySelector(glyph("computer")) && animatedIcons().length === Number(motionEnabled),
+      "an expanded group animates only the latest tool, even if an earlier shell is still running")
+    const readDetail = groups()[1].querySelector<HTMLButtonElement>("[data-tool-status] button[aria-expanded]")!
+    readDetail.click()
+    await settle()
+    check(readDetail.ariaExpanded === "true" && groups()[1].textContent!.includes("fixture content"), "opening the Read decodes the content")
+    groups()[1].querySelector("button")!.click()
+    await settle()
+    check(!bashScrolls() && !groups()[1].querySelector("[inert]")!.getAnimations({ subtree: true }).some((motion) =>
+      motion instanceof CSSAnimation && ["tool-frames", "spin"].includes(motion.animationName)), "hidden icons and status spinners stop behind the wheel")
+    groups()[1].querySelector("button")!.click()
+    await settle()
+    check(readDetail.isConnected && readDetail.ariaExpanded === "true", "reopening the group preserves the same expanded Read detail")
+    groups()[1].querySelector("button")!.click()
+    await settle()
+    render("thinking")
+    await settle()
+    check(!animatedIcons().length && !!$('[data-trace-wheel] [data-tool-still="computer"]'),
+      "thinking stops the preceding wheel icon even with calls in flight")
+    render("answer")
+    await settle()
+    check(!!$("[data-reply]") && !$("[data-trace-wheel]") && actions().length === 0, "the answer closes the group but actions wait for the run to finish")
     render("done")
     await settle()
-    check(!groups().length && !!$("[data-reply]"), "finished trace collapses independently of answer")
+    check(!groups().length && !!$("[data-reply]") && actions().length === 1, "finished trace collapses independently of the answer and its one action bar")
     $("button[aria-expanded=false]").click()
     await settle()
-    check(groups()[1]?.querySelector("button")?.textContent === "已使用 3 个工具，1 个失败" && !host.querySelector("[data-trace-wheel]"), "history is static and reports failed calls")
+    check(groups()[1]?.querySelector("button")?.textContent === "已使用 3 个工具，1 个失败" && !host.querySelector("[data-trace-wheel]"), "history uses a static summary with the failed call count")
+    groups()[1].querySelector("button")!.click()
+    await settle()
+    check(!animatedIcons().length && !!groups()[1].querySelector('[data-tool-still="computer"]') &&
+      !!groups()[1].querySelector('[data-tool-status="error"]'), "opening history leaves completed and failed tools static")
     render("agent")
     await settle()
     check(groups().length === 1 && !!$("[data-trace-images]"), "subagent uses identical groups")
+    check(!!host.querySelector(motionEnabled ? '[data-tool-frames="skill"]' : '[data-tool-still="memory"]') &&
+      animatedIcons().length === Number(motionEnabled), "only the latest completed subagent Skill can animate")
+    render("agent-done")
+    await settle()
+    check(!animatedIcons().length && host.querySelectorAll('[data-tool-still="memory"]').length === 2,
+      "ending a subagent run stops its last icon without requiring another item")
+    render("nested")
+    await settle()
+    $("[data-tool-status] button[aria-expanded], button[data-tool-status]").click()
+    await settle()
+    check(!!$('[data-tool-still="list"]') && !!$(".animate-bash-scroll") === motionEnabled &&
+      animatedIcons().length === Number(motionEnabled), "only the last nested Codemode tool can animate")
+    render("models")
+    await settle()
+    const lastModel = [...host.querySelectorAll("button")].find(button => button.textContent?.includes("local/last"))
+    check(!!lastModel?.querySelector(motionEnabled ? '[data-tool-frames="generate"]' : ".lucide-image") &&
+      animatedIcons().length === Number(motionEnabled), "only the final visible Codemode model invocation can animate")
+    render("running")
+    await settle()
+    const rapid = $("[data-trace-wheel]")
+    let peak = 0
+    for (let i = 1; i <= 12; i++) {
+      render("running", i)
+      await new Promise(requestAnimationFrame)
+      peak = Math.max(peak, rapid.children.length)
+    }
+    await settle()
+    check(peak <= (motionEnabled ? 3 : 2) && rapid.children.length === 2 &&
+      rapid.lastElementChild!.textContent?.includes("echo 11") === true && animatedIcons().length === Number(motionEnabled),
+      "a burst retains at most one exiting row, then settles with only the newest icon active")
     result.textContent = `PASS ${count} checks`
   } catch (error) { result.textContent = "FAIL " + String(error) }
 })

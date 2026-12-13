@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from "react"
-import { ArrowLeftIcon, ChevronDownIcon, BotIcon, LayersIcon, SquareArrowOutUpRightIcon, WorkflowIcon } from "lucide-react"
+import { ArrowLeftIcon, ChevronDownIcon, BotIcon, LayersIcon, SquareArrowOutUpRightIcon } from "lucide-react"
 import { motion, useReducedMotionConfig } from "motion/react"
 import { useTranslation } from "react-i18next"
 import { AgentDisclosure } from "@/components/agents/agent-disclosure"
@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils"
 import { countPhrasePieces, slottedPieces, tokenPieces } from "../status-pieces"
 import { workflowDuration, workflowIsActive, workflowPhaseStatus, workflowStatusColor, type WorkflowCard } from "../workflow-data"
 import { WorkflowStatusMark, WorkflowStatusPill } from "./workflow-status"
+import { ToolIcon } from "./tool-icon"
 
 export function WorkflowOverview({ workflow, onOpenAgent }: { workflow: WorkflowCard; onOpenAgent: (index: number) => void }) {
   const { t } = useTranslation()
@@ -44,7 +45,7 @@ export function WorkflowOverview({ workflow, onOpenAgent }: { workflow: Workflow
         <CollapsibleTrigger className={cn("flex w-full items-center gap-2 rounded-t-lg aria-[expanded=false]:rounded-b-lg bg-muted/40 px-3 py-2 text-left transition-colors duration-150 hover:bg-muted/60", focusRing)}>
           <div data-tool-status={status} className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium"><WorkflowIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" /><span data-tool-text="" className="min-w-0 break-words">{workflow.name ?? t("agentMessage.workflow")}</span></span>
+              <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium"><ToolIcon kind="workflow" className="size-3.5 text-muted-foreground" /><span data-tool-text="" className="min-w-0 break-words">{workflow.name ?? t("agentMessage.workflow")}</span></span>
               {workflow.summary ? <TooltipHint content={workflow.summary}><span data-tool-text="" className="min-w-0 flex-1 basis-40 truncate text-xs text-muted-foreground">{workflow.summary}</span></TooltipHint> : null}
             </div>
             <div data-tool-text="" className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted-foreground">

@@ -1,4 +1,3 @@
-import { ImagesIcon } from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
 import { useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
@@ -15,6 +14,7 @@ import { isToolRunning, toolItemStatusLabel } from "../tool-activity"
 import { ImageToolComparison } from "./image-tool-comparison"
 import { ImageToolPreview } from "./image-tool-preview"
 import { QuoteSelectable } from "./quote-selectable"
+import { ToolIcon } from "./tool-icon"
 
 export function ImageEditToolItem({ block, cwd }: { block: ImageToolBlock; cwd: string }) {
   const { t } = useTranslation()
@@ -50,7 +50,7 @@ export function ImageEditToolItem({ block, cwd }: { block: ImageToolBlock; cwd: 
     <ToolResult
       tool={toolItemStatusLabel(block.name, running, t)}
       title=""
-      icon={<ImagesIcon className="size-[1em]" />}
+      icon={<ToolIcon kind="imageEdit" />}
       status={status}
       defaultOpen={false}
       collapseOnComplete={false}

@@ -2,7 +2,7 @@ import type { NestedInboxMessage, StreamBlock } from "./agent-message-data"
 import { isAgentTool } from "./agent-tool-data"
 import { isCanvasTool } from "./canvas-html"
 import { codemodeParent } from "./codemode-tool-data"
-import { fileReadView, isImageFilePath } from "./file-read-view"
+import { fileReadKind, isImageFilePath } from "./file-read-view"
 import { imageToolInput, imageToolString } from "./image-tool-data"
 import { isImageEditTool, isImageGenTool, isImageReadTool } from "./image-tools"
 import { isQuestionTool } from "./interaction-data"
@@ -31,11 +31,7 @@ function groupKind(block: TraceTool): TraceGroup["kind"] | undefined {
     isQuestionTool(name) || block.tool?.backgroundTask || isCanvasTool(name) || whiteboardToolKind(name) ||
     isMotionPreview(name) || isVisualizeTool(name) || isImageGenTool(name) || isImageEditTool(name)) return
   if (isImageReadTool(name)) return "images"
-  if (isReadTool(name)) {
-    if (isImageFilePath(traceFilePath(block))) return "images"
-    const output = block.tool?.output
-    if (output?.includes('"$read"') && fileReadView(block.tool)?.kind === "image") return "images"
-  }
+  if (isReadTool(name) && (isImageFilePath(traceFilePath(block)) || fileReadKind(block.tool) === "image")) return "images"
   return "tools"
 }
 
