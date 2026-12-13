@@ -273,7 +273,9 @@ export class AgentHarness {
 
   async submitTerminal(ref: SessionRef, turn: UserTurn, spec: ProviderRunSpec, runId: string): Promise<void> {
     if (!this.terminalChats) throw new SessionError('invalid-request', 'Terminal driver is unavailable')
-    await this.terminalChats.submit(ref, turn, await this.runModes.resolve({ kind: 'resume', session: ref }, spec), runId)
+    const resolved = await this.runModes.resolve({ kind: 'resume', session: ref }, spec)
+    if (resolved.enabledPluginIds?.includes('openmotion')) await this.options.sessions?.recordMotionReferences(ref, turn.text, resolved.cwd)
+    await this.terminalChats.submit(ref, turn, resolved, runId)
   }
 
   async configureTerminal(ref: SessionRef, spec: ProviderRunSpec, requestId: string): Promise<void> {
@@ -569,6 +571,7 @@ export class AgentHarness {
       ledger.attachSession(runtime.session.id)
       const stamper = new EnvelopeStamper(runId, spec.provider, Date.now, runtime.session.id)
       try {
+        if (spec.enabledPluginIds?.includes('openmotion')) await this.options.sessions?.recordMotionReferences(runtime.session, userTurn.text, spec.cwd)
         yield stamper.stamp({ type: 'session.config', config: {
           model: spec.model, cwd: spec.cwd, contextWindow: spec.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
           enabledPluginIds: spec.enabledPluginIds ?? [],

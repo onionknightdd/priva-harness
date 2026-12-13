@@ -1,3 +1,5 @@
+import type { MotionRuntime } from '../../core/contract/motion.js'
+import { motionRoutes } from './route/motion.js'
 import { WhiteboardService } from '../../harness/whiteboard/whiteboard-service.js'
 import { whiteboardRoutes } from './route/whiteboards.js'
 import multipart from '@fastify/multipart'
@@ -59,6 +61,7 @@ import { a2uiRoutes } from './route/a2ui.js'
 const MAX_WEBSOCKET_FRAME_BYTES = 16 * 1024 * 1024
 
 export interface BuildHttpServerOptions {
+  readonly motion?: MotionRuntime
   readonly computer?: ComputerConfig
   readonly modelAssets?: ModelAssets
   readonly pointClouds?: PointClouds
@@ -166,6 +169,9 @@ export function buildHttpServer(options: BuildHttpServerOptions): FastifyInstanc
   }
   const recorder = options.recorder
   void server.register(websocket, { options: { maxPayload: MAX_WEBSOCKET_FRAME_BYTES } })
+  if (options.motion) void server.register(motionRoutes, {
+    runtime: options.motion, ...(options.sessionService && { sessions: options.sessionService }),
+  })
   void server.register(whiteboardRoutes, { service: new WhiteboardService() })
   void server.register(computerRoutes, options.computer === undefined ? {} : { computer: options.computer })
   void server.register(modelProfileRoutes, { service: options.modelProfileService,

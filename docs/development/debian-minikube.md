@@ -9,6 +9,7 @@
 ```text
 macOS                                            minikube / Debian 13 Pod
 Agent UI http://127.0.0.1:15173
+  视频 iframe -> <key>.localhost:18002 --forward--> Studio :8002
   /api + WebSocket -> 127.0.0.1:18001 --forward--> Runner :8001
   Workspace 电脑 -- VNC over WebSocket ------------+ |
                                                     | +--> x11vnc 127.0.0.1:5900
@@ -103,8 +104,9 @@ bash deploy/agent-runner/dev.sh ui
 打开 <http://127.0.0.1:15173>。这个 origin 使用独立的浏览器本地状态，不会复用
 `:5173` 的 Mac 项目目录或会话选择。默认目录应显示 `/data/workspace`。如果主动选择
 旧项目路径，`/Users/...` 在容器里不存在，应改用 Linux 路径或在容器内 clone 项目。
-所有 API 和 WebSocket 经 Vite 的现有 `AGENT_RUNNER_URL` 代理到 `:18001`；不会连接
-Mac 上仍在运行的 `:8001` Runner。
+Priva API 和 WebSocket 经 Vite 的 `AGENT_RUNNER_URL` 代理到 `:18001`。
+[视频工作台](../architecture/openmotion.md)通过单独的 `18002:8002` 端口转发加载编辑器。
+Studio 按需启动，打开工程之前没有常驻监听器。更新后需要重新启动已有的 forward 进程。
 
 Runner 没有独立 `/health` 路由，Kubernetes 使用现有的
 `GET /api/sandbox/agent/profile` 做启动/就绪检查。副本数固定为 1，更新策略为
@@ -220,6 +222,7 @@ bash deploy/agent-runner/dev.sh shell
 `tsx watch` 在容器中自动加载已同步的
 运行时源码变更；无源码变更时不重复触发重启。同步不覆盖 `/data`。锁文件变更会被拒绝，
 需要重新 `build`/`deploy`；`package.json` 变更也会被拒绝，Dockerfile 或入口脚本变更同样需要重建。
+修改 Runner 的 `openmotion/` 工作区或 npm 依赖后需要重建并部署镜像，`sync` 不会重新安装依赖或构建视频编辑器。
 Pod 重建后回到镜像内的源码版本，尚未重新构建的同步内容需要再执行一次 `sync`。
 不要把 `/opt/agent-runner` 当作 Agent 项目目录；Agent 项目放在 `/data/workspace`。
 

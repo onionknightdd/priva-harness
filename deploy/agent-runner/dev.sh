@@ -59,7 +59,7 @@ case "${1:-help}" in
     trap 'rm -f "$forward_log"' EXIT
     trap 'exit 130' INT
     while true; do
-      if "${KUBE[@]}" port-forward --address 127.0.0.1 deployment/agent-runner 18001:8001 19229:9229 2>"$forward_log"; then
+      if "${KUBE[@]}" port-forward --address 127.0.0.1 deployment/agent-runner 18001:8001 18002:8002 19229:9229 2>"$forward_log"; then
         break
       else
         result=$?

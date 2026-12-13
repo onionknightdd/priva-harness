@@ -34,6 +34,7 @@ export class MemorySessionMetadataRepository implements SessionMetadataRepositor
   async upsert(ref: SessionRef, patch: SessionMetadataPatch): Promise<SessionMetadataRecord> {
     const current = this.records.get(sessionRefKey(ref)) ?? emptySessionMetadata()
     assertRunMode(current.runMode, patch.runMode)
+    const motionReferences = patch.motionReferences ?? current.motionReferences
     const next: SessionMetadataRecord = {
       backgroundTasks: patch.backgroundTasks ?? current.backgroundTasks,
       flags: {
@@ -43,7 +44,8 @@ export class MemorySessionMetadataRepository implements SessionMetadataRepositor
       tags: patch.tags === undefined ? current.tags : [...patch.tags],
       addDirs: patch.addDirs === undefined ? current.addDirs : [...patch.addDirs],
       runMode: patch.runMode ?? current.runMode,
-        enabledPluginIds: patch.enabledPluginIds === undefined ? current.enabledPluginIds : [...patch.enabledPluginIds],
+      ...(motionReferences ? { motionReferences } : {}),
+      enabledPluginIds: patch.enabledPluginIds === undefined ? current.enabledPluginIds : [...patch.enabledPluginIds],
       recap: patch.recap === undefined ? current.recap : patch.recap,
       lastResponseModel: patch.lastResponseModel === undefined
         ? current.lastResponseModel

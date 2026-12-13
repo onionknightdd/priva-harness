@@ -1,3 +1,4 @@
+import { motionReference, type MotionReference } from '../../core/plugin/motion-tools.js'
 import { normalizeEnabledPluginIds } from '../../core/plugin/builtin-plugins.js'
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -29,6 +30,7 @@ export interface JsonSessionMetadataStoreOptions {
 }
 
 interface StoredSessionFlags {
+  readonly motionReferences?: readonly MotionReference[]
   readonly backgroundTasks?: readonly BackgroundTask[]
   readonly pinned?: boolean
   readonly archived?: boolean
@@ -95,6 +97,7 @@ export class JsonSessionMetadataStore implements SessionMetadataRepository {
       const key = sessionRefKey(ref)
       const current = recordFromDocument(document, key)
       assertRunMode(current.runMode, patch.runMode)
+      const motionReferences = patch.motionReferences ?? current.motionReferences
       const next: SessionMetadataRecord = {
         backgroundTasks: patch.backgroundTasks ?? current.backgroundTasks,
         flags: {
@@ -104,6 +107,7 @@ export class JsonSessionMetadataStore implements SessionMetadataRepository {
         tags: patch.tags === undefined ? current.tags : [...patch.tags],
         addDirs: patch.addDirs === undefined ? current.addDirs : [...patch.addDirs],
         runMode: patch.runMode ?? current.runMode,
+        ...(motionReferences ? { motionReferences } : {}),
         enabledPluginIds: patch.enabledPluginIds === undefined ? current.enabledPluginIds : [...patch.enabledPluginIds],
         recap: patch.recap === undefined ? current.recap : patch.recap,
         lastResponseModel: patch.lastResponseModel === undefined
@@ -237,6 +241,7 @@ function recordFromDocument(document: SessionMetadataDocument, key: string): Ses
     tags,
     addDirs,
     runMode,
+    ...(stored?.motionReferences ? { motionReferences: motionReference.array().parse(stored.motionReferences) } : {}),
     enabledPluginIds: normalizeEnabledPluginIds(stored?.enabledPluginIds),
     recap,
     lastResponseModel,
@@ -266,6 +271,7 @@ function writeRecord(
         archived: record.flags.archived,
         tags: [...record.tags],
         addDirs: [...record.addDirs],
+        ...(record.motionReferences ? { motionReferences: record.motionReferences } : {}),
         enabledPluginIds: [...record.enabledPluginIds],
         ...(record.runMode === null ? {} : { runMode: record.runMode }),
       },

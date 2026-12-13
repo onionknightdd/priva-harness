@@ -1,3 +1,5 @@
+import type { MotionService } from '../motion/motion-service.js'
+import { sentMotionReferences } from '../motion/workspace.js'
 import type { SessionConfiguration } from '../../core/event/agent-event.js'
 import type { BackgroundTask } from '../../core/resource/background-task.js'
 import { applyStreamFrame } from '../../core/thread/apply-stream-frame.js'
@@ -177,6 +179,7 @@ export class SessionService {
     | ((ref: SessionRef, spec?: ProviderRunSpec) => Promise<ContextUsage>)
     | undefined
 
+  readonly resources: { motion?: MotionService } = {}
   readonly runModes: SessionRunModes
 
   constructor(private readonly options: SessionServiceOptions) {
@@ -329,6 +332,30 @@ export class SessionService {
       recap: metadata.recap?.text ?? null,
       turns: metadata.recap?.turns ?? 0,
     }
+  }
+
+  async motionReferences(ref: SessionRef) {
+    return (await this.options.metadata.get(ref)).motionReferences ?? []
+  }
+
+  async recordMotionReferences(ref: SessionRef, text: string, cwd: string) {
+    const attached = await sentMotionReferences(text, async ({ projectId, directory, element }) => {
+      if (!this.resources.motion) throw new Error('Video workbench unavailable')
+      const workspace = directory ? { provider: 'standalone' as const, cwd: directory } : { provider: ref.provider, sessionId: ref.id, cwd }
+      try {
+        await this.resources.motion.call(workspace, 'get_project', { projectId, element: element.target, expectedRevision: element.revision })
+      } catch (error) {
+        if (error instanceof Error && /VERSION_CONFLICT|ELEMENT_NOT_UNIQUE|PROJECT_NOT_FOUND|ENOENT/u.test(error.message)) {
+          throw new SessionError('invalid-request', 'Video selection changed. Select the element again in the video workbench.')
+        }
+        throw error
+      }
+    })
+    if (!attached.length) return
+    const previous = await this.motionReferences(ref)
+    const references = new Map(previous.map(item => [item.projectId, item]))
+    for (const item of attached) references.set(item.projectId, item)
+    await this.options.metadata.upsert(ref, { motionReferences: [...references.values()] })
   }
 
   async delete(harness: ProviderId, sessionId: string): Promise<void> {

@@ -55,9 +55,15 @@ spec:
           ports:
             - name: http
               containerPort: 8001
+            - name: studio
+              containerPort: 8002
             - name: inspector
               containerPort: 9229
           env:
+            - name: PRIVA_STUDIO_PORT
+              value: "8002"
+            - name: PRIVA_STUDIO_PUBLIC_PORT
+              value: "18002"
             - name: COMPUTER_ALLOWED_ORIGINS
               value: http://127.0.0.1:15173,http://localhost:15173
           resources:

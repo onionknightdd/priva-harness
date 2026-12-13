@@ -48,6 +48,7 @@ import {
   resolveRuntimeHome,
   RUNTIME_HOME_ENV,
 } from './runtime-config.js'
+import { StudioGateway } from './infrastructure/motion/studio-gateway.js'
 import { buildHttpServer } from './transport/http/server.js'
 import { errorMessage } from './core/util/errors.js'
 
@@ -159,6 +160,7 @@ export async function startServer(): Promise<void> {
     cacheDirectory: join(runtimeConfig.runtimeHome, 'pointcloud-cache'), assets: modelAssets, files: fileSystem,
   })
   const server = buildHttpServer({
+    motion: new StudioGateway(),
     ...(computer === undefined ? {} : { computer }),
     resourceService,
     modelAssets,
