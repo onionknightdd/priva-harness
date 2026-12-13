@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { registerHooks } from "node:module"
 import { after, test } from "node:test"
 import { JSDOM } from "jsdom"
 
@@ -17,7 +18,15 @@ dom.window.HTMLElement.prototype.getAnimations = () => []
 Object.assign(globalThis, { ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } })
 dom.window.Range.prototype.getBoundingClientRect = () => new DOMRect(10, 10, 100, 20)
 dom.window.Range.prototype.getClientRects = () => Object.assign([new DOMRect(10, 10, 100, 20)], { item: (index: number) => index === 0 ? new DOMRect(10, 10, 100, 20) : null })
-after(() => dom.window.close())
+// The composer renders the same Vite-backed file icons as the model selector.
+const hooks = registerHooks({
+  load(url, context, nextLoad) {
+    const result = nextLoad(url, context)
+    if (url.endsWith("/file-type-icon.tsx")) return { ...result, source: `import.meta.env = { DEV: false, BASE_URL: "/" };\n${result.source}` }
+    return result
+  },
+})
+after(() => { hooks.deregister(); dom.window.close() })
 
 const React = await import("react")
 const { act, createRef, useState } = React
@@ -27,7 +36,7 @@ const { ComposerEditor } = await import("../../../src/features/agent-message/com
 const { MessageSelectionContent } = await import("../../../src/features/agent-message/components/message-selection-quote.tsx")
 const { MessageSelectionActions } = await import("../../../src/features/agent-message/components/message-selection-actions.tsx")
 const { QuoteSelectable } = await import("../../../src/features/agent-message/components/quote-selectable.tsx")
-const { formatMessageSelection, parseMessageSelections } = await import("../../../src/features/agent-message/message-select-action.ts")
+const { appendMotionDraft, formatMessageSelection, parseMessageSelections } = await import("../../../src/features/agent-message/message-select-action.ts")
 const { default: i18n } = await import("../../../src/i18n/index.ts")
 await i18n.changeLanguage("zh-CN")
 import type { ComposerEditorHandle } from "../../../src/features/agent-message/components/composer-editor.tsx"
@@ -147,6 +156,68 @@ test("the mounted editor inserts inline nodes, deletes by button/Backspace and r
   } finally { await editor.unmount() }
 })
 
+test("two video elements render independent timecoded badges and removal keeps the other target", async () => {
+  const projectId = crypto.randomUUID()
+  const item = (id: string) => ({ projectId, title: "示例", element: {
+    target: { path: "index.html", id }, seconds: 6.234, label: id, revision: "a".repeat(64),
+  } })
+  const draft = appendMotionDraft("上移 ", item("标题"))
+  const editor = await mountEditor(draft)
+  try {
+    await editor.update(appendMotionDraft(draft, item("副标题")))
+    const badges = editor.input.querySelectorAll("[data-motion-element-reference]")
+    assert.equal(badges.length, 2)
+    assert.equal(badges[1].textContent, "副标题00:06.2")
+    await act(async () => badges[0].querySelector<HTMLButtonElement>("button")!.click())
+    assert.equal(editor.draft(), appendMotionDraft("上移 ", item("副标题")))
+  } finally { await editor.unmount() }
+})
+
+test("an appended project is one removable badge, including on undo, paste, and read-only history", async () => {
+  const project = { projectId: crypto.randomUUID(), title: "产品宣传", directory: "/workspace/private" }
+  const source = appendMotionDraft("前文 ", project)
+  const editor = await mountEditor("前文 ")
+  const host = document.body.appendChild(document.createElement("div"))
+  const root = createRoot(host)
+  try {
+    await editor.update(source)
+    assert.equal(document.activeElement, editor.input)
+    const badge = editor.input.querySelector("[data-motion-project-reference]")!
+    assert.ok(badge.querySelector('[data-slot="motion-project-icon"][aria-hidden="true"]'))
+    assert.equal(editor.input.textContent, "前文 产品宣传")
+    assert.equal(badge.closest<HTMLElement>(".composer-selection-node")?.contentEditable, "false")
+    assert.ok(editor.input.querySelector(".composer-selection-node + wbr"), "the line-end caret gets a text-height anchor")
+    assert.equal(editor.draft(), source)
+    await key(editor.input, "Backspace", { keyCode: 8 })
+    assert.equal(editor.draft(), "前文 ")
+    assert.equal(editor.input.querySelector("wbr"), null)
+    await key(editor.input, "z", { ctrlKey: true, keyCode: 90 })
+    assert.equal(editor.draft(), source)
+    await act(async () => editor.input.querySelector<HTMLButtonElement>('button[aria-label="移除视频工程「产品宣传」的引用"]')!.click())
+    assert.equal(editor.draft(), "前文 ")
+    await act(async () => editor.input.dispatchEvent(clipboard("paste", appendMotionDraft("", project) + " 后文").event))
+    assert.equal(editor.input.textContent, "前文 产品宣传 后文")
+    assert.equal(editor.input.querySelector("wbr"), null)
+    await key(editor.input, "a", { ctrlKey: true, keyCode: 65 })
+    const copied = clipboard("copy")
+    await act(async () => editor.input.dispatchEvent(copied.event))
+    assert.equal(copied.data.get("text/plain"), source + " 后文")
+    await act(async () => root.render(<MessageSelectionContent content={editor.draft().trim()} />))
+    assert.equal(host.textContent, editor.input.textContent)
+    assert.equal(host.querySelectorAll("[data-motion-project-reference]").length, 1)
+    assert.ok(host.querySelector('[data-slot="motion-project-icon"]'))
+    assert.equal(host.querySelector("wbr"), null)
+    assert.equal(host.querySelector("button"), null)
+    await editor.update("")
+    await key(editor.input, "z", { ctrlKey: true, keyCode: 90 })
+    assert.equal(editor.input.textContent, "")
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+    await editor.unmount()
+  }
+})
+
 test("plain-text paste, selection replacement and copy/cut preserve reference metadata", async () => {
   const editor = await mountEditor("remove me")
   try {
@@ -241,6 +312,19 @@ test("Shift+Enter inserts a newline, IME Enter is ignored, and external send cle
     await key(editor.input, "z", { ctrlKey: true, keyCode: 90 })
     assert.equal(editor.input.textContent, "")
     assert.equal(editor.input.dataset.empty, "true")
+  } finally { await editor.unmount() }
+})
+
+test("appending an OpenMotion brief preserves the draft and its quote through undo", async () => {
+  const source = `视频要求 \n\n${formatMessageSelection(quote)}\n\n 保留原音`
+  const editor = await mountEditor(source)
+  try {
+    await editor.update(source + "\n请用 OpenMotion 制作产品宣传片")
+    assert.match(editor.input.textContent ?? "", /保留原音\s*请用 OpenMotion 制作产品宣传片/)
+    assert.equal(editor.input.querySelectorAll("[data-message-selection-quote]").length, 1)
+    await key(editor.input, "z", { ctrlKey: true, keyCode: 90 })
+    assert.equal(editor.draft(), source)
+    assert.equal(editor.input.querySelectorAll("[data-message-selection-quote]").length, 1)
   } finally { await editor.unmount() }
 })
 

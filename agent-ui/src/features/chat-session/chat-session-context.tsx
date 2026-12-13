@@ -45,6 +45,8 @@ export type SessionListValue = Omit<
 >
 
 export type ActiveSessionValue = {
+  /** Stable while a draft acquires its first session ID. */
+  conversationKey: number
   runMode: SessionRunMode
   runModeLocked: boolean
   activeSession: SessionInfo | null
@@ -162,6 +164,7 @@ export function ChatSessionProvider({
   }, [])
   const [runCwd, setRunCwd] = React.useState("")
   const [runSessionId, setRunSessionId] = React.useState<string | null>(null)
+  const [conversationKey, changeConversation] = React.useReducer((key: number) => key + 1, 0)
   const [forking, setForking] = React.useState(false)
   const [forkError, setForkError] = React.useState<string | null>(null)
   const skipTranscriptLoadRef = React.useRef(false)
@@ -196,6 +199,7 @@ export function ChatSessionProvider({
   }, [])
 
   const closeSession = React.useCallback(() => {
+    changeConversation()
     skipTranscriptLoadRef.current = false
     viewedSessionIdRef.current = null
     setDraftRunModeState("agent")
@@ -211,6 +215,7 @@ export function ChatSessionProvider({
 
   const startNewChat = React.useCallback(
     (cwd?: string) => {
+      changeConversation()
       skipTranscriptLoadRef.current = false
       viewedSessionIdRef.current = null
       setDraftRunModeState("agent")
@@ -240,6 +245,7 @@ export function ChatSessionProvider({
   }, [])
 
   React.useEffect(() => {
+    changeConversation()
     skipTranscriptLoadRef.current = false
     viewedSessionIdRef.current = null
     setDraftRunModeState("agent")
@@ -346,6 +352,7 @@ export function ChatSessionProvider({
     if (viewedSessionIdRef.current === session.sessionId) {
       return
     }
+    changeConversation()
     skipTranscriptLoadRef.current = false
     viewedSessionIdRef.current = session.sessionId
     setForkError(null)
@@ -412,6 +419,7 @@ export function ChatSessionProvider({
           ...(upToMessageId === undefined ? {} : { upToMessageId }),
         })
 
+        changeConversation()
         skipTranscriptLoadRef.current = true
         viewedSessionIdRef.current = created.sessionId
         setThreadMessages(kept)
@@ -572,6 +580,7 @@ export function ChatSessionProvider({
 
   const activeValue = React.useMemo<ActiveSessionValue>(
     () => ({
+      conversationKey,
       activeSession,
       runCwd,
       runSessionId,
@@ -585,6 +594,7 @@ export function ChatSessionProvider({
     [
       activeSession,
       canFork,
+      conversationKey,
       forkError,
       forking,
       highlightedSessionId,

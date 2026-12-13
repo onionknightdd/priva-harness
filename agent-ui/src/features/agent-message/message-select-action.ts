@@ -1,5 +1,7 @@
 import { parseMarkdownIntoBlocks } from "streamdown"
 
+import { motionReferenceSchema, type Reference as MotionReference } from "../workspace/motion/api"
+import type { MotionDraft } from "../workspace/workspace-motion-context"
 import { fileAnnotationLabel, formatFileAnnotation, parseFileAnnotationBlock, type FileAnnotation } from "./file-annotation"
 
 export type MessageSelection = {
@@ -11,6 +13,34 @@ export type MessageSelectionPart =
   | { type: "text"; text: string }
   | { type: "selection"; selection: MessageSelection }
   | { type: "file_annotation"; annotation: FileAnnotation }
+  | { type: "motion_project"; project: MotionReference }
+
+export type MessageReference = Exclude<MessageSelectionPart, { type: "text" }>
+
+const motionPrefix = "[OpenMotion] "
+
+export function appendMotionDraft(draft: string, item: MotionDraft) {
+  if (typeof item === "string") return draft ? draft + "\n" + item : item
+  if (Array.isArray(item)) {
+    // Each comment owns a reference, even when two comments target the same frame.
+    return draft + item.map(({ project, question }) => serializeMessageSelections([
+      { type: "motion_project", project }, { type: "text", text: question ? "\n" + question : "" },
+    ])).join("\n\n")
+  }
+  const parts = parseMessageSelections(draft)
+  const existing = parts.find(part => part.type === "motion_project" &&
+    part.project.projectId === item.projectId && part.project.directory === item.directory &&
+    part.project.element?.seconds === item.element?.seconds &&
+    part.project.element?.target.path === item.element?.target.path &&
+    part.project.element?.target.hfId === item.element?.target.hfId &&
+    part.project.element?.target.id === item.element?.target.id &&
+    part.project.element?.target.className === item.element?.target.className)
+  if (existing?.type === "motion_project") {
+    existing.project = item
+    return serializeMessageSelections(parts)
+  }
+  return draft + serializeMessageSelections([{ type: "motion_project", project: item }])
+}
 
 export function formatMessageSelection(selection: MessageSelection) {
   // A selected code example may itself contain Markdown fences.
@@ -21,27 +51,48 @@ export function formatMessageSelection(selection: MessageSelection) {
 }
 
 export function serializeMessageSelections(parts: readonly MessageSelectionPart[]) {
-  return parts.map((part) => part.type === "text" ? part.text : `\n\n${part.type === "selection"
-    ? formatMessageSelection(part.selection)
-    : formatFileAnnotation(part.annotation)}\n\n`).join("")
+  return parts.map((part) => {
+    switch (part.type) {
+      case "text": return part.text
+      case "selection": return `\n\n${formatMessageSelection(part.selection)}\n\n`
+      case "file_annotation": return `\n\n${formatFileAnnotation(part.annotation)}\n\n`
+      case "motion_project": return `\n\n${motionPrefix}${JSON.stringify(motionReferenceSchema.parse(part.project))}\n\n`
+    }
+  }).join("")
+}
+
+function parseReferenceBlock(block: string): MessageReference | null {
+  if (block.startsWith(motionPrefix + "{")) {
+    if (/[\r\n]/.test(block.trimEnd())) return null
+    let value: unknown
+    try { value = JSON.parse(block.slice(motionPrefix.length)) }
+    catch (error) { if (error instanceof SyntaxError) return null; throw error }
+    const result = motionReferenceSchema.safeParse(value)
+    return result.success ? { type: "motion_project", project: result.data } : null
+  }
+  const selection = parseSelectionBlock(block)
+  if (selection) return { type: "selection", selection }
+  const annotation = parseFileAnnotationBlock(block)
+  return annotation ? { type: "file_annotation", annotation } : null
 }
 
 export function parseMessageSelections(content: string): MessageSelectionPart[] {
-  if (!content.includes("message_select_action") && !content.includes("file_annotation")) return content ? [{ type: "text", text: content }] : []
+  if (!content.includes("message_select_action") && !content.includes("file_annotation") && !content.includes(motionPrefix)) {
+    return content ? [{ type: "text", text: content }] : []
+  }
 
   const parts: MessageSelectionPart[] = []
   let pendingText = ""
   let separatorRemaining = 0
   for (const block of parseMarkdownIntoBlocks(content)) {
-    const selection = parseSelectionBlock(block)
-    const annotation = selection ? null : parseFileAnnotationBlock(block)
-    if (selection || annotation) {
+    const reference = parseReferenceBlock(block)
+    if (reference) {
       // The serializer supplies two newlines on each side solely to delimit
       // the wire format. Extra newlines still belong to the user's text.
       pendingText = pendingText.replace(/\n{1,2}$/, "")
       if (pendingText) parts.push({ type: "text", text: pendingText })
       pendingText = ""
-      parts.push(selection ? { type: "selection", selection } : { type: "file_annotation", annotation: annotation! })
+      parts.push(reference)
       separatorRemaining = 2
     } else {
       let text = block
@@ -65,10 +116,26 @@ function parseSelectionBlock(block: string): MessageSelection | null {
   return { messageRole: match[2] as MessageSelection["messageRole"], selectedText: match[3] }
 }
 
+function partDisplayText(part: MessageSelectionPart) {
+  switch (part.type) {
+    case "text": return part.text
+    case "selection": return `"${messageSelectionPreview(part.selection.selectedText)}"`
+    case "file_annotation": return fileAnnotationLabel(part.annotation)
+    case "motion_project": return part.project.element?.label ?? part.project.title
+  }
+}
+
 export function messageSelectionDisplayText(parts: readonly MessageSelectionPart[]) {
-  return parts.map((part) => part.type === "text" ? part.text : part.type === "selection"
-    ? `"${messageSelectionPreview(part.selection.selectedText)}"`
-    : fileAnnotationLabel(part.annotation)).join("")
+  return parts.map(partDisplayText).join("")
+}
+
+// Plain-text surfaces have no inline nodes. Keep the project directory and
+// ID out of conversation titles and the message navigator.
+export function motionMessagePreview(text: string) {
+  if (!text.includes(motionPrefix)) return text
+  const parts = parseMessageSelections(text)
+  if (!parts.some(part => part.type === "motion_project")) return text
+  return parts.map(part => partDisplayText(part).trim()).filter(Boolean).join(" ")
 }
 
 const selectionCharacters = new Intl.Segmenter(undefined, { granularity: "grapheme" })

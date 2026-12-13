@@ -8,6 +8,7 @@ import { ExpandableTabs } from "@/components/motion/expandable-tabs"
 import { WorkspaceWhiteboardView } from "./views/workspace-whiteboard-view"
 import { WorkspaceWorkflowView } from "./views/workspace-workflow-view"
 import { WorkspaceFileView } from "./views/workspace-file-view"
+import { WorkspaceMotionView } from "./views/workspace-motion-view"
 import { WorkspaceComputerView } from "./views/workspace-computer-view"
 import { WorkspacePlaceholderView } from "./views/workspace-placeholder-view"
 import {
@@ -25,6 +26,7 @@ function WorkspaceModuleContent({
 }) {
   if (moduleId === "tasks") return <WorkspaceWorkflowView />
   if (moduleId === "whiteboard") return <WorkspaceWhiteboardView />
+  if (moduleId === "motion") return <WorkspaceMotionView />
   if (moduleId === "computer") return <WorkspaceComputerView />
   if (moduleId === "files") {
     return (
@@ -61,7 +63,7 @@ export function WorkspaceTabs({
         return {
           id: module.id,
           disabled: module.disabled,
-          keepMounted: module.id === "files",
+          keepMounted: module.id === "files" || module.id === "motion",
           label: module.disabled ? `${label} (${t("common.comingSoon")})` : label,
           icon: <Icon aria-hidden="true" />,
           content: (

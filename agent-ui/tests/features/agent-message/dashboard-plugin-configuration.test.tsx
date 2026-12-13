@@ -86,8 +86,9 @@ async function mount(options: { enabled?: boolean; harness?: "claude" | "pi"; dr
   const host = document.body.appendChild(document.createElement("div"))
   const root = createRoot(host)
   let state!: ReturnType<typeof useAgentMessage>
+  const previews: { projectId: string; sessionId: string }[] = []
   function Probe() {
-    state = useMessage()
+    state = useMessage({ onMotionPreview: (projectId, sessionId) => previews.push({ projectId, sessionId }) })
     return <button aria-pressed={state.dashboardEnabled} onClick={() => state.setDashboardEnabled(!state.dashboardEnabled)}>Dashboard</button>
   }
   const render = () => root.render(<React.StrictMode><AgentPreferencesProvider><Probe /></AgentPreferencesProvider></React.StrictMode>)
@@ -101,7 +102,7 @@ async function mount(options: { enabled?: boolean; harness?: "claude" | "pi"; dr
   })
   return {
     state: () => state,
-    socket,
+    socket, previews,
     button: () => host.querySelector("button")!,
     stored: () => JSON.parse(dom.window.localStorage.getItem(AGENT_PREFERENCES_STORAGE_KEY)!).enabledPluginIds.includes("agent-dashboard"),
     toggle: async () => { await act(async () => host.querySelector("button")!.click()) },
@@ -302,6 +303,57 @@ test("Computer Use loads beside the dashboard after the runner confirms, and can
     assert.deepEqual(stored(), ["agent-dashboard", "computer-use"])
     await act(async () => view.state().setComputerUseEnabled(false))
     assert.deepEqual(view.socket!.configurations()[1]?.enabledPluginIds, ["agent-dashboard"])
+  } finally { await view.close() }
+})
+
+for (const harness of ["claude", "pi"] as const) {
+  test(`${harness} opens a completed OpenMotion preview only for a live tool request`, async () => {
+    const view = await mount({ harness })
+    try {
+      const projectId = crypto.randomUUID()
+      const tool = { id: "preview", name: "mcp__openmotion__openmotion_open_preview", input: { projectId } }
+      await view.reply({ type: "run.started", runId: "cut" })
+      await view.reply({ type: "tool.started", runId: "cut", ...tool })
+      assert.deepEqual(view.previews, [])
+      await view.reply({ type: "tool.completed", runId: "cut", ...tool, ok: true })
+      await view.reply({ type: "tool.completed", runId: "cut", ...tool, ok: true, replay: true })
+      assert.deepEqual(view.previews, [{ projectId, sessionId: "session" }])
+    } finally { await view.close() }
+  })
+}
+
+test("OpenMotion waits for confirmation and appends a template to the chat draft without sending", async () => {
+  const view = await mount({ enabled: true })
+  try {
+    await act(async () => view.state().setMotionEnabled(true))
+    const [request] = view.socket!.configurations()
+    assert.deepEqual(request?.enabledPluginIds, ["agent-dashboard", "openmotion"])
+    assert.equal(view.state().motionEnabled, false)
+    await view.reply({ type: "session.config", requestId: request!.requestId, config: { ...config, enabledPluginIds: request!.enabledPluginIds } })
+    assert.equal(view.state().motionEnabled, true)
+    await act(async () => view.state().setDraft("Original"))
+    await act(async () => view.state().appendDraft("Product promo"))
+    assert.equal(view.state().draft, "Original\nProduct promo")
+    assert.equal(view.socket!.sent.some(frame => frame.type === "run.start"), false)
+    await act(async () => view.state().setMotionEnabled(false))
+    assert.deepEqual(view.socket!.configurations()[1]?.enabledPluginIds, ["agent-dashboard"])
+  } finally { await view.close() }
+})
+
+test("only a sent draft carries the standalone project to the agent", async () => {
+  const view = await mount()
+  try {
+    await view.reply({ type: "session.snapshot", config: { ...config, enabledPluginIds: ["openmotion"] }, tasks: [], messages: [] })
+    const project = { projectId: crypto.randomUUID(), title: "Demo", directory: "/media/test" }
+    await act(async () => view.state().appendDraft(project))
+    assert.equal(view.socket!.sent.some(frame => frame.type === "run.start"), false)
+    await act(async () => view.state().setDraft(view.state().draft + "Trim the intro"))
+    await act(async () => view.state().submit())
+    const start = view.socket!.sent.find(frame => frame.type === "run.start")!
+    assert.equal(start.text, `[OpenMotion] ${JSON.stringify(project)}\n\nTrim the intro`)
+    assert.deepEqual(start.enabledPluginIds, ["openmotion"])
+    assert.equal(view.state().draft, "")
+    await view.reply({ type: "run.completed", runId: start.runId })
   } finally { await view.close() }
 })
 

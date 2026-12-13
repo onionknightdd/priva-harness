@@ -18,12 +18,13 @@ type HarnessContextValue = {
 const [HarnessContextProvider, useHarnessContext] =
   getStrictContext<HarnessContextValue>("Harness")
 
-export function HarnessProvider({ children }: { children: React.ReactNode }) {
+export function HarnessProvider({ children, initialHarness }: { children: React.ReactNode; initialHarness?: RunHarnessId }) {
   const { defaultHarness, lastHarnessId, setLastHarnessId } =
     useAgentPreferences()
   const [harnessId, setHarnessIdState] = React.useState<HarnessId>(() =>
-    resolveHarnessId(defaultHarness, lastHarnessId)
+    initialHarness ?? resolveHarnessId(defaultHarness, lastHarnessId)
   )
+  const previousDefault = React.useRef(defaultHarness)
 
   const setHarnessId = React.useCallback(
     (id: HarnessId) => {
@@ -37,6 +38,8 @@ export function HarnessProvider({ children }: { children: React.ReactNode }) {
   )
 
   React.useEffect(() => {
+    if (previousDefault.current === defaultHarness) return
+    previousDefault.current = defaultHarness
     if (defaultHarness === "last-used") {
       return
     }

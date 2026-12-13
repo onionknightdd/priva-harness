@@ -1,6 +1,7 @@
 import { textFromBlocks, type AgentThreadMessage } from "./agent-message-data"
 import { AGENT_CHAT_HEADER_HEIGHT } from "./agent-chat-layout"
 import type { MessageAttachment } from "./message-attachment"
+import { motionMessagePreview } from "./message-select-action"
 import { userMessageSurface } from "./slash-command-envelope"
 import type { ThreadTurn } from "./thread-turns"
 
@@ -124,7 +125,7 @@ export function isUserMessageBubble(message: AgentThreadMessage): boolean {
 function userRailLabel(content: string, attachments?: readonly MessageAttachment[]): string {
   const text = content.trim()
   const names = (attachments ?? []).map((file) => file.name).filter((name) => name !== "")
-  return collapseRailText(text || names.join(", "))
+  return collapseRailText(text ? motionMessagePreview(text) : names.join(", "))
 }
 
 function assistantPreviewText(message: AgentThreadMessage): string {

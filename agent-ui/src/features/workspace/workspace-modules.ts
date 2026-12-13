@@ -1,4 +1,5 @@
 import {
+  FilmIcon,
   FilesIcon,
   PanelsTopLeftIcon,
   ListTodoIcon,
@@ -13,6 +14,7 @@ export const WORKSPACE_MODULE_IDS = [
   "files",
   "whiteboard",
   "computer",
+  "motion",
   "terminal",
   "artifacts",
 ] as const
@@ -43,6 +45,7 @@ export const WORKSPACE_MODULES: WorkspaceModule[] = [
     labelKey: "workspace.home.computer",
     icon: MonitorIcon,
   },
+  { id: "motion", labelKey: "workspace.home.motion", icon: FilmIcon },
   {
     id: "terminal",
     labelKey: "workspace.home.terminal",

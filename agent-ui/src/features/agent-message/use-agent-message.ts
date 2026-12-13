@@ -2,7 +2,7 @@ import { updateInteractions, type InteractionRequest, type InteractionResponse }
 import * as React from "react"
 import { useTranslation } from "react-i18next"
 import { useTheme } from "next-themes"
-import { COMPUTER_USE_PLUGIN_ID, DASHBOARD_PLUGIN_ID } from "@/features/settings/agent-preferences"
+import { OPENMOTION_PLUGIN_ID, COMPUTER_USE_PLUGIN_ID, DASHBOARD_PLUGIN_ID } from "@/features/settings/agent-preferences"
 import { useAgentPreferences } from "@/features/settings/agent-preferences-context"
 import { useSessionView } from './session-view-context'
 import {
@@ -28,12 +28,15 @@ import { applyThreadStreamFrame, mergeSnapshotMessages, type StreamFrame } from 
 import { updatePromptSuggestion, type PromptSuggestion } from "./prompt-suggestion"
 import { baseModelReference, DEFAULT_CONTEXT_WINDOW, type ContextWindow } from "./model-context"
 import { isLiveCuaAppSelection } from "./computer-tool-data"
+import { createMotionNavigation } from "./motion-tools"
+import type { MotionDraft } from "../workspace/workspace-motion-context"
+import { appendMotionDraft } from "./message-select-action"
 import { createLiveWhiteboardNavigation, type WhiteboardNavigation } from "./live-whiteboard-navigation"
 import { restoreUiActionMessage } from "./ui-action"
 
 const AWAITING_NATIVE_EFFORT_LEVELS: readonly AgentRunEffort[] = []
 
-export function useAgentMessage({ onComputerToolStarted, onWhiteboardToolActivity }: { onComputerToolStarted?: () => void; onWhiteboardToolActivity?: (activity: WhiteboardNavigation & { sessionId: string | null; cwd: string }) => void } = {}) {
+export function useAgentMessage({ onComputerToolStarted, onMotionPreview, onWhiteboardToolActivity }: { onMotionPreview?: (projectId: string, sessionId: string) => void; onComputerToolStarted?: () => void; onWhiteboardToolActivity?: (activity: WhiteboardNavigation & { sessionId: string | null; cwd: string }) => void } = {}) {
   const { t } = useTranslation()
   const { resolvedTheme } = useTheme()
   const { preserveViewForSession, setView } = useSessionView()
@@ -77,6 +80,7 @@ export function useAgentMessage({ onComputerToolStarted, onWhiteboardToolActivit
   const hasSnapshotRef = React.useRef(false)
   const nativeConfigRef = React.useRef<string | undefined>(undefined)
   const latestConfigRef = React.useRef<StreamFrame["config"]>(undefined)
+  const motionNavigation = React.useRef(createMotionNavigation())
   const whiteboardNavigation = React.useRef(createLiveWhiteboardNavigation())
   const pendingCuaCalls = React.useRef(new Set<string>())
   const configurationRequestRef = React.useRef<string | undefined>(undefined)
@@ -98,6 +102,8 @@ export function useAgentMessage({ onComputerToolStarted, onWhiteboardToolActivit
     if (isLiveCuaAppSelection(frame, pendingCuaCalls.current)) onComputerToolStarted?.()
     setInteractions((current) => updateInteractions(current, frame))
     const id = frame.sessionId ?? connectionRef.current?.sessionId
+    const project = motionNavigation.current(frame, id)
+    if (project && id) onMotionPreview?.(project, id)
     const whiteboardCwd = frame.config?.cwd ?? latestConfigRef.current?.cwd ?? runCwd
     const whiteboardActivity = whiteboardNavigation.current.receive(frame, whiteboardCwd, id)
     if (whiteboardActivity && id) onWhiteboardToolActivity?.({ ...whiteboardActivity, sessionId: id, cwd: whiteboardCwd })
@@ -204,6 +210,7 @@ export function useAgentMessage({ onComputerToolStarted, onWhiteboardToolActivit
         hasSnapshotRef.current = true
         setMessages((current) => current.filter((message) => pendingIdsRef.current.has(message.id) || pendingIdsRef.current.has(message.id.replace(/:user$/, ''))))
         setInteractions([])
+        motionNavigation.current = createMotionNavigation()
         whiteboardNavigation.current.reset()
         pendingCuaCalls.current.clear()
         setSuggestion(null)
@@ -226,6 +233,7 @@ export function useAgentMessage({ onComputerToolStarted, onWhiteboardToolActivit
     hasSnapshotRef.current = false
     nativeConfigRef.current = undefined
     latestConfigRef.current = undefined
+    motionNavigation.current = createMotionNavigation()
     whiteboardNavigation.current.reset()
     pendingCuaCalls.current.clear()
     configurationRequestRef.current = undefined
@@ -384,6 +392,7 @@ export function useAgentMessage({ onComputerToolStarted, onWhiteboardToolActivit
     synchronizeSelection(modelReference, effort, contextWindow, nextPluginIds)
   }, [sessionReady, enabledPluginIds, storeEnabledPluginIds, modelReference, runHarnessId, runSessionId, synchronizeSelection, effort, contextWindow, t])
   const changeDashboardEnabled = React.useCallback((next: boolean) => changePluginEnabled(DASHBOARD_PLUGIN_ID, next), [changePluginEnabled])
+  const changeMotionEnabled = React.useCallback((next: boolean) => changePluginEnabled(OPENMOTION_PLUGIN_ID, next), [changePluginEnabled])
   const changeComputerUseEnabled = React.useCallback((next: boolean) => changePluginEnabled(COMPUTER_USE_PLUGIN_ID, next), [changePluginEnabled])
   const changeModelReference = React.useCallback((model: string | null, source?: "user", nextEffort = effort) => {
     const reference = model === null ? null : baseModelReference(model)
@@ -447,9 +456,13 @@ export function useAgentMessage({ onComputerToolStarted, onWhiteboardToolActivit
     setDraft(value)
     dismissPromptSuggestion()
   }, [dismissPromptSuggestion])
+  const appendDraft = React.useCallback((item: MotionDraft) => {
+    setDraft(current => appendMotionDraft(current, item))
+    dismissPromptSuggestion()
+  }, [dismissPromptSuggestion])
   const isStreaming = activeRunId !== null || messages.some((message) => message.status === "streaming")
   return {
-    interactions, respondPermission, composerAttachments, draft, messages, contextUsage, modelReference, effort,
+    interactions, respondPermission, composerAttachments, draft, appendDraft, messages, contextUsage, modelReference, effort,
     // Existing sessions wait for their native configuration instead of changing
     // the TUI based on the profile catalog while reconnecting.
     effortLevels: runSessionId ? effortLevels ?? AWAITING_NATIVE_EFFORT_LEVELS : effortLevels,
@@ -461,6 +474,7 @@ export function useAgentMessage({ onComputerToolStarted, onWhiteboardToolActivit
     modelReady: Boolean(modelReference && runHarnessId), slashCommand, setDraft: updateDraft, setSlashCommand,
     setModelReference: changeModelReference, setEffort: changeEffort, setContextWindow: changeContextWindow,
     enabledPluginIds: selectedPluginIds, dashboardEnabled: selectedPluginIds.includes(DASHBOARD_PLUGIN_ID), setDashboardEnabled: changeDashboardEnabled,
+    motionEnabled: selectedPluginIds.includes(OPENMOTION_PLUGIN_ID), setMotionEnabled: changeMotionEnabled,
     computerUseEnabled: selectedPluginIds.includes(COMPUTER_USE_PLUGIN_ID), setComputerUseEnabled: changeComputerUseEnabled, sendFollowUp, submit, stop,
   }
 }

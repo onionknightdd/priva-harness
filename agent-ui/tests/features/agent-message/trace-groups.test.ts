@@ -58,7 +58,7 @@ test("image details reuse a parsed Read until its output changes", () => {
 })
 
 test("special displays are independent, hidden tools do not break visible runs", () => {
-  const tools = ["Agent", "Task", "Workflow", "Canvas", "visualize", "whiteboard_read", "AskUserQuestion"]
+  const tools = ["Agent", "Task", "Workflow", "Canvas", "visualize", "mcp__openmotion__openmotion_open_preview", "whiteboard_read", "AskUserQuestion"]
   assert.deepEqual(rows(tools.map((name, i) => tool(i, name))), tools)
   assert.deepEqual(rows([tool(0, "Bash"), tool(1, "StructuredOutput"), tool(2, "TaskUpdate"), tool(3, "Read")]), [["tools", "Bash", "Read"]])
 })

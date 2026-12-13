@@ -6,6 +6,7 @@ import { fileReadView, isImageFilePath } from "./file-read-view"
 import { imageToolInput, imageToolString } from "./image-tool-data"
 import { isImageEditTool, isImageGenTool, isImageReadTool } from "./image-tools"
 import { isQuestionTool } from "./interaction-data"
+import { isMotionPreview } from "./motion-tools"
 import { isTaskBoardTool } from "./task-plan"
 import { isReadTool, isStructuredOutputTool } from "./tool-activity"
 import { isVisualizeTool } from "./visualize-jsx"
@@ -28,7 +29,7 @@ function groupKind(block: TraceTool): TraceGroup["kind"] | undefined {
   const name = block.name.trim().toLowerCase()
   if (name === "skill" || name === "codemode" || isAgentTool(name) || isWorkflowTool(name) ||
     isQuestionTool(name) || block.tool?.backgroundTask || isCanvasTool(name) || whiteboardToolKind(name) ||
-    isVisualizeTool(name) || isImageGenTool(name) || isImageEditTool(name)) return
+    isMotionPreview(name) || isVisualizeTool(name) || isImageGenTool(name) || isImageEditTool(name)) return
   if (isImageReadTool(name)) return "images"
   if (isReadTool(name)) {
     if (isImageFilePath(traceFilePath(block))) return "images"

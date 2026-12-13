@@ -43,6 +43,12 @@ function entriesFor(messages: AgentThreadMessage[]) {
 }
 
 describe("userMessageRailEntries", () => {
+  it("displays a video project name without the wire marker or directory", () => {
+    const project = { projectId: crypto.randomUUID(), title: "Teaser", directory: "/workspace/private" }
+    const [entry] = entriesFor([message("u", "user", `[OpenMotion] ${JSON.stringify(project)}`)])
+    assert.equal(entry.label, project.title)
+  })
+
   it("indexes user bubbles and keeps their turn index", () => {
     const leading = message("a0", "assistant", "earlier")
     const first = message("u1", "user", "one")

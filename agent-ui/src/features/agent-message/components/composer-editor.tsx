@@ -3,18 +3,21 @@ import { createPortal } from "react-dom"
 import { Slice } from "prosemirror-model"
 import { closeHistory } from "prosemirror-history"
 import { TextSelection } from "prosemirror-state"
-import { EditorView, type NodeViewConstructor } from "prosemirror-view"
+import { Decoration, DecorationSet, EditorView, type NodeViewConstructor } from "prosemirror-view"
 import { useTranslation } from "react-i18next"
 
 import { cn } from "@/lib/utils"
 
 import { isImageAttachment } from "../composer-attachments"
-import { composerDocument, createComposerState, insertFileAnnotations, insertMessageSelection, serializeComposerContent } from "../composer-editor-state"
+import { composerDocument, composerReference, createComposerState, insertFileAnnotations, insertMessageSelection, serializeComposerContent } from "../composer-editor-state"
 import type { FileAnnotation, FileAnnotationInput } from "../file-annotation"
 import { mentionTriggerFromState, mentionTriggersEqual, type MentionTrigger } from "../composer-mention"
-import type { MessageSelection, MessageSelectionPart } from "../message-select-action"
-import { FileAnnotationReference } from "./file-annotation-reference"
-import { MessageSelectionQuote } from "./message-selection-quote"
+import type { MessageReference, MessageSelection } from "../message-select-action"
+import { MessageReferenceView } from "./message-selection-quote"
+
+function caretAnchor() {
+  return document.createElement("wbr")
+}
 
 export type ComposerEditorHandle = {
   focus: (atEnd?: boolean) => void
@@ -26,7 +29,7 @@ export type ComposerEditorHandle = {
 
 type ReferencePortal = {
   dom: HTMLElement
-  part: Exclude<MessageSelectionPart, { type: "text" }>
+  part: MessageReference
   remove: () => void
   key: number
 }
@@ -92,14 +95,15 @@ export function ComposerEditor({ ref, inputRef, draft, placeholder, onChange, on
     let nextKey = 0
     setPortals([])
     const referenceNodeView: NodeViewConstructor = (node, view, getPos) => {
+      const part = composerReference(node)
+      if (!part) throw new Error(`Unknown composer reference: ${node.type.name}`)
       const dom = document.createElement("span")
       dom.contentEditable = "false"
-      dom.className = "composer-selection-node"
+      // At line end Chromium places the caret against the badge itself unless
+      // the non-editable wrapper owns the space on either side.
+      dom.className = cn("composer-selection-node", part.type === "motion_project" && "inline-block max-w-full px-1")
       const portal: ReferencePortal = {
-        dom, key: nextKey++,
-        part: node.type.name === "file_annotation"
-          ? { type: "file_annotation", annotation: node.attrs.annotation as FileAnnotation }
-          : { type: "selection", selection: node.attrs as MessageSelection },
+        dom, key: nextKey++, part,
         remove() {
           const pos = getPos()
           if (pos === undefined) return
@@ -119,6 +123,18 @@ export function ComposerEditor({ ref, inputRef, draft, placeholder, onChange, on
     }
     const view = new EditorView({ mount: inputRef.current }, {
       state: createComposerState(latest.current.draft),
+      decorations({ doc, selection }) {
+        if (!selection.empty || selection.$from.textOffset) return null
+        const { nodeBefore, nodeAfter } = selection.$from
+        if (nodeBefore?.isText || nodeAfter?.isText) return null
+        const afterProject = nodeBefore?.type.name === "motion_project"
+        if (!afterProject && nodeAfter?.type.name !== "motion_project") return null
+        // Without adjacent text Chromium stretches the caret to the full line.
+        // A view-only word break gives it the font metrics without adding text.
+        return DecorationSet.create(doc, [
+          Decoration.widget(selection.from, caretAnchor, { side: afterProject ? -1 : 1 }),
+        ])
+      },
       dispatchTransaction(tr) {
         view.updateState(view.state.apply(tr))
         view.dom.dataset.empty = String(view.state.doc.content.size === 0)
@@ -150,6 +166,7 @@ export function ComposerEditor({ ref, inputRef, draft, placeholder, onChange, on
       nodeViews: {
         message_selection: referenceNodeView,
         file_annotation: referenceNodeView,
+        motion_project: referenceNodeView,
       },
     })
     viewRef.current = view
@@ -178,8 +195,14 @@ export function ComposerEditor({ ref, inputRef, draft, placeholder, onChange, on
         const overlap = from - Math.min(end.a, end.b)
         const to = overlap > 0 ? end.a + overlap : end.a
         const nextTo = overlap > 0 ? end.b + overlap : end.b
-        const tr = closeHistory(view.state.tr).replaceWith(from, to, doc.content.cut(from, nextTo))
+        const inserted = doc.content.cut(from, nextTo)
+        const tr = closeHistory(view.state.tr).replaceWith(from, to, inserted)
+        // A video comment batch starts with a badge and can end with editable text.
+        const appendedProject = from === view.state.doc.content.size && (inserted.firstChild?.type.name === "motion_project" ||
+          doc.lastChild?.type.name === "motion_project")
+        if (appendedProject) tr.setSelection(TextSelection.atEnd(tr.doc)).scrollIntoView()
         view.updateState(view.state.apply(tr))
+        if (appendedProject) view.focus()
       }
     }
     view.dom.dataset.empty = String(view.state.doc.content.size === 0)
@@ -191,9 +214,7 @@ export function ComposerEditor({ ref, inputRef, draft, placeholder, onChange, on
       data-placeholder={placeholder} data-agent-composer="prompt" data-slot="input-group-control"
       className={cn("composer-editor relative cursor-text resize-none border-0 bg-transparent outline-none", className)} />
     {portals.map((portal) => createPortal(
-      portal.part.type === "file_annotation"
-        ? <FileAnnotationReference annotation={portal.part.annotation} onRemove={portal.remove} removeLabel={t("agentMessage.removeSelection")} />
-        : <MessageSelectionQuote selection={portal.part.selection} onRemove={portal.remove} removeLabel={t("agentMessage.removeSelection")} />,
+      <MessageReferenceView part={portal.part} onRemove={portal.remove} removeLabel={t("agentMessage.removeSelection")} />,
       portal.dom, String(portal.key),
     ))}
   </>

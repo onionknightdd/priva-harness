@@ -315,6 +315,8 @@ export function AgentMessageComposer({
   onDashboardEnabledChange,
   computerUseEnabled = false,
   onComputerUseEnabledChange,
+  motionEnabled = false,
+  onMotionEnabledChange,
 }: {
   compact?: boolean
   attachments: ComposerAttachment[]
@@ -345,6 +347,8 @@ export function AgentMessageComposer({
   onStop: () => void
   dashboardEnabled?: boolean
   onDashboardEnabledChange?: (active: boolean) => void
+  motionEnabled?: boolean
+  onMotionEnabledChange?: (active: boolean) => void
   computerUseEnabled?: boolean
   onComputerUseEnabledChange?: (active: boolean) => void
 }) {
@@ -406,7 +410,8 @@ export function AgentMessageComposer({
   const shellWidth = useOffsetWidth(shellRef)
   const narrow = shellWidth > 0 && shellWidth < COMPOSER_SINGLE_LINE_MIN_WIDTH
   const singleLine =
-    compact && attachments.length === 0 && !overflowsLine && !narrow
+    compact && attachments.length === 0 && !overflowsLine && !narrow &&
+    !draftParts.some(part => part.type === "motion_project")
   const promptId = React.useId()
   const slashMenuId = React.useId()
   const mentionMenuId = React.useId()
@@ -840,6 +845,8 @@ export function AgentMessageComposer({
             >
               <ComposerAttachMenu
                 onFilesSelected={onFilesSelected}
+                motionEnabled={motionEnabled}
+                onMotionEnabledChange={onMotionEnabledChange}
                 computerUseEnabled={computerUseEnabled}
                 pluginChangePending={configurationPending}
                 onComputerUseEnabledChange={onComputerUseEnabledChange}

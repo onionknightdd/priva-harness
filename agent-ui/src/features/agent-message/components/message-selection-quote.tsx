@@ -4,8 +4,9 @@ import { focusRing } from "@/lib/surfaces"
 import { cn } from "@/lib/utils"
 import { TooltipHint } from "@/components/ui/tooltip"
 
-import { messageSelectionPreview, parseMessageSelections, type MessageSelection } from "../message-select-action"
+import { messageSelectionPreview, parseMessageSelections, type MessageReference, type MessageSelection } from "../message-select-action"
 import { FileAnnotationReference } from "./file-annotation-reference"
+import { MotionProjectBadge } from "./motion-project-badge"
 
 export function MessageSelectionQuote({ selection, onRemove, removeLabel }: {
   selection: MessageSelection
@@ -35,10 +36,20 @@ export function MessageSelectionQuote({ selection, onRemove, removeLabel }: {
   )
 }
 
+export function MessageReferenceView({ part, onRemove, removeLabel }: {
+  part: MessageReference
+  onRemove?: () => void
+  removeLabel?: string
+}) {
+  switch (part.type) {
+    case "motion_project": return <MotionProjectBadge project={part.project} onRemove={onRemove} />
+    case "file_annotation": return <FileAnnotationReference annotation={part.annotation} onRemove={onRemove} removeLabel={removeLabel} />
+    case "selection": return <MessageSelectionQuote selection={part.selection} onRemove={onRemove} removeLabel={removeLabel} />
+  }
+}
+
 export function MessageSelectionContent({ content }: { content: string }) {
   return parseMessageSelections(content).map((part, index) => part.type === "text"
     ? part.text
-    : part.type === "selection"
-      ? <MessageSelectionQuote key={index} selection={part.selection} />
-      : <FileAnnotationReference key={index} annotation={part.annotation} />)
+    : <MessageReferenceView key={index} part={part} />)
 }

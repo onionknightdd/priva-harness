@@ -1,4 +1,5 @@
 import type { SessionInfo, SessionProjectGroup } from "@/lib/api/sandbox-sessions"
+import { motionMessagePreview } from "@/features/agent-message/message-select-action"
 
 export function compareSessionsByRecency(left: SessionInfo, right: SessionInfo) {
   if (left.pinned !== right.pinned) return left.pinned ? -1 : 1
@@ -42,12 +43,8 @@ export function projectDisplayName(cwd: string, fallback: string) {
 }
 
 export function sessionDisplayTitle(session: SessionInfo, fallback: string) {
-  const title =
-    session.customTitle?.trim() ||
-    session.summary.trim() ||
-    session.firstPrompt?.trim()
-
-  return title || fallback
+  const title = session.summary.trim() || session.firstPrompt?.trim()
+  return session.customTitle?.trim() || (title ? motionMessagePreview(title) : fallback)
 }
 
 export function sessionMatchesQuery(session: SessionInfo, query: string, fallback: string) {

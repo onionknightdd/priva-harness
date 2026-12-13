@@ -13,10 +13,12 @@ import { useDirectoryPicker } from "./use-directory-picker"
 import { TooltipHint } from "@/components/ui/tooltip"
 
 export function DirectoryPickerDialog({
-  open, initialPath, onOpenChange, onConfirm,
+  open, initialPath, onOpenChange, onConfirm, title, description,
 }: {
   open: boolean
   initialPath: string
+  title?: string
+  description?: string
   onOpenChange: (open: boolean) => void
   onConfirm: (path: string) => void
 }) {
@@ -75,8 +77,8 @@ export function DirectoryPickerDialog({
         className="flex h-[min(36rem,calc(100dvh-2rem))] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
       >
         <DialogHeader className="gap-1.5 px-5 pt-5 pb-4 pr-12">
-          <DialogTitle>{t("directoryPicker.title")}</DialogTitle>
-          <DialogDescription>{t("directoryPicker.description")}</DialogDescription>
+          <DialogTitle>{title ?? t("directoryPicker.title")}</DialogTitle>
+          <DialogDescription>{description ?? t("directoryPicker.description")}</DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-wrap items-center gap-2 border-b px-5 pb-3">

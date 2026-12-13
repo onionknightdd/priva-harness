@@ -80,6 +80,8 @@ export function AgentMessage({
   onDashboardEnabledChange,
   computerUseEnabled = false,
   onComputerUseEnabledChange,
+  motionEnabled = false,
+  onMotionEnabledChange,
   onContinue,
 }: {
   /** Collapsed while the terminal view owns the screen; state and the socket stay alive. */
@@ -116,6 +118,8 @@ export function AgentMessage({
   onStop: () => void
   dashboardEnabled?: boolean
   onDashboardEnabledChange?: (active: boolean) => void
+  motionEnabled?: boolean
+  onMotionEnabledChange?: (active: boolean) => void
   computerUseEnabled?: boolean
   onComputerUseEnabledChange?: (active: boolean) => void
   onContinue?: (message: string) => void | Promise<void>
@@ -333,6 +337,8 @@ export function AgentMessage({
           onStop={onStop}
           dashboardEnabled={dashboardEnabled}
           onDashboardEnabledChange={onDashboardEnabledChange}
+          motionEnabled={motionEnabled}
+          onMotionEnabledChange={onMotionEnabledChange}
           computerUseEnabled={computerUseEnabled}
           onComputerUseEnabledChange={onComputerUseEnabledChange}
         />}

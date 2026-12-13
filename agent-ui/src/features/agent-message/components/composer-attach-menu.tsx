@@ -15,6 +15,7 @@ import {
 } from "@/components/animate-ui/components/base/menu"
 import { InputGroupButton } from "@/components/ui/input-group"
 import { cn } from "@/lib/utils"
+import { MotionProjectIcon } from "./motion-project-icon"
 
 const COMPOSER_ATTACH_MENU_WIDTH_CLASS = "w-52 min-w-52 text-sm"
 const COMPOSER_ATTACH_LABEL_CLASS =
@@ -25,8 +26,12 @@ export function ComposerAttachMenu({
   computerUseEnabled = false,
   pluginChangePending = false,
   onComputerUseEnabledChange,
+  motionEnabled = false,
+  onMotionEnabledChange,
 }: {
   onFilesSelected: (files: File[]) => void
+  motionEnabled?: boolean
+  onMotionEnabledChange?: (active: boolean) => void
   computerUseEnabled?: boolean
   /** The runner has not confirmed the last plugin change yet. */
   pluginChangePending?: boolean
@@ -107,6 +112,14 @@ export function ComposerAttachMenu({
                   <MonitorIcon />
                   {t("agentMessage.computerUsePlugin")}
                 </MenuCheckboxItem>
+                {onMotionEnabledChange && <MenuCheckboxItem
+                  checked={motionEnabled}
+                  disabled={pluginChangePending}
+                  onCheckedChange={onMotionEnabledChange}
+                >
+                  <span className="size-4 shrink-0"><MotionProjectIcon /></span>
+                  {t("agentMessage.motionPlugin")}
+                </MenuCheckboxItem>}
               </MenuGroup>
             </>
           ) : null}

@@ -4,8 +4,9 @@ import { history, undo, redo, closeHistory } from "prosemirror-history"
 import { keymap } from "prosemirror-keymap"
 import { EditorState, NodeSelection, TextSelection, type Command } from "prosemirror-state"
 
-import { parseMessageSelections, serializeMessageSelections, type MessageSelection, type MessageSelectionPart } from "./message-select-action"
+import { parseMessageSelections, serializeMessageSelections, type MessageReference, type MessageSelection, type MessageSelectionPart } from "./message-select-action"
 import { fileAnnotationLabel, type FileAnnotation, type FileAnnotationInput } from "./file-annotation"
+import type { Reference as MotionReference } from "../workspace/motion/api"
 
 export const composerSchema = new Schema({
   nodes: {
@@ -25,6 +26,14 @@ export const composerSchema = new Schema({
       attrs: { annotation: {} },
       toDOM: (node) => ["span", { "data-file-annotation": JSON.stringify(node.attrs.annotation) }, fileAnnotationLabel(node.attrs.annotation as FileAnnotation)],
     },
+    motion_project: {
+      inline: true, group: "inline", atom: true,
+      attrs: { project: {} },
+      toDOM: (node) => {
+        const project = node.attrs.project as MotionReference
+        return ["span", project.element?.label ?? project.title]
+      },
+    },
   },
 })
 
@@ -35,6 +44,8 @@ export function composerDocument(draft: string) {
       nodes.push(composerSchema.nodes.message_selection.create(part.selection))
     } else if (part.type === "file_annotation") {
       nodes.push(composerSchema.nodes.file_annotation.create({ annotation: part.annotation }))
+    } else if (part.type === "motion_project") {
+      nodes.push(composerSchema.nodes[part.type].create({ project: part.project }))
     } else {
       part.text.replaceAll("\r\n", "\n").split("\n").forEach((line, index) => {
         if (index > 0) nodes.push(composerSchema.nodes.hard_break.create())
@@ -45,16 +56,17 @@ export function composerDocument(draft: string) {
   return composerSchema.nodes.doc.create(null, nodes)
 }
 
+export function composerReference(node: ProseMirrorNode | null): MessageReference | null {
+  if (node?.type === composerSchema.nodes.message_selection) return { type: "selection", selection: node.attrs as MessageSelection }
+  if (node?.type === composerSchema.nodes.file_annotation) return { type: "file_annotation", annotation: node.attrs.annotation as FileAnnotation }
+  if (node?.type === composerSchema.nodes.motion_project) return { type: "motion_project", project: node.attrs.project as MotionReference }
+  return null
+}
+
 export function serializeComposerContent(content: Fragment) {
   const parts: MessageSelectionPart[] = []
   content.forEach((node) => {
-    if (node.type === composerSchema.nodes.message_selection) {
-      parts.push({ type: "selection", selection: node.attrs as MessageSelection })
-    } else if (node.type === composerSchema.nodes.file_annotation) {
-      parts.push({ type: "file_annotation", annotation: node.attrs.annotation as FileAnnotation })
-    } else {
-      parts.push({ type: "text", text: node.isText ? node.text! : "\n" })
-    }
+    parts.push(composerReference(node) ?? { type: "text", text: node.isText ? node.text! : "\n" })
   })
   return serializeMessageSelections(parts)
 }
@@ -93,20 +105,16 @@ export function insertFileAnnotations(items: readonly FileAnnotationInput[]): Co
   }
 }
 
-function isComposerReference(node: ProseMirrorNode | null) {
-  return node?.type === composerSchema.nodes.message_selection || node?.type === composerSchema.nodes.file_annotation
-}
-
 export function deleteComposerReference(direction: -1 | 1): Command {
   return (state, dispatch) => {
     const { selection } = state
-    if (selection instanceof NodeSelection && isComposerReference(selection.node)) {
+    if (selection instanceof NodeSelection && composerReference(selection.node)) {
       dispatch?.(closeHistory(state.tr).deleteSelection().scrollIntoView())
       return true
     }
     if (!selection.empty) return false
     const node = direction < 0 ? selection.$from.nodeBefore : selection.$from.nodeAfter
-    if (!node || !isComposerReference(node)) return false
+    if (!node || !composerReference(node)) return false
     const from = direction < 0 ? selection.from - node.nodeSize : selection.from
     dispatch?.(closeHistory(state.tr).delete(from, from + node.nodeSize).scrollIntoView())
     return true

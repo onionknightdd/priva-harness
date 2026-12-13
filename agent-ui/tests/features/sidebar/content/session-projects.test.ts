@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
 import type { SessionInfo, SessionProjectGroup } from "../../../../src/lib/api/sandbox-sessions.ts"
-import { sortProjectGroupsByRecency } from "../../../../src/features/sidebar/content/session-projects.ts"
+import { sessionDisplayTitle, sortProjectGroupsByRecency } from "../../../../src/features/sidebar/content/session-projects.ts"
 
 function session(
   sessionId: string,
@@ -33,6 +33,13 @@ function group(
 ): SessionProjectGroup {
   return { cwd, pinned: false, sessions, hasMore: false, ...extra }
 }
+
+it("uses the referenced video title in automatic conversation names", () => {
+  const project = { projectId: crypto.randomUUID(), title: "Teaser", directory: "/workspace/private" }
+  const firstPrompt = `[OpenMotion] ${JSON.stringify(project)}\n\n Shorten the intro`
+  assert.equal(sessionDisplayTitle(session("a", 1, { summary: "", firstPrompt }), "New"), "Teaser Shorten the intro")
+  assert.equal(sessionDisplayTitle(session("a", 1, { summary: firstPrompt, customTitle: "Cut" }), "New"), "Cut")
+})
 
 describe("sortProjectGroupsByRecency", () => {
   it("orders projects by newest activity and keeps pinned sessions first", () => {
