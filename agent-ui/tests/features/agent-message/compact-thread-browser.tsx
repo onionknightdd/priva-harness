@@ -131,6 +131,9 @@ document.querySelector<HTMLButtonElement>("#run")!.addEventListener("click", asy
       await scrollToEnd()
       const reply = latest(), rect = reply.getBoundingClientRect(), scrollRect = viewport().getBoundingClientRect()
       check(rect.top >= scrollRect.top + AGENT_CHAT_HEADER_HEIGHT && rect.bottom <= scrollRect.bottom, "Latest reply is outside the visible viewport at the end")
+      const turn = reply.closest('[data-slot="message-scroller-item"]')!
+      const midpoint = (scrollRect.top + AGENT_CHAT_HEADER_HEIGHT + scrollRect.bottom) / 2
+      check(Math.abs(turn.getBoundingClientRect().bottom - midpoint) <= 1, "Latest turn should end halfway between the header and composer")
       const top = document.elementFromPoint(rect.left + Math.min(80, rect.width / 2), rect.top + rect.height / 2)
       check(!!top && reply.contains(top), `Expanded compaction summary covers the latest reply (${top?.closest('[data-compact-phase]') ? "summary hit" : top?.tagName ?? "no hit"})`)
       check(!compact().closest('[data-slot="sticky-freeze"]'), "Compaction summary is still inside a sticky user bar")

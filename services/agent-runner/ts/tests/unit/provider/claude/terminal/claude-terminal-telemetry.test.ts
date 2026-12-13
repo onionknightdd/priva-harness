@@ -31,6 +31,32 @@ it('retains partial UTF-8 journal bytes and rejects events from a replaced proce
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 
+it('recovers only pending hooks and the last task snapshot when adopting a large Claude journal', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'telemetry-'))
+  try {
+    await writeFile(join(root, 'claude-terminal-instance'), 'live')
+    const journal = join(root, 'claude-terminal-events.jsonl')
+    const hook = (name: string, fields = {}) => JSON.stringify({
+      session_id: 's', instanceId: 'live', hook_event_name: name, ...fields,
+    }) + '\n'
+    const partial = hook('PostCompact', { compact_summary: '新摘要' })
+    const completed = hook('PreCompact') + hook('PostCompact') + hook('PreToolUse', { tool_use_id: 'done' })
+    const previous = completed + hook('PostToolUse', { tool_use_id: 'done', tool_response: 'x'.repeat(4 * 1024 * 1024) })
+      + hook('PreCompact') + hook('Stop', { background_tasks: [] })
+    const pending = hook('Stop', { background_tasks: [{ id: 'job', type: 'local_bash', status: 'running' }] })
+      + hook('PreToolUse', { tool_use_id: 'running' }) + hook('PreCompact') + hook('PostCompact', { instanceId: 'old' })
+    await writeFile(journal, previous + pending + partial.slice(0, -2))
+    const restored = await readClaudeTerminalTelemetry(root, -1)
+    expect(restored.offset).toBe(Buffer.byteLength(previous + pending))
+    expect(restored.events.map(({ event }) => event.type)).toEqual(['tasks.snapshot', 'tool.started', 'session.compacting'])
+    expect(restored.events[0]?.event).toMatchObject({ tasks: [{ taskId: 'job' }] })
+    await appendFile(journal, partial.slice(-2))
+    const next = await readClaudeTerminalTelemetry(root, restored.offset)
+    expect(next.events.map(({ event }) => event)).toEqual([{ type: 'session.compacted', summary: '新摘要' }])
+    expect((await readClaudeTerminalTelemetry(root, next.offset)).events).toEqual([])
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
 it('follows the status line and a relaunch between polls of a quiet terminal', async () => {
   const root = await mkdtemp(join(tmpdir(), 'telemetry-'))
   // Written long before the poll, as on an idle terminal.

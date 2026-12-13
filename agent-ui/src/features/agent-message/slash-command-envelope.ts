@@ -189,6 +189,10 @@ function compactPhase(
   return "compacting"
 }
 
+export function isAutomaticCompact(message: Pick<FoldableMessage, "id" | "renderId">) {
+  return message.id.startsWith("compact:") || message.renderId?.startsWith("compact:") === true
+}
+
 function isCompactPlaceholderAssistant(
   messages: readonly FoldableMessage[],
   index: number
@@ -202,7 +206,7 @@ function isCompactPlaceholderAssistant(
     if (previous.role === "user") {
       const surface = userMessageSurface(previous.content, previous.compact, Boolean(previous.attachments?.length))
       if (surface === "hidden") continue
-      return surface === "conversation-compacted"
+      return surface === "conversation-compacted" && !(message.status === "streaming" && isAutomaticCompact(previous))
     }
     if (!isPlaceholderAssistant(previous)) return false
   }

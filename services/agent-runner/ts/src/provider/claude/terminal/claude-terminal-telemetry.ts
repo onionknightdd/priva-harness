@@ -24,12 +24,46 @@ export async function readClaudeTerminalTelemetry(scratchDir: string, offset: nu
   const spec = await readClaudeTerminalSpec(scratchDir)
   const raw = asRecord(await readJson(join(scratchDir, 'claude-terminal-status.json')))
   const status = raw?.['instanceId'] === instanceId ? terminalStatus(raw, spec) : undefined
-  const log = await readTerminalLog(join(scratchDir, 'claude-terminal-events.jsonl'), offset)
+  const path = join(scratchDir, 'claude-terminal-events.jsonl')
+  const log = offset < 0 ? await pendingTerminalHooks(path, instanceId) : await readTerminalLog(path, offset)
   const events = (log?.records ?? []).flatMap((value) => {
     const record = asRecord(value)
     return record?.['instanceId'] === instanceId ? mapTerminalHook(record) : []
   })
   return { offset: log?.offset ?? offset, events, ...(status ? { status } : {}) }
+}
+
+async function pendingTerminalHooks(path: string, instanceId: string) {
+  const pending = new Map<string, Record<string, unknown>>()
+  let offset = 0
+  for (;;) {
+    const batch = await readTerminalLog(path, offset)
+    if (!batch || batch.offset === offset) break
+    offset = batch.offset
+    for (const value of batch.records) {
+      const hook = asRecord(value)
+      if (hook?.['instanceId'] !== instanceId) continue
+      const session = stringField(hook, 'session_id')
+      if (!session) continue
+      const tool = `${session}:tool:${stringField(hook, 'tool_use_id') ?? ''}`
+      const agent = stringField(hook, 'agent_id')
+      switch (hook['hook_event_name']) {
+        case 'PreToolUse': pending.set(tool, hook); break
+        case 'PostToolUse': case 'PostToolUseFailure': pending.delete(tool); break
+        case 'SubagentStart': if (agent) pending.set(`${session}:agent:${agent}`, hook); break
+        case 'SubagentStop': if (agent) pending.delete(`${session}:agent:${agent}`); break
+        case 'PreCompact': if (!agent) pending.set(`${session}:compact`, hook); break
+        case 'PostCompact': if (!agent) pending.delete(`${session}:compact`); break
+        case 'Stop':
+          if (!agent) {
+            pending.delete(`${session}:compact`)
+            pending.set(`${session}:tasks`, hook)
+          }
+          break
+      }
+    }
+  }
+  return { offset, records: [...pending.values()] }
 }
 
 export function terminalStatus(raw: Record<string, unknown>, spec?: ProviderRunSpec): TerminalStatus | undefined {

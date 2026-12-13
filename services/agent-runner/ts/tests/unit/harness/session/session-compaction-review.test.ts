@@ -34,6 +34,9 @@ it('keeps post-compaction display text below the marker while the native boundar
   stream.publish({ type: 'session.compacted', reason: 'auto', summary: 'Kept context' }, 'run')
   stream.publishTerminalText({ sessionId: 's', turnId: 'turn', messageId: 'after', index: 0, text: 'After', final: true })
   expect(stream.snapshot().messages.map((message) => message.content)).toEqual(['Continue', 'Before', '/compact', 'After'])
+  expect(stream.snapshot().messages.filter((message) => message.status === 'streaming').map((message) => message.content)).toEqual(['After'])
+  stream.publish({ type: 'run.completed', model: 'm', durationMs: 1 }, 'run')
+  expect(stream.snapshot().messages.every((message) => message.status === 'complete')).toBe(true)
 })
 
 it('keeps an unpersisted failed marker after its turn when native user and assistant ids replace live ids', () => {

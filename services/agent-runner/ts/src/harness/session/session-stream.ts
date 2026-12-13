@@ -96,10 +96,6 @@ export class SessionStream {
     const owner = reply ? taskReplyOwner(this.messages, reply) : undefined
     const replyTargetId = reply?.turnId ?? owner?.id
     if (replyTargetId && runId && (normalized.type !== 'task.delivered' || reply?.turnId)) this.runTargets.set(runId, replyTargetId)
-    if (isRunResultEvent(event) && this.terminalText?.runId === runId) {
-      const target = [...this.messages].reverse().find((message) => message.role === 'assistant' && message.status === 'streaming')
-      if (target) this.runTargets.set(runId, target.id)
-    }
     const messageTargetId = replyTargetId ?? this.runTargets.get(runId) ?? runId
     const submitted = this.runUsers.get(runId)
     const command = submitted && (this.messages.find((message) => message.id === submitted.id || message.renderId === submitted.id) ?? submitted)
@@ -191,6 +187,14 @@ export class SessionStream {
 
   private publishNativeSnapshot(messages: readonly ThreadMessage[]): void {
     const reconciled = this.compactions.reconcile(messages)
+    const runId = this.terminalText?.runId
+    if (runId && runId === this.activeRunId) {
+      const target = [...reconciled].reverse().find((message) => message.role === 'assistant' && message.status === 'streaming')
+      if (target) {
+        this.runTargets.set(runId, target.id)
+        if (this.compactContinuations.get(runId)?.after !== target.id) this.compactContinuations.delete(runId)
+      }
+    }
     if (JSON.stringify(reconciled) === JSON.stringify(this.messages)) return
     this.messages = reconciled
     this.publish({ type: 'session.snapshot', messages: reconciled, tasks: this.tasks.list(), runningToolIds: [...this.runningTools], ...(this.config ? { config: this.config } : {}),

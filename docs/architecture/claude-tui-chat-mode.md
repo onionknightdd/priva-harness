@@ -744,8 +744,21 @@ stash，保留整份多行草稿，避免 Ctrl+A/K 只删除最后一行而拼�
 Claude 的普通 `/compact` 文本与原生 command envelope 按命令及参数匹配，避免产生
 两个 marker。历史保留 `compact_boundary` 和 continuation summary；摘要出现在命令
 之前或之后都归属当前压缩，普通用户消息或可见回复会终止这段关联。
+Runner 重新接管 Claude 终端时，已完成的压缩位置由原生转录决定。首次读取事件日志
+（游标 `-1`）分批还原当前实例各会话中尚未完成的工具、子代理及压缩，并保留最新的
+后台任务快照。恢复正在响应的会话时，先建立轮次再交付这些事件。后续从最后一条完整
+记录末尾继续读取，不能把历史的 PreCompact / PostCompact 再追加到最终回答后。
+
+```text
+native transcript -> original compact boundaries ---------> thread
+adopt hooks (-1)  -> pending starts + latest task snapshot -> current run
+next poll         -> events after the recovered cursor ---> live updates
+```
+
 MessageDisplay 投影先使用包含实时压缩边界的历史，跨边界消费已落盘的文本前缀，
-新增文本只进入边界后的回复片段；该片段有独立的消息和渲染身份。
+新增文本只进入边界后的回复片段；该片段有独立的消息和渲染身份。实时增量先于
+磁盘快照到达时，边界前的片段先标记为完成，但当前 run 继续。每次发布当前 run 的
+原生快照时，后续工具事件都以最后一个流式助手片段为目标，避免写回压缩前的消息。
 
 ```text
 manual /compact -> queued -> compacting -> compacted / failed / cancelled

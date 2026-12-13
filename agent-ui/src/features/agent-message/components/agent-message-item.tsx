@@ -243,6 +243,9 @@ export const AgentMessageItem = React.memo(function AgentMessageItem({
     }
   }
 
+  const replyText = message.role === "assistant" && message.status === "complete"
+    ? assistantTimeline(message).map((section) => section.message.content).filter(Boolean).join("\n\n")
+    : ""
   const body = (
     <PopupsArmedContext.Provider value={popupsArmed}>
     <Message
@@ -290,9 +293,9 @@ export const AgentMessageItem = React.memo(function AgentMessageItem({
               hideProcessHeader={hideProcessHeader}
             />
           </MessageContent>}
-          {message.role === "assistant" && message.status === "complete" ? (
-            <div className="mx-auto w-full max-w-3xl"><MotionMessageActions layout="position" layoutDependency={false}>
-              <AgentMessageCopyAction text={message.role === "assistant" ? assistantTimeline(message).map((section) => section.message.content).filter(Boolean).join("\n\n") : message.content} />
+          {replyText.trim() ? (
+            <div className="mx-auto w-full max-w-3xl"><MotionMessageActions data-slot="assistant-actions" layout="position" layoutDependency={false}>
+              <AgentMessageCopyAction text={replyText} />
               <AgentMessageSplitAction message={message} />
               <AgentMessageDownloadAction message={message} />
               <AgentMessageRelativeTime createdAt={message.createdAt} />

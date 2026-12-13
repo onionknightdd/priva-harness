@@ -1,3 +1,6 @@
+import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { TerminalComposer, TerminalInput, TerminalService, TerminalSessionState, TerminalStatus, TerminalTelemetry } from '../../../../src/core/contract/terminal-service.js'
@@ -12,6 +15,7 @@ import { emptyContextUsage } from '../../../../src/core/resource/context-usage.j
 import { FakeAgentProvider } from '../../../support/fake-agent-provider.js'
 import { testRunSpec } from '../../../support/run-spec.js'
 import { claudePromptText } from '../../../../src/provider/claude/claude-prompt-text.js'
+import { readClaudeTerminalTelemetry } from '../../../../src/provider/claude/terminal/claude-terminal-telemetry.js'
 import type { AgentProvider } from '../../../../src/core/contract/agent-provider.js'
 
 const drivers: TerminalChatSessions[] = []
@@ -60,6 +64,51 @@ function setup(timeout = 1000, options: Partial<TerminalChatSessionsOptions> = {
 }
 
 describe('TerminalChatSessions', () => {
+  it('restores three native compactions in place without appending their hooks after the answer', async () => {
+    const { driver, ref, spec, stream, provider, service, frames } = setup()
+    const root = await mkdtemp(join(tmpdir(), 'claude-adopt-'))
+    try {
+      service.scratchDir.mockResolvedValue(root)
+      Object.assign(provider, { readTerminalTelemetry: readClaudeTerminalTelemetry })
+      await writeFile(join(root, 'claude-terminal-instance'), 'instance')
+      const journal = join(root, 'claude-terminal-events.jsonl')
+      const hook = (hook_event_name: string) => JSON.stringify({ session_id: ref.id, instanceId: 'instance', hook_event_name }) + '\n'
+      const pair = hook('PreCompact') + hook('PostCompact')
+      await writeFile(journal, pair.repeat(3))
+      const createdAt = new Date(0).toISOString()
+      const reply = { id: 'answer', createdAt, role: 'assistant', content: 'Final answer', status: 'complete' } as const
+      const history = [1, 2, 3].flatMap((index) => [
+        { ...reply, id: `step-${index}`, content: `Step ${index}` },
+        { ...reply, id: `compact:${index}`, role: 'user' as const, content: '/compact', compact: { phase: 'compacted' as const } },
+      ])
+      stream.replaceHistory([...history, reply])
+      const open = () => driver.open({ kind: 'resume', session: ref }, spec, { cols: 100, rows: 30 }, 'view')
+      await open()
+      expect(stream.snapshot().messages.filter((message) => message.compact)).toHaveLength(3)
+      expect(stream.snapshot().messages.map((message) => message.id)).toEqual([...history, reply].map((message) => message.id))
+      await appendFile(journal, pair)
+      await open()
+      expect(frames.filter((frame) => frame.type === 'session.compacted')).toHaveLength(1)
+      expect(stream.snapshot().messages.filter((message) => message.compact)).toHaveLength(4)
+    } finally {
+      await driver.dispose()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('binds a recovered in-flight compaction and its live completion to the same native turn', async () => {
+    const { event, provider, stream, frames, driver, ref, spec } = setup()
+    const hook = { sessionId: ref.id, instanceId: 'instance' }
+    provider.readTerminalTelemetry.mockResolvedValueOnce({ offset: 1, events: [{ ...hook, event: { type: 'session.compacting' } }] })
+    await event('prompt', 'Continue')
+    const runId = stream.snapshot().activeRunId
+    expect(runId).toBeTruthy()
+    provider.readTerminalTelemetry.mockResolvedValueOnce({ offset: 2, events: [{ ...hook, event: { type: 'session.compacted', summary: 'Saved' } }] })
+    await driver.open({ kind: 'resume', session: ref }, spec, { cols: 100, rows: 30 }, 'view')
+    expect(frames.filter((frame) => frame.type.startsWith('session.compact')).map((frame) => frame.runId)).toEqual([runId, runId])
+    expect(stream.snapshot().messages.flatMap((message) => message.compact ?? [])).toEqual([{ phase: 'compacted', summary: 'Saved' }])
+  })
+
   it.each((['claude', 'pi'] as const).flatMap((provider) => [false, true].flatMap((pluginEnabled) =>
     (['idle', 'running'] as const).map((phase) => ({ provider, pluginEnabled, phase })),
   )))('attaches and reconnects viewers using the live configuration ($provider, plugin=$pluginEnabled, $phase)', async ({ provider: providerId, pluginEnabled, phase }) => {

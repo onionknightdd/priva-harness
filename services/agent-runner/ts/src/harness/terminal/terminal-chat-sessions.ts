@@ -119,7 +119,6 @@ export class TerminalChatSessions {
       const chat = this.chat(ref, spec.cwd)
       const opened = await this.options.terminals.open(target.kind === 'resume' ? target : { ...target, sessionId: ref.id },
         spec, { ...size, eventsUrl: this.options.eventsUrl(ref) })
-      if (opened.adopted && !chat.opened && this.options.terminals.isStructured(ref)) chat.telemetryOffset = -1
       chat.opened = true
       if (spec.runMode) chat.runMode = spec.runMode
       chat.spec = opened.adopted ? await this.options.terminals.spec(ref) ?? spec : spec
@@ -219,19 +218,15 @@ export class TerminalChatSessions {
     }
     if (state.event === 'prompt') {
       const prompt = this.options.terminals.promptText(ref, state.prompt ?? '')
-      // The synchronous UserPromptSubmit hook precedes the API call. Capture
-      // the baseline here, after startup or a profile/resource restart.
+      if (!chat.model && persistedSpec) chat.model = persistedSpec.model
+      const previous = chat.active
+      const active = previous ?? await this.begin(chat, prompt, randomUUID(), chat.model, true, state.updatedAt, true)
       await this.readTelemetry(chat)
-      if (chat.active) {
-        // A bubble start is acknowledged by Claude, not by a successful tmux write.
-        if (!chat.active.confirmed && normalize(chat.active.text) === normalize(prompt)) {
-          chat.active.confirmed = true
-          if (chat.status) chat.active.initialStatus = chat.status
-          clearTimeout(chat.active.timer)
-        }
-        return
+      if (!previous || (!active.confirmed && normalize(active.text) === normalize(prompt))) {
+        active.confirmed = true
+        if (chat.status) active.initialStatus = chat.status
+        clearTimeout(active.timer)
       }
-      await this.begin(chat, prompt, randomUUID(), chat.model, true, state.updatedAt, true)
       return
     }
     if (state.event === 'exit') {
@@ -272,7 +267,7 @@ export class TerminalChatSessions {
     if (nextSpec?.runMode) chat.runMode = nextSpec.runMode
     if (sourceSpec) chat.spec = { ...sourceSpec, cwd: state.cwd }
     chat.target = state.source === 'fork' ? { kind: 'fork', source: ref, sessionId: next.id } : { kind: 'resume', session: next }
-    chat.telemetryOffset = old?.telemetryOffset ?? 0
+    chat.telemetryOffset = old?.telemetryOffset ?? -1
     chat.backgroundActive = old?.backgroundActive ?? this.options.stream(ref).tasks.hasActive
     chat.queue.push(...queue.map((pending) => ({ ...pending, spec: nextSpec ? { ...pending.spec,
       ...(nextSpec.runMode ? { runMode: nextSpec.runMode } : {}),
@@ -430,7 +425,7 @@ export class TerminalChatSessions {
     const key = sessionRefKey(ref)
     let chat = this.chats.get(key)
     if (!chat) {
-      chat = { ref, cwd, queue: [], accepted: new Set(), nativeRequests: new Set(), active: undefined, updatedAt: 0, pumping: false, finishing: false, model: '', instanceId: '', opened: false, awaitingReady: false, telemetryOffset: this.options.terminals.isStructured(ref) ? -1 : 0,
+      chat = { ref, cwd, queue: [], accepted: new Set(), nativeRequests: new Set(), active: undefined, updatedAt: 0, pumping: false, finishing: false, model: '', instanceId: '', opened: false, awaitingReady: false, telemetryOffset: -1,
         interactions: new InteractionCoordinator((event) => {
           const active = this.chats.get(key)?.active
           if (event.type === 'permission.requested' || event.type === 'permission.resolved') active?.interactions.mirror(event)

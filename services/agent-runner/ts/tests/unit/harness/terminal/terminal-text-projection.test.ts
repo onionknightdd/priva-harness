@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, assert, beforeEach, expect, it, vi } from 'vitest'
 import { SessionStream } from '../../../../src/harness/session/session-stream.js'
 import { TerminalTextProjection } from '../../../../src/harness/terminal/terminal-text-projection.js'
 import type { ThreadMessage } from '../../../../src/core/thread/thread.js'
@@ -57,6 +57,29 @@ it('keeps display text after automatic compaction below its marker through nativ
   expect(completed.map((message) => message.content)).toEqual(['question', 'Before compaction', '/compact', 'After compaction'])
   expect(completed[3]?.blocks).toHaveLength(1)
   expect(completed[3]?.status).toBe('complete')
+})
+
+it('routes tool hooks to the live native segment before and after a compaction snapshot', () => {
+  const stream = new SessionStream({ provider: 'claude', id: 's' })
+  const first = native('Before')
+  const startTool = (id: string) => stream.publish({ type: 'tool.started', messageId: id, blockId: id, id, name: 'Bash' }, 'run')
+  stream.startTerminalTurn('run', 'm', { ...user, id: 'run:user' }, false)
+  stream.replaceHistory([user, first])
+  expect(startTool('one').messageTargetId).toBe(first.id)
+  stream.publish({ type: 'tool.completed', id: 'one', name: 'Bash', ok: true, output: 'ok' }, 'run')
+  const before = stream.snapshot().messages.at(-1)
+  assert.isDefined(before)
+  stream.publish({ type: 'session.compacting', reason: 'auto' }, 'run')
+  stream.publish({ type: 'session.compacted', reason: 'auto', summary: 'Saved' }, 'run')
+  const marker: ThreadMessage = { ...user, id: 'boundary', content: '/compact', compact: { phase: 'compacted' } }
+  const after = { ...native('After'), id: 'native-after' }
+  stream.replaceHistory([user, { ...before, status: 'complete' }, marker, after])
+  expect(startTool('two').messageTargetId).toBe(after.id)
+  expect(stream.snapshot().messages.map((message) => message.id)).toEqual([user.id, first.id, marker.id, after.id])
+  expect(stream.snapshot().messages.at(-1)?.blocks?.at(-1)).toMatchObject({ type: 'tool_use', id: 'two' })
+  stream.publish({ type: 'tool.completed', id: 'two', name: 'Bash', ok: true, output: 'ok' }, 'run')
+  expect(stream.publish({ type: 'run.completed', model: 'm', durationMs: 1 }, 'run').messageTargetId).toBe(after.id)
+  expect(stream.snapshot().messages.every((message) => message.status === 'complete')).toBe(true)
 })
 
 it('keeps streamed text through disk snapshots, reordered/duplicate flushes, tool calls, and final reconciliation', () => {

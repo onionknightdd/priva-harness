@@ -107,6 +107,48 @@ test("real automatic compaction frames retain position and state through continu
   }
 })
 
+for (const snapshotDuringCompaction of [true, false]) {
+  test(`Claude keeps a single live reply across compaction (intermediate snapshot: ${snapshotDuringCompaction})`, () => {
+    const stream = new SessionStream({ provider: "claude", id: "fixture-claude" })
+    const ui = client(stream)
+    const prompt = user("native", "Work")
+    const before: ThreadMessage = { ...prompt, id: "native-before", role: "assistant", content: "Before",
+      blocks: [{ type: "text", blockId: "before", index: 0, text: "Before" }] }
+    const marker: ThreadMessage = { ...prompt, id: "compact:native", content: "/compact", compact: { phase: "compacted", summary: "Saved" } }
+    const reply = (source = ui.messages) => {
+      const turns = groupThreadTurns(foldCommandSurfaces(source), "claude")
+      assert.equal(turns.length, 1)
+      assert.equal(turns[0].replies.length, 1)
+      return turns[0].replies[0]
+    }
+    stream.startTerminalTurn("run", "fixture", user("run", "Work"), false)
+    stream.replaceHistory([prompt, before])
+    stream.publish({ type: "session.compacting", reason: "auto" }, "run")
+    if (snapshotDuringCompaction) stream.replaceHistory([prompt, before])
+    assert.equal(reply().status, "streaming")
+    stream.publish({ type: "session.compacted", reason: "auto", summary: "Saved" }, "run")
+    stream.replaceHistory([prompt, before, marker])
+    assert.equal(reply().status, "streaming")
+    assert.equal(reply(client(stream).messages).status, "streaming")
+    const startTool = (id: string) => stream.publish({ type: "tool.started", messageId: id, blockId: id, id, name: "Bash" }, "run")
+    const target = reply().id
+    assert.equal(startTool("first").messageTargetId, target)
+    assert.deepEqual(reply().blocks?.map((block) => block.type), ["text", "compact", "tool_use"])
+    stream.publish({ type: "tool.completed", id: "first", name: "Bash", ok: true, output: "OK" }, "run")
+    const after: ThreadMessage = { ...before, id: "native-after", content: "", blocks: [
+      { type: "tool_use", id: "first", name: "Bash", blockId: "first", index: 0, tool: { id: "first", name: "Bash", status: "completed" } },
+    ] }
+    stream.replaceHistory([prompt, before, marker, after])
+    assert.equal(startTool("second").messageTargetId, after.id)
+    assert.equal(reply().status, "streaming")
+    assert.deepEqual(reply().blocks?.map((block) => block.type), ["text", "compact", "tool_use", "tool_use"])
+    stream.publish({ type: "tool.completed", id: "second", name: "Bash", ok: true, output: "OK" }, "run")
+    stream.publish({ type: "run.completed", model: "fixture", durationMs: 15 }, "run")
+    assert.equal(reply().status, "complete")
+    assert.equal(reply(client(stream).messages).status, "complete")
+  })
+}
+
 test("real continuation remains before optimistic queued input", () => {
   const stream = new SessionStream({ provider: "pi", id: "fixture-auto-queued" })
   const ui = client(stream)

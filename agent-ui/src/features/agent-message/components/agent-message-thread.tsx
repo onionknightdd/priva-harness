@@ -407,7 +407,7 @@ function ThreadEndSpacer() {
     }
 
     const syncHeight = () => {
-      spacer.style.height = `${Math.round(Math.max(0, viewport.clientHeight - AGENT_CHAT_HEADER_HEIGHT) * 0.3)}px`
+      spacer.style.height = `${Math.round(Math.max(0, viewport.clientHeight - AGENT_CHAT_HEADER_HEIGHT) * 0.5)}px`
     }
 
     syncHeight()

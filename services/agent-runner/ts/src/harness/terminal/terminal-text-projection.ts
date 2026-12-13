@@ -1,5 +1,6 @@
 import type { TerminalTextDelta } from '../../core/contract/terminal-service.js'
 import { emptyAssistantMessage } from '../../core/thread/apply-stream-frame.js'
+import { freezeMessageThinking } from '../../core/thread/thinking-time.js'
 import { taskNotificationFields } from '../../core/resource/background-task.js'
 import { normalizeCompactCommandContent } from '../../core/thread/compact-command.js'
 import { textFromThreadBlocks, type ThreadBlock, type ThreadMessage } from '../../core/thread/thread.js'
@@ -39,12 +40,17 @@ export class TerminalTextProjection {
     let nativeIndex = -1
     let replyStart = 0
     let compactIndex = -1
+    const result = [...history]
     const turnAssistants: ThreadMessage[] = []
     if (userIndex >= 0) {
       for (let index = userIndex + 1; index < history.length; index++) {
         const message = history[index]
         if (!message) continue
         if (message.compact) {
+          const before = result[nativeIndex]
+          if (before?.status === 'streaming') {
+            result[nativeIndex] = { ...freezeMessageThinking(before, Date.parse(message.createdAt)), status: 'complete' }
+          }
           compactIndex = index
           nativeIndex = -1
         } else if (message.role === 'user') break
@@ -95,8 +101,10 @@ export class TerminalTextProjection {
     const base = native ?? emptyAssistantMessage(renderId, history[compactIndex]?.createdAt ?? this.user.createdAt)
     const blocks = [...(base.blocks ?? []), ...tail]
     const message: ThreadMessage = { ...base, renderId, blocks, content: textFromThreadBlocks(blocks), status: this.finished ? 'complete' : 'streaming' }
-    if (userIndex < 0 && !this.nativePrompt) return [...history, this.user, message]
-    const result = [...history]
+    if (userIndex < 0 && !this.nativePrompt) {
+      result.push(this.user, message)
+      return result
+    }
     const nativeUser = result[userIndex]
     if (nativeUser) result[userIndex] = { ...nativeUser, renderId: this.user.renderId ?? this.user.id }
     result.splice(nativeIndex >= 0 ? nativeIndex : (compactIndex >= 0 ? compactIndex : userIndex) + 1, native ? 1 : 0, message)

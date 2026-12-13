@@ -1,5 +1,6 @@
 import type { RunHarnessId } from "../sidebar/header/harness-options"
 import { textFromBlocks, type AgentThreadMessage, type StreamBlock } from "./agent-message-data"
+import { isAutomaticCompact } from "./slash-command-envelope"
 import { isUserMessageBubble } from "./user-message-rail"
 
 export type ThreadTurn = {
@@ -27,10 +28,9 @@ export function groupThreadTurns(
       // The live runner retains compact: as the render ID on reconciliation.
       // A cold Pi replay has only a native entry ID, with no reason saved.
       // Only an actual continuation distinguishes that case from /compact.
-      const generated = id.startsWith("compact:") || message.id.startsWith("compact:")
       const continued = harness === "pi" && id === message.transcriptUuid &&
         message.content === "/compact" && before && after
-      if ((generated && (before || after)) || continued) {
+      if ((isAutomaticCompact(message) && (before || after)) || continued) {
         if (before) turn.replies.pop()
         if (after) index++
         turn.replies.push(joinCompactTrace(before, { type: "compact", blockId: id, index: 0, compact: message.compact }, after))
