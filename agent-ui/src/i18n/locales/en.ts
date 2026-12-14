@@ -628,6 +628,8 @@ export const en = {
       updated: "File updated",
       changed_one: "File updated · 1 change",
       changed_other: "File updated · {{count}} changes",
+      addedSheet: "Added sheet “{{name}}”",
+      removedSheet: "Deleted sheet “{{name}}”",
       pending: "File changed · Refresh paused to protect your draft",
       failed: "Update unavailable · Keeping the current preview",
       disconnected: "Live updates interrupted · Keeping the current preview",

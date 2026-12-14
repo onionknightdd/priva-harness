@@ -6,7 +6,7 @@ import type { PreviewFile } from "../model/file.types"
 import { readOfficeSource } from "../office-assist/office-source"
 import { useOfficeEditors } from "../preview/office-editor-sessions"
 import { PreviewRequestState } from "../preview/preview-request-state"
-import { OfficeNotice } from "./office-feedback"
+import { OfficeNotice, SheetChangeSummary } from "./office-feedback"
 import { packageContentChanged } from "./office-assets"
 import { restoreOfficeView } from "./restore-office-view"
 import type { OfficeChanges, OfficeLayer, OfficeVersion, OfficeView } from "./office-view"
@@ -136,11 +136,11 @@ export function LiveOfficePreview({ file, visible, children }: {
   }, [candidate, current, error, file.id, lastBatch, paused, revision])
 
   if (!current) return <PreviewRequestState loading={!error} error={error} />
-  const message = waiting && blocked ? t("filePreview.officeUpdates.pending")
+  const warning = waiting && blocked ? t("filePreview.officeUpdates.pending")
     : waiting && error ? t("filePreview.officeUpdates.failed")
-      : file.watchError ? t("filePreview.officeUpdates.disconnected")
-        : changes?.count ? t("filePreview.officeUpdates.changed", { count: changes.count })
-          : changes ? t("filePreview.officeUpdates.updated") : null
+      : file.watchError ? t("filePreview.officeUpdates.disconnected") : null
+  const message = warning ?? (changes?.count ? t("filePreview.officeUpdates.changed", { count: changes.count })
+    : changes ? t("filePreview.officeUpdates.updated") : null)
   return (
     <div className="relative h-full min-h-0 overflow-hidden">
       {[current, candidate].map(frame => {
@@ -154,7 +154,9 @@ export function LiveOfficePreview({ file, visible, children }: {
       })}
       <AnimatePresence>
         {visible && message && <OfficeNotice key={message} message={message}
-          workbook={file.renderKind === "spreadsheet"} annotating={annotationActive} />}
+          workbook={file.renderKind === "spreadsheet"} annotating={annotationActive}>
+          {!warning && changes && <SheetChangeSummary key={current.version.fileRevision} sheets={changes.sheets} />}
+        </OfficeNotice>}
       </AnimatePresence>
     </div>
   )

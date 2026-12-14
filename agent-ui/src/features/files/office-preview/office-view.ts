@@ -27,14 +27,19 @@ export type SheetView = {
 export type OfficeView = PageView | SheetView
 
 export type ChangeMark = { removed?: boolean; annotation?: number }
+export type SheetChanges = {
+  added: Set<string>
+  removed: { name: string; index: number }[]
+}
 export type OfficeChanges = {
   count: number
   regions: (ChangeMark & { box: OfficeElementBox })[]
   cells: Map<string, (ChangeMark & { row: number; col: number })[]>
+  sheets: SheetChanges
 }
 
 export function emptyChanges(): OfficeChanges {
-  return { count: 0, regions: [], cells: new Map() }
+  return { count: 0, regions: [], cells: new Map(), sheets: { added: new Set(), removed: [] } }
 }
 
 export type OfficeVersion = {

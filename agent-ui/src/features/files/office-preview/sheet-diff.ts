@@ -47,10 +47,13 @@ export function compareRows(before: Row[], after: Row[], visit: (a?: Cell, b?: C
 
 export async function compareSheets(before: XlsxWorkbook, after: XlsxWorkbook, annotations: SavedFileSelection[], signal: AbortSignal) {
   const changes = emptyChanges()
-  for (const name of new Set([...before.sheetNames, ...after.sheetNames])) {
+  const previous = before.sheetNames, current = after.sheetNames
+  for (const name of new Set([...previous, ...current])) {
     signal.throwIfAborted()
-    const i = before.sheetNames.indexOf(name), j = after.sheetNames.indexOf(name)
+    const i = previous.indexOf(name), j = current.indexOf(name)
     if (i < 0 || j < 0) {
+      if (i < 0) changes.sheets.added.add(name)
+      else changes.sheets.removed.push({ name, index: i })
       changes.count++
       continue
     }

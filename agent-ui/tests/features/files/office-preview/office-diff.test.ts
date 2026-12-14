@@ -2,10 +2,10 @@ import assert from "node:assert/strict"
 import { after, test } from "node:test"
 import { JSDOM } from "jsdom"
 import { strToU8, zipSync } from "fflate"
-import type { Row } from "@silurus/ooxml/xlsx"
+import type { Row, XlsxWorkbook } from "@silurus/ooxml/xlsx"
 import type { PageItem } from "../../../../src/features/files/office-preview/office-view"
 import { comparePages } from "../../../../src/features/files/office-preview/office-diff"
-import { compareRows } from "../../../../src/features/files/office-preview/sheet-diff"
+import { compareRows, compareSheets } from "../../../../src/features/files/office-preview/sheet-diff"
 import { packageContentChanged } from "../../../../src/features/files/office-preview/office-assets"
 
 const dom = new JSDOM()
@@ -87,4 +87,22 @@ test("spreadsheets distinguish inserted rows, columns, deletions, cell formulas 
   c[0].cells[0].formula = "SUM(A3:A5)"
   c[1].cells[1].styleIndex = 2
   assert.deepEqual(cells(a, c), ["1,1", "2,2"])
+})
+
+test("sheet changes keep deleted positions, ignore moves and count each new or deleted sheet once", async () => {
+  const workbook = (sheetNames: string[], value: string) => ({
+    sheetNames,
+    async getWorksheet(index: number) {
+      const name = sheetNames[index]
+      assert.ok(name === "Main" || name === "Totals", "only retained sheets require a cell comparison")
+      return { rows: name === "Main" ? rows([[value]]) : [], mergeCells: [] }
+    },
+  } as XlsxWorkbook)
+  const before = workbook(["Main", "Old", "Draft", "Totals"], "one")
+  const after = workbook(["New", "Totals", "Main", "Summary"], "two")
+  const changes = await compareSheets(before, after, [], new AbortController().signal)
+  assert.deepEqual(changes.sheets.added, new Set(["New", "Summary"]))
+  assert.deepEqual(changes.sheets.removed, [{ name: "Old", index: 1 }, { name: "Draft", index: 2 }])
+  assert.deepEqual([...changes.cells.keys()], ["Main"])
+  assert.equal(changes.count, 5)
 })

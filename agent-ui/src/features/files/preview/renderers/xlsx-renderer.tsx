@@ -4,7 +4,7 @@ import { MessageCircleCodeIcon } from "lucide-react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { useTranslation } from "react-i18next"
 
-import { Tabs, TabsList, TabsTrigger } from "@/components/motion/tabs"
+import { Tabs, TabsList } from "@/components/motion/tabs"
 import { SelectionActionsPopover } from "@/components/primitives/selection-actions-popover"
 import { usePreviewSelection } from "@/features/files/selection"
 import { useOfficeSelection } from "../../office-preview/use-office-selection"
@@ -25,6 +25,7 @@ import { xlsxHoverTarget, type XlsxHoverTarget } from "./xlsx-hover"
 import { xlsxKeyboardSelection, xlsxPreviewSelection, xlsxSheetExtent } from "./xlsx-selection"
 import { xlsxSelectionActionsRect } from "./xlsx-selection-actions"
 import { decorateXlsxSelection } from "./xlsx-selection-decoration"
+import { XlsxSheetTabs } from "./xlsx-sheet-tabs"
 
 import "./xlsx-selection.css"
 
@@ -469,6 +470,17 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source, layer }: {
   }, [clearSelection, fileId, fileName, mediaType, reportSelection, source, t, version])
 
   const pinStyle = createPinLayout(hasPins.current ? { left: 0, top: 0, width: hoverHostRef.current?.clientWidth ?? 0 } : undefined)
+  const sheets = layer?.changes?.sheets
+  const cellMarks = layer?.changes?.cells.get(sheetNames[sheetIndex])?.flatMap((mark, index) => {
+    const viewer = viewerRef.current
+    const host = hoverHostRef.current
+    if (!viewer || !host || loading || error) return []
+    const target = xlsxHoverTarget(mark, worksheetRef.current, { width: host.clientWidth, height: host.clientHeight },
+      viewer.getViewportOffset(), address => viewer.getCellViewportRect(address))
+    return target?.rects.map((rect, fragment) => ({ id: index + ":" + fragment, mark,
+      style: { left: rect.x, top: rect.y, width: rect.width, height: rect.height } })) ?? []
+  }) ?? []
+  const markCount = cellMarks.length + (sheets ? sheets.added.size + sheets.removed.length : 0)
   return (
     <div className="xlsx-preview flex h-full min-h-0 min-w-0 w-full flex-col overflow-hidden bg-background"
       data-xlsx-question-open={questionOpen && anchorRect ? "" : undefined}
@@ -522,15 +534,7 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source, layer }: {
           transition={{ duration: reduceMotion || layer?.staging ? 0 : 0.2, ease: EASE_OUT }}
         />
         <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-          <OfficeChangeMarks key={sheetIndex} marks={layer?.changes?.cells.get(sheetNames[sheetIndex])?.flatMap((mark, index) => {
-            const viewer = viewerRef.current
-            const host = hoverHostRef.current
-            if (!viewer || !host || loading || error) return []
-            const target = xlsxHoverTarget(mark, worksheetRef.current, { width: host.clientWidth, height: host.clientHeight },
-              viewer.getViewportOffset(), address => viewer.getCellViewportRect(address))
-            return target?.rects.map((rect, fragment) => ({ id: index + ":" + fragment, mark,
-              style: { left: rect.x, top: rect.y, width: rect.width, height: rect.height } })) ?? []
-          })} />
+          <OfficeChangeMarks key={sheetIndex} marks={cellMarks} count={markCount} />
           <AnimatePresence>
             {!loading && !error && hoverTarget && !address.split(", ").includes(hoverTarget.address) && hoverTarget.rects.map((rect, index) => (
               <motion.div key={index}
@@ -569,7 +573,8 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source, layer }: {
       <div className="flex min-w-0 shrink-0 items-center overflow-hidden border-t border-border px-2 py-1.5">
         <Tabs variant="underline" value={String(sheetIndex)} onValueChange={(value) => switchSheetRef.current(Number(value))} className="min-w-0 flex-1">
           <TabsList aria-label={t("filePreview.spreadsheetSheets")} className="h-8">
-            {sheetNames.map((name, index) => <TabsTrigger key={index} value={String(index)} className="h-8 min-h-0 px-2 py-0 text-xs font-normal">{name}</TabsTrigger>)}
+            {/* Mount the labels with the diff so Motion never projects from a hidden list missing the deleted tabs. */}
+            {!layer?.staging && <XlsxSheetTabs names={sheetNames} changes={sheets} start={cellMarks.length} count={markCount} />}
           </TabsList>
         </Tabs>
       </div>

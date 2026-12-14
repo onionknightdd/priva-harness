@@ -625,6 +625,8 @@ export const zhCN = {
     officeUpdates: {
       updated: "文件已更新",
       changed: "文件已更新 · {{count}} 处变更",
+      addedSheet: "新增工作表「{{name}}」",
+      removedSheet: "已删除工作表「{{name}}」",
       pending: "文件已更新，暂缓刷新以保留草稿",
       failed: "更新失败，已保留当前预览",
       disconnected: "实时更新中断，已保留当前预览",

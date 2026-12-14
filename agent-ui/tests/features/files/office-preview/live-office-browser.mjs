@@ -10,7 +10,7 @@ import { createServer } from "vite"
 import { NodeUserFileSystem } from "../../../../../services/agent-runner/ts/src/infrastructure/filesystem/node-user-file-system.ts"
 import { buildHttpServer } from "../../../../../services/agent-runner/ts/src/transport/http/server.ts"
 import { createTestAgentServices } from "../../../../../services/agent-runner/ts/tests/support/model-profile.ts"
-import { docxFixture, pptxFixture, xlsxFixture } from "../preview/office-fixtures.ts"
+import { docxFixture, pptxFixture, xlsxFixture, xlsxManySheetsFixture } from "../preview/office-fixtures.ts"
 
 const require = createRequire(new URL("../../../../../services/agent-runner/ts/package.json", import.meta.url))
 const { launch } = require("puppeteer-core")
@@ -48,8 +48,8 @@ const position = () => page.evaluate(() => {
   return { x: viewport.scrollLeft, y: viewport.scrollTop, width: canvas.getBoundingClientRect().width }
 })
 // Seek the real animation so the checks and optional screenshots don't depend on frame rate.
-async function checkSweep(ext) {
-  const highlight = await page.waitForSelector("[data-office-change] .office-change-highlight")
+async function checkSweep(ext, target = "[data-office-change]") {
+  const highlight = await page.waitForSelector(target + " .office-change-highlight")
   const frames = await highlight.evaluate(element => {
     const animations = element.getAnimations({ subtree: true })
     const sweep = animations.find(animation => animation.animationName === "office-change-sweep")
@@ -58,7 +58,8 @@ async function checkSweep(ext) {
     const sample = progress => {
       for (const animation of animations) {
         animation.pause()
-        animation.currentTime = animation.effect.getTiming().duration * progress
+        const { delay, duration } = animation.effect.getTiming()
+        animation.currentTime = delay + duration * progress
       }
       const transform = new DOMMatrix(getComputedStyle(element, "::before").transform)
       return { x: transform.m41, y: transform.m42, clip: getComputedStyle(element).clipPath }
@@ -72,6 +73,77 @@ async function checkSweep(ext) {
   if (process.env.OFFICE_SCREENSHOTS) await page.screenshot({ path: join(process.env.OFFICE_SCREENSHOTS, ext + "-sweep.png") })
   await highlight.evaluate(element => element.getAnimations({ subtree: true }).forEach(animation => animation.finish()))
   assert.equal(await highlight.evaluate(element => getComputedStyle(element).clipPath), "none")
+}
+
+async function checkSheetUpdates(path) {
+  const list = '.xlsx-preview [role="tablist"]'
+  const active = () => page.$eval(list + ' [aria-selected="true"]', tab => tab.textContent)
+  const update = async names => {
+    const bytes = new Uint8Array(xlsxManySheetsFixture(names))
+    await writeFile(path, bytes)
+    await until(version(bytes))
+  }
+  await writeFile(path, new Uint8Array(xlsxManySheetsFixture(["Summary", "Sales"])))
+  await preview(path)
+  assert.equal(await page.$(list + " [data-office-change]"), null)
+  await update(["Forecast", "Summary", "Sales"])
+  await checkSweep("sheet-added", list + ' [role="tab"] [data-office-change="updated"]')
+  assert.equal(await active(), "Summary")
+  assert.match(await page.$eval("[data-office-notice]", el => el.textContent), /Added sheet “Forecast”/)
+  await page.click(list + ' [data-tabs-value="0"]')
+  await page.waitForFunction(() => document.querySelector(".xlsx-preview input")?.value === "Forecast")
+
+  await update(["Summary", "Sales"])
+  assert.ok(await page.$eval(list, el => {
+    const [deleted, next] = el.children
+    return deleted.getBoundingClientRect().right <= next.getBoundingClientRect().left
+  }), "The deleted tab and its neighbor must not overlap at the start of the sweep")
+  await checkSweep("sheet-deleted", list + ' [data-office-change="removed"]')
+  assert.equal(await active(), "Summary")
+  assert.match(await page.$eval("[data-office-notice]", el => el.textContent), /Deleted sheet “Forecast”/)
+  assert.deepEqual(await page.$eval(list, el => Array.from(el.children, node =>
+    [node.textContent, node.getAttribute("role"), node.getAttribute("aria-hidden")])), [
+    ["Forecast", null, "true"], ["Summary", "tab", null], ["Sales", "tab", null],
+  ])
+  await page.focus(list + ' [aria-selected="true"]')
+  await page.keyboard.press("ArrowLeft")
+  await page.waitForFunction(() => document.querySelector(".xlsx-preview input")?.value === "Sales")
+  await page.waitForSelector(list + " [data-office-change]", { hidden: true, timeout: 6000 })
+  assert.equal(await page.$eval(list, el => el.textContent), "SummarySales")
+  assert.equal(await active(), "Sales")
+
+  const mixed = change(new Uint8Array(xlsxManySheetsFixture(["Sales", "Budget", "Forecast"])),
+    "xl/worksheets/sheet1.xml", "Sales", "New sales")
+  await writeFile(path, mixed)
+  await until(version(mixed))
+  assert.deepEqual(await page.$$eval(list + " [data-office-change]", marks => marks.map(mark =>
+    [mark.parentElement.textContent, mark.dataset.officeChange, parseFloat(mark.style.animationDelay)])), [
+    ["Summary", "removed", 60], ["Budget", "updated", 120], ["Forecast", "updated", 180],
+  ])
+  assert.equal(await active(), "Sales")
+  assert.equal(await page.$eval("[data-office-change]", mark => mark.style.animationDelay), "0ms")
+  assert.equal(await page.$$eval("[data-office-change]", marks => marks.length), 4)
+  assert.match(await page.$eval("[data-office-notice]", el => el.textContent), /4 changes · Sheets \+2 −1/)
+  console.log("XLSX added and deleted tabs swept in order, skipped deleted tabs and kept live indexes")
+
+  await page.setViewport({ width: 390, height: 800 })
+  const many = Array.from({ length: 12 }, (_, i) => "Quarterly report " + i)
+  await writeFile(path, new Uint8Array(xlsxManySheetsFixture(many)))
+  await preview(path, "&zh&dark")
+  await update([...many, "汇总"])
+  await checkSweep("sheet-overflow", "[data-office-notice]")
+  assert.match(await page.$eval("[data-office-notice]", el => el.textContent), /新增工作表「汇总」/)
+  assert.equal(await active(), many[0])
+  assert.equal(await page.$eval(list, el => el.parentElement.scrollLeft), 0)
+  await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }])
+  await preview(path, "&zh&dark")
+  await update(many)
+  assert.match(await page.$eval("[data-office-notice]", el => el.textContent), /已删除工作表「汇总」/)
+  assert.deepEqual(await page.$$eval(".office-change-highlight", marks => marks.map(mark =>
+    [getComputedStyle(mark).animationName, getComputedStyle(mark, "::before").animationName])), [["none", "none"], ["none", "none"]])
+  await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }])
+  await page.setViewport({ width: 1200, height: 630 })
+  console.log("Offscreen XLSX changes reached the Chinese notice without scrolling, including reduced motion")
 }
 try {
   process.env.AGENT_RUNNER_URL = await runner.listen({ host: "127.0.0.1", port: 0 })
@@ -145,6 +217,7 @@ try {
       await page.setViewport({ width: 1200, height: 630 })
     }
   }
+  await checkSheetUpdates(join(root, "review.xlsx"))
   const doc = join(root, "review.docx")
   const original = new Uint8Array(docxFixture())
   const revise = text => change(original, "word/document.xml", "Hello Word preview", text)

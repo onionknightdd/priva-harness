@@ -44,10 +44,9 @@ export function xlsxFixture() {
   })
 }
 
-export function xlsxManySheetsFixture() {
-  const names = Array.from({ length: 24 }, (_, index) =>
-    "Sheet " + String(index + 1).padStart(2, "0") + " - Quarterly report"
-  )
+export function xlsxManySheetsFixture(names = Array.from({ length: 24 }, (_, index) =>
+  "Sheet " + String(index + 1).padStart(2, "0") + " - Quarterly report"
+)) {
   const files: Record<string, string> = {
     "[Content_Types].xml": types(
       override("xl/workbook.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml") +
