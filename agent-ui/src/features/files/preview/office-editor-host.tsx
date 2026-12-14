@@ -1,6 +1,8 @@
 import * as React from "react"
 import { createPortal } from "react-dom"
+import { useTranslation } from "react-i18next"
 import type { PreviewFile } from "../model/file.types"
+import { OfficeNotice } from "../office-preview/office-feedback"
 import { OfficeEditorContext, useOfficeEditors, type OfficeEditorSlot } from "./office-editor-sessions"
 import { PreviewRendererBoundary } from "./preview-renderer-boundary"
 import { PreviewRequestState } from "./preview-request-state"
@@ -91,7 +93,13 @@ export function OfficeEditorHost({ children }: React.PropsWithChildren) {
 }
 
 export function OfficeEditorSurface({ file, active, onSaved }: { file: PreviewFile; active: boolean; onSaved?: (file: PreviewFile) => void }) {
-  const { attach } = useOfficeEditors()
+  const { attach, dirtyPaths } = useOfficeEditors()
+  const { t } = useTranslation()
+  const dirty = dirtyPaths.has(file.path)
+  const baseline = React.useRef(file.revision)
+  React.useLayoutEffect(() => {
+    if (!dirty) baseline.current = file.revision
+  }, [dirty, file.revision])
   const host = React.useRef<HTMLDivElement>(null)
   const latest = React.useRef({ file, onSaved })
   React.useLayoutEffect(() => { latest.current = { file, onSaved } }, [file, onSaved])
@@ -99,5 +107,9 @@ export function OfficeEditorSurface({ file, active, onSaved }: { file: PreviewFi
     if (!active || !host.current) return
     return attach(latest.current.file, { element: host.current, onSaved: () => latest.current.onSaved?.(latest.current.file) })
   }, [active, attach, file.path])
-  return <div ref={host} className="h-full min-h-0" />
+  return <>
+    <div ref={host} className="h-full min-h-0" />
+    {dirty && file.revision !== baseline.current &&
+      <OfficeNotice message={t("filePreview.officeUpdates.pending")} workbook={file.renderKind === "spreadsheet"} />}
+  </>
 }

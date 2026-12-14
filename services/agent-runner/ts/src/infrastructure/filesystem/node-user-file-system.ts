@@ -227,7 +227,15 @@ export class NodeUserFileSystem implements UserFileSystem {
   }
 
   async inspectFile(requestedPath: string): Promise<UserFileInfo> {
-    const opened = await this.openUserFile(requestedPath)
+    return await this.fileInfo(await this.canonicalFilePath(requestedPath))
+  }
+
+  async inspectOfficeFile(requestedPath: string): Promise<UserFileInfo> {
+    return await this.fileInfo(await this.officePath(requestedPath))
+  }
+
+  private async fileInfo(path: string): Promise<UserFileInfo> {
+    const opened = await this.openRegularFile(path, constants.O_RDONLY)
     try {
       return { path: opened.path, name: basename(opened.path), mimeType: detectMimeType(opened.path),
         size: opened.stats.size, modified: opened.stats.mtimeMs / 1000, revision: fileRevision(opened.stats) }

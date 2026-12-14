@@ -278,7 +278,7 @@ export function createDocxSourceIndex(data: ArrayBuffer, model: DocxDocumentMode
   }
 
   return {
-    resolve(source: DocxSelectionSourceLocator, elementType: string): { locator: OfficeElementLocator; text: string; source: DocxSelectionSourceLocator } | null {
+    resolve(source: DocxSelectionSourceLocator, elementType: string) {
       const isDrawing = elementType === "image" || elementType === "chart" || elementType === "shape"
       const blockSource = isDrawing ? { ...source, path: source.path.slice(0, -1) } : source
       const original = resolve(blockSource)
@@ -294,7 +294,7 @@ export function createDocxSourceIndex(data: ArrayBuffer, model: DocxDocumentMode
         ...(paragraphId ? { paragraphId } : {}),
         ...(elementType === "table-cell" ? { row: entry.source.path.at(-2), column: entry.source.path.at(-1) } : {}),
       }
-      return { locator, text: entry.text, source: isDrawing ? source : entry.source }
+      return { locator, text: entry.text, source: isDrawing ? source : entry.source, node: entry.node }
     },
   }
 }

@@ -1843,7 +1843,8 @@ Skill 资源树）从嵌套的折叠面板改为扁平的虚拟列表，窗口�
 页面随排版进度出现。批注的元素拾取索引需要完整排版，改为在查看器之后建立；
 索引就绪前悬停不产生候选，就绪后行为不变。`FilePreviewPanel` 对已显示过的 DOCX
 渲染视图保持挂载，切到其他文件标签时仅隐藏，切回不再重新下载、解析和排版；关闭
-标签、切到源码或文件内容变化时照常卸载。PPTX 和其他类型的挂载规则不变。
+标签或切到源码时卸载。工作区 DOCX 内容变化时先准备新版本，恢复阅读位置后切换。
+PPTX 和其他类型的标签挂载规则不变。
 
 ```text
 打开 DOCX -> 读取 -> load(progressiveLayout) -> 查看器（首屏）
@@ -2239,7 +2240,8 @@ DOCX / PPTX 的「批注」在已有预览上叠加元素选取层。普通预�
 光标位置，保留已有内容并聚焦 Composer，不直接调用 Agent。插入成功后清空批次，
 失败保留已确认项。切换文件、预览模式或工作区 Tab，隐藏或卸载文件浏览器时，
 清空所有已确认批次及未确认草稿，移除外框、编号和浮层；重新进入后从 1 开始。
-关闭文件、刷新或文件字节版本变化也清除对应选区。工作区文件视图根据当前 Tab 与
+关闭文件或重新加载页面也清除对应选区。工作区 Office 文件自动更新时，有草稿或已确认
+批注就保留原版本，等用户处理后再切换。工作区文件视图根据当前 Tab 与
 侧栏可见状态传递 `active`，独立文件预览默认处于激活状态；清空交互状态不丢弃已知文件版本。
 滚动、缩放与单个虚拟页面卸载不清空批次，保存的文档坐标不变，页面挂载后重新投影外框。
 
@@ -2378,6 +2380,41 @@ XLSX / CSV grid -----------+
                                       pointer-events-none frame
         +-> click / drag -> existing selection -> Ask Agent -> Composer
 ```
+
+### Office 预览自动更新与变更标记
+
+文件浏览器只订阅当前可见、工作区内的 DOCX、PPTX、XLSX。Runner 每 750 ms
+检查一次路径和文件元数据，首次连接和版本变化时通过
+`/api/sandbox/files/office-stream?path=…` 发送 `revision` 与 `size`。
+这也能发现 Agent、终端或外部程序通过临时文件替换原件的保存。隐藏页面时断开，
+再次可见、窗口获焦或断线重连后重新核对版本。连续写入合并处理，下载时用
+`officeRevision` 校验版本，过期返回 412。预览按实际文件字节的 SHA-256 去重。
+
+```text
+可见文件 -> 版本通知 -> 有未保存编辑 / 批注草稿 / 已确认或发送中的批注
+                         | 有 -> 保留当前视图与输入 -> 处理完成后检查最新版本
+                         | 无                         |
+                         v                            v
+                        读取文件并核对 SHA-256 <-------+
+                         | 相同 -> 保留当前视图
+                         | 不同 -> 准备新预览 -> 比较内容 -> 恢复阅读位置与缩放
+                                       | 失败                 | 成功
+                                       v                      v
+                                  保留原预览与提示       切换版本并短暂标记
+```
+
+新版本需要完整读取和解析，准备期间原预览保持可用。DOCX 按段落、表格单元格及图形
+定位，重排后尽量对齐原来读到的段落。PPTX 按幻灯片内的对象及表格单元格定位。
+XLSX 对比工作表中的值、公式和样式索引，保留同名工作表、选区、滚动偏移和缩放。
+原定位对象消失时尽量保留原滚动位置，工作表被删除时选取原序号范围内的邻近表。
+每张表最多记录 2,000 个单元格标记，统计仍包含其余变化。
+
+桌面和窄屏都在预览内显示更新提示与局部高亮，约 4 秒后消失。新增和修改使用蓝框，
+删除在原位置用虚线提示，无法可靠定位的主题、结构等变化仅显示更新提示。
+不跳转到变化位置，不提供变更导航。减少动态效果时直接显示和隐藏。
+若上次添加到聊天的批注对应旧版文件的 SHA-256 和同一对象，可在标记上显示批注编号。
+该编号只说明位置关联，不能判断 Agent 是否采纳了批注。编辑器仍由独立会话持有草稿，
+保存时沿用强 ETag 冲突校验。
 
 ### Office 文件预览
 
@@ -4629,6 +4666,16 @@ DOCX / PPTX 批注的真实源定位、单元格与父表格拾取、合并 / �
 
 ```sh
 ./services/agent-runner/ts/node_modules/.bin/tsx --tsconfig agent-ui/tsconfig.app.json --test agent-ui/tests/features/files/office-assist/docx-element-picker.test.ts agent-ui/tests/features/files/office-assist/pptx-element-picker.test.ts agent-ui/tests/features/agent-message/file-annotation.test.ts
+```
+
+从仓库根目录验证 Office 差异定位、重排、格式和插入删除。第二条命令使用临时
+Runner 工作区、Vite 和 Chrome 检查三种格式的自动刷新、缩放与滚动位置、草稿保护、
+断线恢复、窄屏和减少动态效果。可用 `CHROME_PATH` 指定 Chrome，可用
+`OFFICE_TEST_PORT` 修改默认端口 18729。
+
+```sh
+./services/agent-runner/ts/node_modules/.bin/tsx --tsconfig agent-ui/tsconfig.app.json --test agent-ui/tests/features/files/office-preview/*.test.ts
+(cd agent-ui && ../services/agent-runner/ts/node_modules/.bin/tsx tests/features/files/office-preview/live-office-browser.mjs)
 ```
 
 HTML finder 的定位、Shadow DOM、失效、消息输入校验与注解序列化回归：

@@ -2,6 +2,7 @@ import * as React from "react"
 import { useTranslation } from "react-i18next"
 
 import { RichFilePreview, type FilePreviewMode } from "@/features/files"
+import { canEditOfficeFile } from "@/features/files/model/file.types"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { startFileDownload } from "@/lib/api/sandbox-files"
 import { cn } from "@/lib/utils"
@@ -15,6 +16,7 @@ import {
 import { FileTreePane } from "./components/file-tree-pane"
 import { getFileBrowserParentPath, type FileBrowserItem } from "./file-browser-data"
 import { useFileBrowser } from "./use-file-browser"
+import { watchOfficeFile } from "./office-file-watch"
 import { useTreePanelVisibility } from "./use-tree-panel-visibility"
 import { useOptionalWorkspaceFiles } from "@/features/workspace"
 import { createGitDecorations } from "@/features/git/git-data"
@@ -155,6 +157,14 @@ export function FileBrowserPage({
     treePanelRef,
     treeVisible,
   } = useTreePanelVisibility()
+
+  const previewActive = active && view === "files" && (isMobile ? !treeVisible : previewVisible)
+  const currentFile = browser.openedFiles.find(file => file.id === browser.activeFileId)
+  const watchPath = previewActive && currentFile && canEditOfficeFile(currentFile) ? currentFile.path : null
+  const { updateOfficeRevision } = browser
+  React.useEffect(() => {
+    if (watchPath) return watchOfficeFile(watchPath, updateOfficeRevision)
+  }, [watchPath, updateOfficeRevision])
 
   const revealWorkspaceFile = React.useEffectEvent((path: string, mode: FilePreviewMode | undefined) => {
     setView("files")
@@ -335,7 +345,7 @@ export function FileBrowserPage({
 
   const filePreview = (
     <RichFilePreview
-      active={active && view === "files" && (isMobile ? !treeVisible : previewVisible)}
+      active={previewActive}
       activeFileId={browser.activeFileId}
       compact={compact}
       expanded={!treeVisible}

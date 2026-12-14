@@ -35,6 +35,9 @@ import { SourcePreview } from "./source-preview"
 import { UnsupportedPreview } from "./unsupported-preview"
 import type { ModelViewState } from "./model/model-renderer"
 import { playEnter } from "@/lib/motion-effects"
+import type { OfficeLayer } from "../office-preview/office-view"
+
+const LiveOfficePreview = React.lazy(() => import("../office-preview/live-office-preview").then(module => ({ default: module.LiveOfficePreview })))
 
 const WhiteboardRenderer = React.lazy(() => import("@/features/whiteboard/whiteboard-renderer").then((module) => ({ default: module.WhiteboardRenderer })))
 
@@ -113,25 +116,17 @@ function RenderedFile({ file, visible, modelViews, onBoardContentChange }: { fil
     return <ImageRenderer source={file.renderSource} alt={file.name} />
   }
 
-  if (file.renderKind === "spreadsheet" && file.renderSource) {
-    return (
-      <SpreadsheetRenderer
-        fileId={file.id}
-        fileName={file.name}
-        mediaType={file.mediaType}
-        source={file.renderSource}
-      />
-    )
-  }
-
-  if (file.renderKind === "document" && file.renderSource) {
-    return <DocumentRenderer fileId={file.id} source={file.renderSource} />
-  }
-
-  if (file.renderKind === "presentation" && file.renderSource) {
-    return (
-      <PresentationRenderer fileId={file.id} source={file.renderSource} />
-    )
+  const source = file.renderSource
+  if (source && ["spreadsheet", "document", "presentation"].includes(file.renderKind)) {
+    const render = (layer?: OfficeLayer) => {
+      const props = { fileId: file.id, source, layer }
+      if (file.renderKind === "document") return <DocumentRenderer {...props} />
+      if (file.renderKind === "presentation") return <PresentationRenderer {...props} />
+      return <SpreadsheetRenderer {...props} fileName={file.name} mediaType={file.mediaType} />
+    }
+    return canEditOfficeFile(file) && file.revision
+      ? <LiveOfficePreview file={file} visible={visible}>{render}</LiveOfficePreview>
+      : render()
   }
 
   if (file.renderKind === "pdf" && file.renderSource) {
@@ -233,7 +228,7 @@ function FilePreviewPanel({
           )
         ) : (
           <PreviewRendererBoundary
-            key={`${file.id}:${file.renderSource ?? "inline"}:${canEditOfficeFile(file) ? file.revision ?? "" : ""}`}
+            key={`${file.id}:${file.renderSource ?? "inline"}`}
           >
             <React.Suspense fallback={<PreviewRequestState loading />}>
               <RenderedFile file={file} visible={visible} modelViews={modelViews} onBoardContentChange={onBoardContentChange} />

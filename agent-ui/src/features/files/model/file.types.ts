@@ -24,6 +24,7 @@ export type PreviewFile = {
   renderSource?: string
   size?: number
   revision?: string
+  watchError?: boolean
   /** Files referenced from outside the writable workspace can still be previewed. */
   readOnly?: boolean
   /** Explicit refresh also invalidates external model resources. */

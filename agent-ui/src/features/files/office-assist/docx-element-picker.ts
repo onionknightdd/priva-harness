@@ -1,6 +1,7 @@
 import type { DocxDocument, DocxPageElementRegion } from "@silurus/ooxml/docx"
 
 import { createDocxSourceIndex, docxSourceKey } from "./docx-source"
+import type { PageItem } from "../office-preview/office-view"
 import type { OfficeElementBox, OfficeElementPicker, OfficeElementTarget } from "./office-assist.types"
 
 type Candidate = {
@@ -29,12 +30,13 @@ function onBorder(box: OfficeElementBox, point: { x: number; y: number }) {
   return Math.min(point.x - box.x, box.x + box.width - point.x, point.y - box.y, box.y + box.height - point.y) <= 3
 }
 
-export async function createDocxElementPicker(document: DocxDocument, data: ArrayBuffer): Promise<OfficeElementPicker> {
+export async function createDocxElementPicker(document: DocxDocument, data: ArrayBuffer): Promise<OfficeElementPicker & { items: () => Promise<PageItem[]> }> {
   if (document.mode !== "main") throw new Error("DOCX element picking requires the main document model")
   const sourceIndex = createDocxSourceIndex(data, document.document)
   await document.waitUntilLayoutComplete()
   const pageCandidates = new Map<number, Candidate[]>()
   const targets = new Map<string, OfficeElementTarget>()
+  const items: PageItem[] = []
 
   const addRegion = (region: DocxPageElementRegion) => {
     const source = sourceIndex.resolve(region.source, region.elementType)
@@ -58,6 +60,19 @@ export async function createDocxElementPicker(document: DocxDocument, data: Arra
         },
       }
       targets.set(key, target)
+      // Compare a cell once, including its paragraphs. Never use page numbers
+      // or the post-layout coordinates as the identity of a Word paragraph.
+      const { part, storyInstance, paragraphId } = source.locator
+      const drawing = ["image", "shape", "chart"].includes(region.elementType)
+      if (region.elementType === "table-cell" ||
+          (region.elementType !== "table" && source.source.path.length <= (drawing ? 2 : 1) &&
+            (drawing || source.text || !source.node.getElementsByTagNameNS("*", "drawing").length))) {
+        items.push({
+          group: part + ":" + storyInstance, type: region.elementType,
+          id: paragraphId && paragraphId + ":" + region.elementType + ":" + (drawing ? source.source.path.at(-1) : ""),
+          locator: target.locator, node: source.node, boxes: target.boxes,
+        })
+      }
     }
     const box: OfficeElementBox = {
       surfaceIndex: region.pageIndex,
@@ -81,6 +96,7 @@ export async function createDocxElementPicker(document: DocxDocument, data: Arra
   }
 
   return {
+    items: async () => items,
     async hitTest(pageIndex, point, options) {
       if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return null
       const candidates = (pageCandidates.get(pageIndex) ?? []).filter((candidate) => contains(candidate.box, point))

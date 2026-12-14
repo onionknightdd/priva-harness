@@ -1,11 +1,13 @@
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
+import { once } from 'node:events'
 import {
   mkdir,
   mkdtemp,
   readFile,
   readdir,
   realpath,
+  rename,
   rm,
   stat,
   symlink,
@@ -16,6 +18,7 @@ import { join } from 'node:path'
 
 import type { FastifyInstance } from 'fastify'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { WebSocket } from 'ws'
 
 import { NodeUserFileSystem } from '../../../../src/infrastructure/filesystem/node-user-file-system.js'
 import { buildHttpServer } from '../../../../src/transport/http/server.js'
@@ -124,6 +127,41 @@ describe('/api/sandbox/files', () => {
     await expect(readdir(join(canonicalWorkspace, 'reports'))).rejects.toMatchObject({
       code: 'ENOENT',
     })
+  })
+
+  it('reports in-place and replacement writes for the subscribed Office path and checks the revision on download', async () => {
+    const file = join(workspace, 'review.docx')
+    await writeFile(file, 'original')
+    const url = await server.listen({ host: '127.0.0.1', port: 0 })
+    const query = new URLSearchParams({ path: file }).toString()
+    const stream = url.replace('http:', 'ws:') + '/api/sandbox/files/office-stream?' + query
+    const socket = new WebSocket(stream)
+    const next = async () => {
+      const [bytes] = await once(socket, 'message') as [Buffer]
+      return JSON.parse(bytes.toString()) as { revision: string; size: number }
+    }
+    try {
+      const first = await next()
+      expect(first.size).toBe(8)
+      const download = '/api/sandbox/files/download?' + query + '&officeRevision=' + first.revision
+      expect((await server.inject({ url: download })).body).toBe('original')
+      await writeFile(file, 'rewritten')
+      const second = await next()
+      expect(second.revision).not.toBe(first.revision)
+      expect((await server.inject({ url: download })).statusCode).toBe(412)
+      await writeFile(file + '.tmp', 'rewritten')
+      await rename(file + '.tmp', file)
+      const replacement = await next()
+      expect(replacement.revision).not.toBe(second.revision)
+      const outside = join(staging, 'private.docx')
+      await writeFile(outside, 'outside')
+      await symlink(outside, file + '.tmp')
+      await rename(file + '.tmp', file)
+      expect((await once(socket, 'close'))[0]).toBe(1008)
+      expect((await server.inject({ url: download })).statusCode).toBe(403)
+    } finally {
+      socket.terminate()
+    }
   })
 
   it('saves binary Office files atomically using the version opened in the editor', async () => {

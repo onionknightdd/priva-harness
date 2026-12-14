@@ -6,7 +6,10 @@ import { useTranslation } from "react-i18next"
 
 import { Tabs, TabsList, TabsTrigger } from "@/components/motion/tabs"
 import { SelectionActionsPopover } from "@/components/primitives/selection-actions-popover"
-import { usePreviewSelection, usePreviewSelectionReporter } from "@/features/files/selection"
+import { usePreviewSelection } from "@/features/files/selection"
+import { useOfficeSelection } from "../../office-preview/use-office-selection"
+import type { OfficeLayer } from "../../office-preview/office-view"
+import { OfficeChangeMark } from "../../office-preview/office-feedback"
 import { AnnotationPin } from "@/features/annotations/annotation-bar"
 import { createPinLayout } from "@/features/annotations/use-annotation-view"
 import { useFileAssist } from "../../element-assist/file-assist-provider"
@@ -25,19 +28,26 @@ import { decorateXlsxSelection } from "./xlsx-selection-decoration"
 
 import "./xlsx-selection.css"
 
-export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
+export function XlsxRenderer({ fileId, fileName, mediaType, source, layer }: {
   fileId: string
   fileName: string
   mediaType: string
   source: string
+  layer?: OfficeLayer
 }) {
   const { t } = useTranslation()
   const assist = useFileAssist()
+  const version = layer?.version
+  const registerRevision = assist?.registerRevision
+  const worksheetRef = React.useRef<Worksheet | undefined>(undefined)
+  React.useEffect(() => {
+    if (version && !layer?.staging) registerRevision?.(fileId, version.fileRevision)
+  }, [version, layer?.staging, registerRevision, fileId])
   const view = assist?.view
   const viewerRef = React.useRef<Omit<XlsxSheetViewer, "load"> | null>(null)
   const endpoint = React.useRef<{ row: number; col: number } | null>(null)
   const hasPins = React.useRef(false)
-  hasPins.current = Boolean(assist?.items.length && !view?.hidden)
+  hasPins.current = Boolean((assist?.items.length && !view?.hidden) || layer?.changes)
   const [, projectPins] = React.useReducer(n => n + 1, 0)
   const previewSelection = usePreviewSelection()
   const reduceMotion = useReducedMotion()
@@ -56,7 +66,11 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
   const [address, setAddress] = React.useState("")
   const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState<string | null>(null)
-  const { clearSelection, reportSelection } = usePreviewSelectionReporter(fileId)
+  const { clearSelection, reportSelection } = useOfficeSelection(fileId, layer?.staging)
+  const setEditing = layer?.setQuestionOpen
+  React.useLayoutEffect(() => {
+    if (!layer?.staging) setEditing?.(questionOpen && !!anchorRect)
+  }, [layer?.staging, questionOpen, anchorRect, setEditing])
   const focus = view?.focus
   const located = React.useRef<typeof focus>(null)
   const position = assist?.items.find(item => item.annotation.selectionId === focus?.id)?.position
@@ -257,6 +271,7 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
     }
     const handleDocumentScroll = (event: Event) => {
       if (event.target instanceof Node && menuRef.current?.contains(event.target)) return
+      if (event.target instanceof Element && event.target.closest("[inert]")) return
       handleScroll()
     }
     const handleDismiss = () => {
@@ -300,6 +315,7 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
     }
     const fail = (reason: unknown) => {
       if (!active) return
+      version?.failed(reason)
       resetSelection()
       setError(reason instanceof Error ? reason.message : String(reason))
       setLoading(false)
@@ -335,7 +351,7 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
       setSheetIndex(index)
       const sheet = await workbook?.getWorksheet(index)
       if (!active || current !== generation || !viewer) return
-      worksheet = sheet
+      worksheetRef.current = worksheet = sheet
       worksheetName = viewer.sheetNames[index]
       // The native CSV surface exposes full Excel row/column selections.
       extent = sheet ? xlsxSheetExtent(sheet) : { rows: 1_048_576, columns: 16_384 }
@@ -376,9 +392,12 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
     setSheetNames([])
     resetSelection()
     void (async () => {
-      const response = await fetch(source, { signal: controller.signal })
-      if (!response.ok) throw new Error(response.statusText || "HTTP " + response.status)
-      const data = await response.arrayBuffer()
+      let data = version?.data
+      if (!data) {
+        const response = await fetch(source, { signal: controller.signal })
+        if (!response.ok) throw new Error(response.statusText || "HTTP " + response.status)
+        data = await response.arrayBuffer()
+      }
       if (!active) return
       const options = {
         onSheetChange: (index: number) => { void sheetChanged(index).catch(fail) },
@@ -404,7 +423,7 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
           signature[2] !== 0x03 || signature[3] !== 0x04) {
         throw new Error(t("filePreview.loadFailedDescription"))
       }
-      const loaded = await XlsxWorkbook.load(data, { useGoogleFonts: false })
+      const loaded = await XlsxWorkbook.load(version ? data.slice(0) : data, { useGoogleFonts: false })
       if (!active) { loaded.destroy(); return }
       workbook = loaded
       setSheetNames(loaded.sheetNames)
@@ -417,6 +436,7 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
         void viewer?.goToSheet(index).catch(fail)
       }
       await viewer.goToSheet(0)
+      if (active) version?.ready({ kind: "spreadsheet", viewer, workbook: loaded })
     })().catch(fail)
 
     return () => {
@@ -446,7 +466,7 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
       canvas.remove()
       clearSelection()
     }
-  }, [clearSelection, fileId, fileName, mediaType, reportSelection, source, t])
+  }, [clearSelection, fileId, fileName, mediaType, reportSelection, source, t, version])
 
   const pinStyle = createPinLayout(hasPins.current ? { left: 0, top: 0, width: hoverHostRef.current?.clientWidth ?? 0 } : undefined)
   return (
@@ -499,9 +519,20 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source }: {
           } as React.CSSProperties}
           initial={false}
           animate={{ opacity: loading || error ? 0 : 1 }}
-          transition={{ duration: reduceMotion ? 0 : 0.2, ease: EASE_OUT }}
+          transition={{ duration: reduceMotion || layer?.staging ? 0 : 0.2, ease: EASE_OUT }}
         />
         <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+          <AnimatePresence key={sheetIndex}>
+            {layer?.changes?.cells.get(sheetNames[sheetIndex])?.flatMap((mark, index) => {
+              const viewer = viewerRef.current
+              const host = hoverHostRef.current
+              if (!viewer || !host || loading || error) return []
+              const target = xlsxHoverTarget(mark, worksheetRef.current, { width: host.clientWidth, height: host.clientHeight },
+                viewer.getViewportOffset(), address => viewer.getCellViewportRect(address))
+              return target?.rects.map((rect, fragment) => <OfficeChangeMark key={index + ":" + fragment} mark={mark}
+                style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }} />) ?? []
+            })}
+          </AnimatePresence>
           <AnimatePresence>
             {!loading && !error && hoverTarget && !address.split(", ").includes(hoverTarget.address) && hoverTarget.rects.map((rect, index) => (
               <motion.div key={index}

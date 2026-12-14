@@ -1,6 +1,7 @@
 import type { PptxElementContext, PptxPresentation, PptxTextRunInfo } from "@silurus/ooxml/pptx"
 
 import type { OfficeElementTarget } from "./office-assist.types"
+import type { PageItem } from "../office-preview/office-view"
 import {
   PPTX_DRAWING_NS,
   PPTX_PRESENTATION_NS,
@@ -17,6 +18,8 @@ type Frame = { x: number; y: number; width: number; height: number; rotation: nu
 type Presentation = Pick<PptxPresentation, "slideWidth" | "getElementContextAt" | "getElementBoundsByIds" | "collectSlideRuns">
 
 export interface PptxElementPicker {
+  slideParts: string[]
+  items(): Promise<PageItem[]>
   hitTest(slideIndex: number, point: Point, options?: { parent?: boolean }): Promise<OfficeElementTarget | null>
 }
 
@@ -82,7 +85,9 @@ function textOf(element: Element) {
     .join("\n")
 }
 
-function cellAt(source: PptxSourceObject, context: PptxElementContext, point: Point, runs: PptxTextRunInfo[]) {
+type TableContext = Pick<PptxElementContext, "bounds" | "elementIndex" | "origin" | "slideIndex">
+
+function* tableCells(source: PptxSourceObject, context: TableContext, runs: PptxTextRunInfo[], point?: Point) {
   const table = source.element.getElementsByTagNameNS(PPTX_DRAWING_NS, "tbl")[0]
   if (!table) return null
   const authoredFrame = sourceFrame(source)
@@ -93,7 +98,7 @@ function cellAt(source: PptxSourceObject, context: PptxElementContext, point: Po
   const rows = pptxChildren(table, PPTX_DRAWING_NS, "tr")
   if (columns.length === 0 || rows.length === 0) return null
   const frame = pixelFrame(context.bounds)
-  const local = inverseTransform(point, frame)
+  const local = point && inverseTransform(point, frame)
   const rowHeights = rows.map((row) => numberAttribute(row, "h") / EMU_PER_PIXEL * scaleY)
   const boundaries = new Map<number, number>([[0, frame.y]])
 
@@ -145,9 +150,9 @@ function cellAt(source: PptxSourceObject, context: PptxElementContext, point: Po
       const x = frame.x + (rtl ? tableWidth - before - width : before)
       const top = boundaries.get(row)!
       const height = boundaries.get(Math.min(rows.length, row + rowSpan))! - top
-      if (local.x < x || local.x > x + width || local.y < top || local.y > top + height) continue
+      if (local && (local.x < x || local.x > x + width || local.y < top || local.y > top + height)) continue
       const center = transform({ x: x + width / 2, y: top + height / 2 }, frame)
-      return {
+      yield {
         row, column, element: cell,
         box: { surfaceIndex: context.slideIndex, x: center.x - width / 2, y: center.y - height / 2, width, height, rotation: frame.rotation },
       }
@@ -160,6 +165,14 @@ function cellAt(source: PptxSourceObject, context: PptxElementContext, point: Po
 export async function createPptxElementPicker(presentation: Presentation, data: ArrayBuffer): Promise<PptxElementPicker> {
   const slides = readPptxSources(data)
   const boundsBySlide = new Map<number, ReturnType<Presentation["getElementBoundsByIds"]>>()
+  const boundsAt = (index: number) => {
+    let bounds = boundsBySlide.get(index)
+    if (!bounds) {
+      bounds = presentation.getElementBoundsByIds(index, slides[index].objects.map(object => object.id))
+      boundsBySlide.set(index, bounds)
+    }
+    return bounds
+  }
   const runsBySlide = new Map<number, Promise<PptxTextRunInfo[]>>()
   const runsAt = (slide: number) => {
     let result = runsBySlide.get(slide)
@@ -171,6 +184,33 @@ export async function createPptxElementPicker(presentation: Presentation, data: 
   }
 
   return {
+    slideParts: slides.map(slide => slide.part),
+    async items() {
+      const result: PageItem[] = []
+      for (const [slideIndex, slide] of slides.entries()) {
+        if (!slide.objects.length) continue
+        const bounds = await boundsAt(slideIndex)
+        for (const source of slide.objects) {
+          const match = bounds.find(bound => bound.elementId === source.id && bound.origin === source.origin)
+          const frame = match?.bounds ?? sourceFrame(source)
+          const locator = { part: source.part, shapeId: source.id, origin: source.origin, xpath: source.xpath }
+          const group = slide.part + ":" + source.part
+          if (match && source.type === "table") {
+            const cells = Array.from(tableCells(source, { ...match, slideIndex }, await runsAt(slideIndex)))
+            for (const cell of cells) result.push({
+              group, id: source.id + ":" + cell.row + ":" + cell.column, type: "table-cell",
+              node: cell.element, boxes: [cell.box], locator: { ...locator, row: cell.row, column: cell.column },
+            })
+            if (cells.length) continue
+          }
+          result.push({
+            group, id: source.id, type: source.type, locator, node: source.element,
+            boxes: frame ? [{ surfaceIndex: slideIndex, ...pixelFrame(frame) }] : [],
+          })
+        }
+      }
+      return result
+    },
     async hitTest(slideIndex, point, options) {
       if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || !slides[slideIndex]) return null
       const context = await presentation.getElementContextAt(slideIndex, { x: point.x * EMU_PER_PIXEL, y: point.y * EMU_PER_PIXEL }, { tolerance: 3 * EMU_PER_PIXEL })
@@ -185,12 +225,8 @@ export async function createPptxElementPicker(presentation: Presentation, data: 
         if (id) source = candidates.find((object) => object.id === id)
       }
       if (!source) {
-        let bounds = boundsBySlide.get(slideIndex)
-        if (!bounds) {
-          bounds = presentation.getElementBoundsByIds(slideIndex, slides[slideIndex].objects.map((object) => object.id))
-          boundsBySlide.set(slideIndex, bounds)
-        }
-        const ids = new Set((await bounds).filter((bound) => bound.elementIndex === context.elementIndex && bound.origin === context.origin).map((bound) => bound.elementId))
+        const bounds = await boundsAt(slideIndex)
+        const ids = new Set(bounds.filter((bound) => bound.elementIndex === context.elementIndex && bound.origin === context.origin).map((bound) => bound.elementId))
         source = candidates.find((object) => ids.has(object.id))
       }
       if (!source) {
@@ -210,7 +246,7 @@ export async function createPptxElementPicker(presentation: Presentation, data: 
         rotation: context.bounds.rotation, flipH: context.bounds.flipH, flipV: context.bounds.flipV,
       }
       if (context.elementType === "table" && !options?.parent) {
-        const cell = cellAt(source, context, point, runs ?? await runsAt(slideIndex))
+        const cell = tableCells(source, context, runs ?? await runsAt(slideIndex), point).next().value
         if (cell) return {
           kind: "presentation", elementType: "table-cell", label: "Table cell",
           text: textOf(cell.element), coordinateSpace: "pptx-slide-pixels", boxes: [cell.box],

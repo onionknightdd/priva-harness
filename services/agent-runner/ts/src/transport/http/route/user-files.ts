@@ -102,11 +102,17 @@ export const userFileRoutes: FastifyPluginCallback<UserFileRoutesOptions> = (
     },
   )
 
-  fastify.get<{ Querystring: PathQuery }>(
+  fastify.get<{ Querystring: PathQuery & { officeRevision?: string } }>(
     `${FILE_ROUTE_PREFIX}/download`,
     { schema: downloadFileSchema },
     async (request, reply) => {
-      const download = await fileSystem.inspectFile(request.query.path)
+      const { path, officeRevision } = request.query
+      const download = officeRevision === undefined
+        ? await fileSystem.inspectFile(path)
+        : await fileSystem.inspectOfficeFile(path)
+      if (officeRevision !== undefined && officeRevision !== download.revision) {
+        return await reply.code(412).send({ detail: 'The Office preview has changed. Check the latest revision.' })
+      }
       void reply.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeRfc5987(download.name)}`)
       return await sendFile(request, reply, download)
     },

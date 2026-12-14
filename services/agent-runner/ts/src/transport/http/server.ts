@@ -43,6 +43,7 @@ import type { SessionService } from '../../harness/session/session-service.js'
 import type { SessionTerminals } from '../../harness/terminal/session-terminals.js'
 import { agentApiRoutes, SANDBOX_AGENT_API_PREFIX } from '../agent-api/agent-api-routes.js'
 import { runWebsocketRoutes } from '../websocket/run-route.js'
+import { officePreviewRoute } from '../websocket/office-preview-route.js'
 import { computerRoutes } from '../websocket/computer-route.js'
 import { terminalWebsocketRoutes } from '../websocket/terminal-route.js'
 import { agentProfileRoutes } from './route/agent-profile.js'
@@ -173,6 +174,7 @@ export function buildHttpServer(options: BuildHttpServerOptions): FastifyInstanc
   }
   const recorder = options.recorder
   void server.register(websocket, { options: { maxPayload: MAX_WEBSOCKET_FRAME_BYTES } })
+  void server.register(officePreviewRoute, { fileSystem: options.userFileSystem })
   void server.register(creativityRoutes, {
     ...(options.creativity && { worker: options.creativity }), ...(options.sessionService && { sessions: options.sessionService }),
     allowedOrigins: options.streamOrigins ?? [],

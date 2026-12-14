@@ -24,6 +24,7 @@ export interface UserFileSystem {
   createDirectory(directory: string, name: string): Promise<CreatedUserDirectory>
   deletePath(path: string): Promise<DeletedUserPath>
   inspectFile(path: string): Promise<UserFileInfo>
+  inspectOfficeFile(path: string): Promise<UserFileInfo>
   previewFile(path: string): Promise<UserFilePreview>
   readOfficeFile(path: string): Promise<{ content: Buffer; revision: string }>
   replaceOfficeFile(path: string, content: Buffer, revision: string): Promise<string>

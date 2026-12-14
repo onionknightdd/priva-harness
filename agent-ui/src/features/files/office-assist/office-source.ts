@@ -1,5 +1,5 @@
 export async function readOfficeSource(source: string, signal: AbortSignal, invalidMessage: string) {
-  const response = await fetch(source, { signal })
+  const response = await fetch(source, { signal, cache: "no-store" })
   if (!response.ok) throw new Error(response.statusText || "HTTP " + response.status)
   const data = await response.arrayBuffer()
   const signature = new Uint8Array(data, 0, Math.min(4, data.byteLength))

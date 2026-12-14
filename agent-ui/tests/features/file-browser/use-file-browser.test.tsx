@@ -117,6 +117,28 @@ test("refresh after Git mutation does not reopen a tab closed while its old prev
   } finally { await view.close() }
 })
 
+test("a late preview cannot replace an Office snapshot, reset its annotation scope or reopen a tab", async () => {
+  const view = await mount()
+  const path = "/workspace/notes.docx"
+  try {
+    await act(async () => { void view.browser.openFile(file(path)) })
+    await respond(pending("/preview", path), { ...preview(path), content: null, is_binary: true, revision: "initial" })
+    const source = view.browser.openedFiles[0].renderSource
+    await act(async () => { void view.browser.openFile(file(path)) })
+    await act(async () => view.browser.updateOfficeRevision(path, { revision: "latest", size: 1800 }))
+    await respond(pending("/preview", path), { ...preview(path, "partial"), revision: "older" })
+    assert.equal(view.browser.openedFiles[0].revision, "latest")
+    assert.equal(view.browser.openedFiles[0].content, undefined)
+    assert.equal(view.browser.openedFiles[0].renderSource, source)
+    const before = requests.length
+    await act(async () => view.browser.refreshOpenedFiles())
+    assert.equal(requests.length, before)
+    await act(async () => view.browser.closeFile(path))
+    await act(async () => view.browser.updateOfficeRevision(path, { revision: "after-close", size: 990 }))
+    assert.equal(view.browser.openedFiles.length, 0)
+  } finally { await view.close() }
+})
+
 test("refresh updates open working-tree content without changing the active tab", async () => {
   const view = await mount()
   try {

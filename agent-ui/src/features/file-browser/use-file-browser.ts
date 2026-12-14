@@ -1,6 +1,8 @@
 import * as React from "react"
 
 import type { PreviewFile } from "@/features/files"
+import { canEditOfficeFile } from "@/features/files/model/file.types"
+import type { OfficeRevision } from "./office-file-watch"
 import { useUploadQueue } from "@/features/uploads/upload-queue-context"
 
 import {
@@ -194,19 +196,27 @@ export function useFileBrowser() {
       return pendingRequest
     }
 
+    const openedRevision = openedFilesRef.current.find(file => file.id === item.path)?.revision
     const request = previewFile(item.path)
       .then((preview) => {
         const nextFile = previewResponseToFile(preview, workspaceRootRef.current)
         setOpenedFiles((currentFiles) =>
-          currentFiles.map((file) =>
-            file.id === item.path ? { ...nextFile, previewGeneration: (file.previewGeneration ?? 0) + 1 } : file
-          )
+          currentFiles.map((file) => {
+            if (file.id !== item.path) return file
+            if (canEditOfficeFile(file)) {
+              // Never undo a newer socket snapshot, or replace the annotation
+              // scope with text from a partially written file.
+              if (file.revision !== openedRevision || nextFile.path !== file.path || nextFile.readOnly) return file
+              return { ...file, size: nextFile.size, revision: nextFile.revision }
+            }
+            return { ...nextFile, previewGeneration: (file.previewGeneration ?? 0) + 1 }
+          })
         )
       })
       .catch((error: unknown) => {
         setOpenedFiles((currentFiles) =>
           currentFiles.map((file) =>
-            file.id === item.path
+            file.id === item.path && !canEditOfficeFile(file)
               ? {
                   ...file,
                   status: "error",
@@ -330,6 +340,9 @@ export function useFileBrowser() {
 
   const refreshOpenedFiles = React.useCallback(async () => {
     await Promise.all(openedFilesRef.current.map(async (file) => {
+      // A revision stream follows Office saves independently of Git. A generic
+      // preview during an in-place write could replace a good view with an error.
+      if (canEditOfficeFile(file) && !file.watchError) return
       // A preview started before checkout may still be reading the old file.
       // Let it finish, then read the current working tree without activating tabs.
       await previewRequestsRef.current.get(file.path)
@@ -346,6 +359,16 @@ export function useFileBrowser() {
       }, false)
     }))
   }, [openFile])
+
+  const updateOfficeRevision = React.useCallback((path: string, change: OfficeRevision) => {
+    setOpenedFiles(files => {
+      const file = files.find(entry => entry.path === path)
+      if (!file || !canEditOfficeFile(file) ||
+          (file.revision === change.revision && file.size === change.size && !file.watchError) ||
+          (file.watchError && change.watchError)) return files
+      return files.map(entry => entry === file ? { ...entry, ...change } : entry)
+    })
+  }, [])
 
   const makeDirectory = React.useCallback(
     async (directory: string, name: string) => {
@@ -485,6 +508,7 @@ export function useFileBrowser() {
     refreshDirectory,
     refreshLoadedDirectories,
     refreshOpenedFiles,
+    updateOfficeRevision,
     rootPath,
     selectItem,
     selectedItem,

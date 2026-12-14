@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next"
 
 import { isElementFileAnnotation, type FileAnnotation, type FileAnnotationInput, type ElementFileAnnotation } from "@/features/agent-message/file-annotation"
 import { useAnnotationView, type AnnotationView } from "@/features/annotations/use-annotation-view"
-import { canShowAgentAssist, type FilePreviewMode, type PreviewFile } from "@/features/files/model/file.types"
+import { canEditOfficeFile, canShowAgentAssist, type FilePreviewMode, type PreviewFile } from "@/features/files/model/file.types"
 import { isCsvSource } from "../preview/renderers/spreadsheet-source"
 import { useOptionalWorkspaceFiles } from "@/features/workspace/workspace-files-context"
 
@@ -34,6 +34,7 @@ type FileAssistContextValue = {
   edit: (id: string, question: string) => void
   sending: boolean
   items: SavedFileSelection[]
+  lastOfficeBatch: (fileId: string, revision: string) => SavedFileSelection[]
   draft: FileElementTarget | null
   clearEpoch: number
   error: string | null
@@ -69,6 +70,11 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
   const [error, setError] = React.useState<string | null>(null)
   const [sending, setSending] = React.useState(false)
   const validators = React.useRef(new Map<string, SelectionValidator>())
+  const batches = React.useRef(new Map<string, { revision: string; items: SavedFileSelection[] }>())
+  const lastOfficeBatch = React.useCallback((fileId: string, revision: string) => {
+    const batch = batches.current.get(fileId)
+    return batch?.revision === revision ? batch.items : []
+  }, [])
   const delivery = React.useRef<symbol | null>(null)
   const draftRef = React.useRef(draft)
   draftRef.current = draft
@@ -95,6 +101,9 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
   sessionsRef.current = sessions
   const session = activeFile ? sessions[activeFile.id] : undefined
   const items = session?.items ?? []
+  // The disk revision can advance while a preview is pinned by a draft.
+  // Office renderers register the SHA of the version actually on screen.
+  const scopeRevision = canEditOfficeFile(activeFile) ? undefined : activeFile?.revision
 
   React.useEffect(() => {
     invalidateDelivery()
@@ -108,10 +117,11 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
       id, { ...session, nextIndex: 1, items: [] },
     ])))
     return () => { delivery.current = null }
-  }, [active, activeFile?.id, activeFile?.content, activeFile?.revision, activeFile?.renderSource, invalidateDelivery, mode, reset, setDraft])
+  }, [active, activeFile?.id, activeFile?.content, scopeRevision, activeFile?.renderSource, invalidateDelivery, mode, reset, setDraft])
 
   React.useEffect(() => {
     const openIds = new Set(files.map((file) => file.id))
+    for (const id of batches.current.keys()) if (!openIds.has(id)) batches.current.delete(id)
     setSessions((current) => {
       const closed = Object.keys(current).filter((id) => !openIds.has(id))
       if (!closed.length) return current
@@ -250,6 +260,9 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
         setError(t("filePreview.officeAssist.sendFailed"))
         return
       }
+      if (canEditOfficeFile(file)) {
+        batches.current.set(file.id, { revision: sessionsRef.current[file.id].revision, items })
+      }
       clear()
     } catch (reason) {
       if (delivery.current === request) setError(reason instanceof Error ? reason.message : t("filePreview.officeAssist.sendFailed"))
@@ -263,7 +276,7 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
 
   return (
     <FileAssistContext value={{
-      activeFile, enabled, sending, items, draft, clearEpoch, error,
+      activeFile, enabled, sending, items, lastOfficeBatch, draft, clearEpoch, error,
       native, start: () => setStarted(true), stop: () => { clear(); setStarted(false) },
       view, nextIndex: session?.nextIndex ?? 1, addSelection, edit,
       registerRevision, registerValidator, lock, cancelDraft, confirm, remove, clear, send, reportError: setError,

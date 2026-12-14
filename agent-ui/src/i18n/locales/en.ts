@@ -624,6 +624,16 @@ export const en = {
     source: "Source",
     preview: "Preview",
     edit: "Annotate",
+    officeUpdates: {
+      updated: "File updated",
+      changed_one: "File updated · 1 change",
+      changed_other: "File updated · {{count}} changes",
+      pending: "File changed · Refresh paused to protect your draft",
+      failed: "Update unavailable · Keeping the current preview",
+      disconnected: "Live updates interrupted · Keeping the current preview",
+      annotation: "Annotation #{{index}}",
+      removed: "Deleted",
+    },
     officeEditor: {
       mode: "Edit",
       unsaved: "Unsaved changes",
