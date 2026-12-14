@@ -1,40 +1,70 @@
-import type { GitBranch, GitChange, GitCommit, GitCommitFile } from '../../core/resource/git-repository.js'
+import type { GitBranch, GitChange, GitCommit, GitCommitFile, GitCommitSummary } from '../../core/resource/git-repository.js'
 
-export function parseChanges(output: string): GitChange[] {
+export function parseStatus(output: string) {
   const records = output.split('\0')
   const changes: GitChange[] = []
-  for (let i = 0; i < records.length; i++) {
-    const record = records[i]
+  let branch: string | null = null
+  let commit: string | null = null
+  let ahead = 0
+  let behind = 0
+  let hasUpstream = false
+  for (let index = 0; index < records.length; index++) {
+    const record = records[index]
     if (!record) continue
-    const indexStatus = record[0] ?? ' '
-    const worktreeStatus = record[1] ?? ' '
-    const renamed = [indexStatus, worktreeStatus].some((status) => status === 'R' || status === 'C')
+    if (record.startsWith('# ')) {
+      const [, key, value, other] = record.split(' ')
+      if (key === 'branch.oid' && value !== '(initial)') commit = value ?? null
+      if (key === 'branch.head' && value !== '(detached)') branch = value ?? null
+      if (key === 'branch.ab' && value !== '+?') {
+        hasUpstream = true
+        ahead = Number(value)
+        behind = Math.abs(Number(other))
+      }
+      continue
+    }
+    if (record.startsWith('? ')) {
+      changes.push({ path: record.slice(2), originalPath: null, indexStatus: '?', worktreeStatus: '?', conflicted: false })
+      continue
+    }
+    const renamed = record.startsWith('2 ')
+    const conflicted = record.startsWith('u ')
+    const fields = renamed ? 9 : conflicted ? 10 : 8
+    let pathStart = 0
+    for (let field = 0; field < fields; field++) pathStart = record.indexOf(' ', pathStart) + 1
     changes.push({
-      path: record.slice(3), originalPath: renamed ? records[++i] ?? null : null,
-      indexStatus, worktreeStatus,
-      conflicted: indexStatus === 'U' || worktreeStatus === 'U' || ['AA', 'DD'].includes(record.slice(0, 2)),
+      path: record.slice(pathStart), originalPath: renamed ? records[++index] ?? null : null,
+      indexStatus: record[2] === '.' ? ' ' : record.charAt(2), worktreeStatus: record[3] === '.' ? ' ' : record.charAt(3),
+      conflicted,
     })
   }
-  return changes
+  return { changes, branch, commit, hasUpstream, ahead, behind }
 }
 
 export function parseBranches(output: string): GitBranch[] {
   return output.split('\n').filter(Boolean).flatMap((record) => {
-    const [ref = '', head = '', upstream = '', symref = ''] = record.split('\0')
+    const [ref = '', head = '', upstream = '', symref = '', commit = ''] = record.split('\0')
     if (symref) return []
     const remote = ref.startsWith('refs/remotes/')
-    return [{ name: ref.replace(/^refs\/(heads|remotes)\//u, ''), current: head === '*', remote, upstream: upstream.replace(/^refs\/(heads|remotes)\//u, '') || null }]
+    return [{ name: ref.replace(/^refs\/(heads|remotes)\//u, ''), commit, current: head === '*', remote, upstream: upstream.replace(/^refs\/(heads|remotes)\//u, '') || null }]
   })
 }
 
-export function parseCommits(output: string): GitCommit[] {
+function commitSummary(fields: string[], offset: number): GitCommitSummary {
+  const [id = '', shortId = '', parents = '', subject = '', authorName = '', authoredAt = ''] = fields.slice(offset, offset + 6)
+  return { id, shortId, parents: parents ? parents.split(' ') : [], subject, authorName, authoredAt }
+}
+
+export function parseHistory(output: string): GitCommitSummary[] {
   const fields = output.split('\0')
-  const commits: GitCommit[] = []
-  for (let i = 0; i + 6 < fields.length; i += 7) {
-    const [id = '', shortId = '', parents = '', subject = '', body = '', authorName = '', authoredAt = ''] = fields.slice(i, i + 7)
-    if (id) commits.push({ id, shortId, parents: parents ? parents.split(' ') : [], subject, body: body.trimEnd(), authorName, authoredAt })
-  }
+  const commits: GitCommitSummary[] = []
+  for (let index = 0; index + 5 < fields.length; index += 6) commits.push(commitSummary(fields, index))
   return commits
+}
+
+export function parseCommit(output: string): GitCommit | undefined {
+  if (!output) return undefined
+  const fields = output.split('\0')
+  return { ...commitSummary(fields, 0), body: fields[6]?.trimEnd() ?? '' }
 }
 
 export function parseCommitFiles(names: string, numstat: string): GitCommitFile[] {

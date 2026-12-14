@@ -1,14 +1,8 @@
 import * as React from "react"
-import { useTheme } from "next-themes"
-import type { ThemedToken, TokensResult } from "shiki"
+import type { ThemedToken } from "shiki"
 import { useTranslation } from "react-i18next"
 
-import {
-  highlightSource,
-  type SourceHighlightTheme,
-  type SourceLanguage,
-} from "./shiki-highlighter"
-import { getSourceLanguage } from "./source-language"
+import { useSourceHighlight } from "./use-source-highlight"
 
 const sourceFrameClassName =
   "min-h-full min-w-0 w-full bg-muted/20 py-3 font-mono text-[13px] leading-6"
@@ -16,13 +10,6 @@ const sourceLineClassName =
   "grid grid-cols-[3.5rem_minmax(0,1fr)] px-3"
 const SOURCE_LINE_HEIGHT = 24
 const SOURCE_VISIBILITY_CHUNK_SIZE = 80
-
-type HighlightedSource = {
-  code: string
-  language: SourceLanguage
-  result: TokensResult
-  theme: SourceHighlightTheme
-}
 
 function LineNumber({ value }: { value: number }) {
   return (
@@ -57,6 +44,14 @@ function getTokenStyle(token: ThemedToken): React.CSSProperties {
         ? textDecorations.join(" ")
         : undefined,
   }
+}
+
+export function SourceTokens({ tokens }: { tokens: ThemedToken[] }) {
+  return tokens.map((token, index) => (
+    <span key={index} style={getTokenStyle(token)}>
+      {token.content}
+    </span>
+  ))
 }
 
 function SourceVisibilityChunk({
@@ -135,13 +130,7 @@ function HighlightedSourceLines({
             <div key={start + index} className={sourceLineClassName}>
               <LineNumber value={start + index + 1} />
               <code data-source-line={start + index + 1} className="break-words whitespace-pre-wrap pl-4">
-                {line.length > 0
-                  ? line.map((token, tokenIndex) => (
-                      <span key={tokenIndex} style={getTokenStyle(token)}>
-                        {token.content}
-                      </span>
-                    ))
-                  : "\u200b"}
+                {line.length > 0 ? <SourceTokens tokens={line} /> : "\u200b"}
               </code>
             </div>
           ))}
@@ -160,61 +149,9 @@ export function SourcePreview({
   fileName: string
   highlight?: boolean
 }) {
-  const { resolvedTheme } = useTheme()
   const { t } = useTranslation()
-  const language = highlight ? getSourceLanguage(fileName) : null
-  const theme: SourceHighlightTheme =
-    resolvedTheme === "dark" ? "github-dark" : "github-light"
+  const { language, currentHighlight } = useSourceHighlight(content, fileName, highlight)
   const label = t("filePreview.sourceLabel", { fileName })
-  const [highlightedSource, setHighlightedSource] =
-    React.useState<HighlightedSource | null>(null)
-
-  React.useEffect(() => {
-    if (!language) {
-      setHighlightedSource(null)
-      return
-    }
-
-    let active = true
-
-    void highlightSource(content, language, theme)
-      .then((result) => {
-        if (!active) {
-          return
-        }
-
-        React.startTransition(() => {
-          setHighlightedSource({
-            code: content,
-            language,
-            result,
-            theme,
-          })
-        })
-      })
-      .catch((error: unknown) => {
-        if (!active) {
-          return
-        }
-
-        setHighlightedSource(null)
-        console.error(
-          `Shiki could not highlight ${fileName} as ${language}.`,
-          error
-        )
-      })
-
-    return () => {
-      active = false
-    }
-  }, [content, fileName, language, theme])
-
-  const currentHighlight =
-    highlightedSource?.code === content &&
-    highlightedSource.language === language &&
-    highlightedSource.theme === theme
-      ? highlightedSource.result
-      : null
 
   return (
     <div

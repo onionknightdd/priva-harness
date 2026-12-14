@@ -1,12 +1,23 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { createGitDecorations, gitChangeStatus, groupGitChanges } from "../../../src/features/git/git-data.ts"
+import { buildChangeTree, createGitDecorations, firstTreeChange, gitChangeStatus, groupGitChanges } from "../../../src/features/git/git-data.ts"
 import type { GitChange, GitRepository } from "../../../src/lib/api/git-repository.ts"
 
 const change = (path: string, indexStatus = " ", worktreeStatus = " ", extra: Partial<GitChange> = {}): GitChange => ({ path, indexStatus, worktreeStatus, originalPath: null, conflicted: false, ...extra })
 const repository = (changes: GitChange[], root = "/workspace/repo"): GitRepository => ({
   cwd: root, root, branch: "main", commit: "a".repeat(40), upstream: null, remote: null, remotes: [], ahead: 0, behind: 0, operation: null, changes, branches: [],
+})
+
+test("changed files keep their original paths under nested folders and in flat mode", () => {
+  const files = [change("app/src/main.ts"), change("lib/src/main.ts"), change("main.ts")]
+  const tree = buildChangeTree(files, true)
+  assert.deepEqual(tree.files, [files[2]])
+  assert.deepEqual(tree.directories.get("app")?.directories.get("src")?.files, [files[0]])
+  assert.deepEqual(tree.directories.get("lib")?.directories.get("src")?.files, [files[1]])
+  assert.deepEqual(buildChangeTree(files, false).files, files)
+  assert.equal(firstTreeChange(buildChangeTree([files[2], files[1]], true)), files[1])
+  assert.equal(firstTreeChange(buildChangeTree([files[2], files[1]], false)), files[2])
 })
 
 test("groups partially staged files into both comparisons while conflicts stay exclusive", () => {

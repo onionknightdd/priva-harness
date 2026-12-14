@@ -4,7 +4,7 @@ import { after, test } from "node:test"
 import { JSDOM } from "jsdom"
 import type { GitActionOptions, GitRepository } from "../../../src/lib/api/git-repository"
 import type { GitRepositoryController } from "../../../src/features/git/use-git-repository"
-import type { GitSelection } from "../../../src/features/git/git-panels"
+import type { GitSelection, GitTab } from "../../../src/features/git/git-panels"
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost", pretendToBeVisual: true })
 for (const key of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "HTMLButtonElement", "Element", "Node", "DocumentFragment", "ShadowRoot", "SVGElement", "Event", "KeyboardEvent", "MouseEvent", "PointerEvent", "FocusEvent", "MutationObserver", "getComputedStyle"]) {
@@ -37,14 +37,14 @@ const { createRoot } = await import("react-dom/client")
 const { I18nextProvider, initReactI18next } = await import("react-i18next")
 const i18n = (await import("i18next")).createInstance()
 await i18n.use(initReactI18next).init({ lng: "en", resources: { en: { translation: {} } } })
-const { GitTreePane, GitPreviewPane } = await import("../../../src/features/git/git-panels")
+const { GitRepositoryHeader, GitTreePane, GitPreviewPane } = await import("../../../src/features/git/git-panels")
 const repository: GitRepository = {
   cwd: "/repo", root: "/repo", branch: "main", commit: "a".repeat(40), upstream: "origin/main", remote: "origin", remotes: ["origin"], ahead: 2, behind: 1, operation: null,
   changes: [{ path: "notes.txt", originalPath: null, indexStatus: "M", worktreeStatus: "M", conflicted: false }],
   branches: [
-    { name: "main", current: true, remote: false, upstream: "origin/main" },
-    { name: "origin/main", current: false, remote: true, upstream: null },
-    { name: "origin/release", current: false, remote: true, upstream: null },
+    { name: "main", current: true, remote: false, upstream: "origin/main", commit: "a".repeat(40) },
+    { name: "origin/main", current: false, remote: true, upstream: null, commit: "b".repeat(40) },
+    { name: "origin/release", current: false, remote: true, upstream: null, commit: "c".repeat(40) },
   ],
 }
 const respond = async (request: Pending, data: unknown, status = 200) => { await act(async () => request.resolve(Response.json(data, { status }))) }
@@ -56,10 +56,15 @@ async function mount(mode: "tree" | "preview", initialSelection: GitSelection | 
   const actions: GitActionOptions[] = []
   const opened: string[] = []
   let selection = initialSelection
+  let tab: GitTab = initialSelection?.kind === "commit" ? "history" : "changes"
   let active = true
   let actionResult = true
   let controller: GitRepositoryController = { repository: initialRepository, loading: false, error: null, refresh() {}, busy: null, actionError: null, actionMessage: null, perform: async (action) => { actions.push(action); return actionResult } }
-  const render = () => root.render(<I18nextProvider i18n={i18n}>{mode === "tree" ? <GitTreePane controller={controller} selection={selection} onSelectionChange={(next) => { selection = next; render() }} active={active} /> : <GitPreviewPane controller={controller} selection={selection} onSelectionChange={(next) => { selection = next; render() }} onOpenFile={(path) => opened.push(path)} active={active} />}</I18nextProvider>)
+  const select = (next: GitSelection | null) => { selection = next; render() }
+  const render = () => root.render(<I18nextProvider i18n={i18n}>{mode === "tree" ? <>
+    <GitRepositoryHeader controller={controller} />
+    <GitTreePane controller={controller} selection={selection} onSelectionChange={select} active={active} autoSelect={false} tab={tab} onTabChange={(next) => { tab = next; render() }} />
+  </> : <GitPreviewPane controller={controller} tab={tab} selection={selection} onSelectionChange={select} onOpenFile={(path) => opened.push(path)} active={active} />}</I18nextProvider>)
   await act(async () => render())
   return {
     host, actions, opened, get selection() { return selection }, setActionResult(value: boolean) { actionResult = value },
@@ -85,6 +90,24 @@ test("change groups keep partial stages separate without a commit form", async (
   } finally { await view.close() }
 })
 
+test("bulk actions on a filtered tree only stage matching paths, including renamed files", async () => {
+  const matched = { path: "src/new.ts", originalPath: "lib/old.ts", indexStatus: "R", worktreeStatus: "M", conflicted: false }
+  const view = await mount("tree", null, { ...repository, changes: [...repository.changes, matched] })
+  try {
+    const input = view.host.querySelector<HTMLInputElement>('[data-git-tab="changes"] input')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "OLD.ts")
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    assert.equal(view.host.querySelector('[title="notes.txt"]'), null)
+    await view.click('[aria-label="Stage matching files"]')
+    await view.click('[aria-label="Unstage matching files"]')
+    assert.deepEqual(view.actions, [{ action: "stage", paths: [matched.path] }, { action: "unstage", paths: [matched.path] }])
+    await view.click('[aria-label="Clear search"]')
+    assert.equal(view.host.querySelectorAll('[title="notes.txt"]').length, 2)
+  } finally { await view.close() }
+})
+
 test("history loads on demand, pages with an explicit offset and selects a real commit", async () => {
   const before = requests.length
   const view = await mount("tree")
@@ -92,15 +115,40 @@ test("history loads on demand, pages with an explicit offset and selects a real 
     assert.equal(requests.length, before)
     await view.click('[role="tab"][data-tabs-value="history"]')
     assert.equal(lastRequest().url.pathname, "/api/sandbox/git/history")
+    assert.equal(lastRequest().url.searchParams.get("scope"), "all")
     const commit = { id: "b".repeat(40), shortId: "bbbbbbb", parents: [], subject: "First commit", body: "", authorName: "Dev", authoredAt: "2026-10-24T00:00:00Z" }
     await respond(lastRequest(), { commits: [commit], hasMore: true })
+    assert.ok(view.host.querySelector("[data-git-graph]"))
+    assert.match(view.host.querySelector('[data-git-tab="history"]')!.textContent!, /origin\/main/)
     const commitButton = [...view.host.querySelectorAll("button")].find((button) => button.textContent?.includes("First commit"))!
     await act(async () => commitButton.click())
     assert.deepEqual(view.selection, { kind: "commit", commitId: commit.id })
     const more = [...view.host.querySelectorAll("button")].find((button) => button.textContent === "Load more commits")!
     await act(async () => more.click())
     assert.equal(lastRequest().url.searchParams.get("skip"), "1")
+    await respond(lastRequest(), { detail: "History unavailable" }, 503)
+    assert.match(view.host.textContent!, /History unavailable/)
+    const retry = [...view.host.querySelectorAll("button")].find((button) => button.textContent === "Retry")!
+    await act(async () => retry.click())
+    assert.equal(lastRequest().url.searchParams.get("skip"), "1")
     await respond(lastRequest(), { commits: [], hasMore: false })
+    assert.equal(view.host.querySelectorAll("[data-git-graph]").length, 1)
+  } finally { await view.close() }
+})
+
+test("refreshing a remote tip resets all-branch history and ignores the stale page", async () => {
+  const view = await mount("tree")
+  try {
+    await view.click('[data-tabs-value="history"]')
+    const previous = lastRequest()
+    await view.update({ repository: { ...repository, branches: repository.branches.map((branch) => branch.name === "origin/main" ? { ...branch, commit: "d".repeat(40) } : branch) } })
+    assert.equal(previous.signal?.aborted, true)
+    assert.notEqual(lastRequest(), previous)
+    assert.equal(lastRequest().url.searchParams.get("skip"), "0")
+    await respond(lastRequest(), { commits: [], hasMore: false })
+    await respond(previous, { detail: "Stale history" }, 503)
+    assert.doesNotMatch(view.host.textContent!, /Stale history/)
+    assert.match(view.host.textContent!, /No commits yet/)
   } finally { await view.close() }
 })
 
@@ -122,7 +170,7 @@ test("rename actions send only the selected destination so the service owns sour
 })
 
 test("the local dropdown only switches existing local branches", async () => {
-  const view = await mount("tree", null, { ...repository, branches: [...repository.branches, { name: "feature/sidebar", current: false, remote: false, upstream: null }] })
+  const view = await mount("tree", null, { ...repository, branches: [...repository.branches, { name: "feature/sidebar", current: false, remote: false, upstream: null, commit: "c".repeat(40) }] })
   try {
     await view.click('[aria-label="Switch branch: main"]')
     const menu = document.querySelector('[data-slot="popover-content"]')!

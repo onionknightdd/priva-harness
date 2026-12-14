@@ -125,7 +125,15 @@ export function useGitRepository({ cwd, active, onMutation }: GitRepositoryOptio
       })
       succeeded = true
       if (mountedRef.current && scopeRef.current === scope) {
-        setState({ cwd, repository: result.repository, loading: false, error: null })
+        const snapshot = result.repository
+        const refsOnly = options.action === "fetch" || options.action === "set-upstream" || options.action === "push"
+        const reuseChanges = refsOnly && snapshot.commit === repository.commit && snapshot.changes.length === repository.changes.length
+          && snapshot.changes.every((change, index) => {
+            const previous = repository.changes[index]
+            return change.path === previous.path && change.originalPath === previous.originalPath && change.conflicted === previous.conflicted
+              && change.indexStatus === previous.indexStatus && change.worktreeStatus === previous.worktreeStatus
+          })
+        setState({ cwd, repository: reuseChanges ? { ...snapshot, changes: repository.changes } : snapshot, loading: false, error: null })
         setActionState({ cwd, error: null, message: result.message })
       }
     } catch (error) {
@@ -133,14 +141,12 @@ export function useGitRepository({ cwd, active, onMutation }: GitRepositoryOptio
         setActionState({ cwd, error: errorMessage(error), message: null })
       }
     } finally {
+      dispatchGitUpdated({ cwd, root: repository.root, action: options.action })
       if (mutationRef.current === mutation) mutationRef.current = null
-      // Failed commands can still change Git state (for example a pull conflict),
-      // so every outcome refreshes all views. A navigated-away write still finishes.
-      dispatchGitUpdated({ cwd, root: repository.root })
       if (mountedRef.current) {
         setBusy(null)
-        if (scopeRef.current !== scope) readRef.current?.()
-        else onMutationRef.current?.()
+        if (!succeeded || scopeRef.current !== scope) readRef.current?.()
+        if (scopeRef.current === scope) onMutationRef.current?.()
       }
     }
     return succeeded

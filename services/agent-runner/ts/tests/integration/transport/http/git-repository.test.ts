@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 import type { FastifyInstance } from 'fastify'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { GitAction, GitCommit, GitCommitFile, GitDiff, GitRepository } from '../../../../src/core/resource/git-repository.js'
+import type { GitAction, GitCommit, GitCommitFile, GitCommitSummary, GitDiff, GitRepository } from '../../../../src/core/resource/git-repository.js'
 import { NodeUserFileSystem } from '../../../../src/infrastructure/filesystem/node-user-file-system.js'
 import { NodeGitRepositoryService } from '../../../../src/infrastructure/git/node-git-repository-service.js'
 import { buildHttpServer } from '../../../../src/transport/http/server.js'
@@ -93,6 +93,32 @@ describe('Git workspace HTTP API', () => {
     expect((await read('diff', { path: 'large.txt', area: 'untracked' })).json<GitDiff>()).toMatchObject({ truncated: true, newContent: null })
   })
 
+  it('preserves literal path boundaries in status, bulk updates and bounded batch blob reads', async () => {
+    const paths = [' leading whitespace', 'multi\nline.txt', ':(glob)*', 'big.bin', 'raw.bin']
+    for (const path of paths) await writeFile(join(repository, path), path)
+    await writeFile(join(repository, 'big.bin'), Buffer.alloc(400 * 1024, 'a'))
+    await writeFile(join(repository, 'raw.bin'), Buffer.from([0, 1, 2]))
+    const staged = await action({ action: 'stage', paths })
+    expect(staged.statusCode, staged.body).toBe(200)
+    expect(staged.json<{ repository: GitRepository }>().repository.changes.map((change) => change.path).sort()).toEqual([...paths].sort())
+    for (const path of paths.slice(0, 3)) {
+      expect((await read('diff', { path, area: 'staged' })).json<GitDiff>()).toMatchObject({ newContent: path, binary: false })
+    }
+    expect((await read('diff', { path: 'big.bin', area: 'staged' })).json<GitDiff>()).toMatchObject({ newContent: null, truncated: true })
+    expect((await read('diff', { path: 'raw.bin', area: 'staged' })).json<GitDiff>()).toMatchObject({ newContent: null, binary: true })
+    expect((await action({ action: 'unstage', paths })).statusCode).toBe(200)
+    expect((await snapshot()).changes.every((change) => change.indexStatus === '?')).toBe(true)
+  })
+
+  it('stops abandoned reads before launching another Git command', async () => {
+    const service = new NodeGitRepositoryService(workspace)
+    const signal = AbortSignal.abort()
+    await expect(service.read(repository, signal)).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(service.history(repository, { scope: 'all', skip: 0, limit: 50 }, signal)).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(service.diff(repository, 'file.txt', 'unstaged', undefined, signal)).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(service.commit(repository, 'abcdef0', signal)).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
   it('shows root commits, renames, deletions, and paginated history', async () => {
     const first = await commitFile('old name.txt')
     const rootDetails = (await read('commit', { commit: first })).json<{ commit: GitCommit; files: GitCommitFile[] }>()
@@ -106,13 +132,47 @@ describe('Git workspace HTTP API', () => {
     await action({ action: 'commit', message: 'Rename\n\nDetails' })
     const second = (await snapshot()).commit ?? ''
     expect((await read('commit', { commit: second })).json<{ files: GitCommitFile[] }>().files).toEqual([{ path: 'new name.txt', originalPath: 'old name.txt', status: 'R', additions: 0, deletions: 0 }])
-    const page = (await read('history', { limit: '1' })).json<{ commits: GitCommit[]; hasMore: boolean }>()
-    expect(page).toMatchObject({ hasMore: true, commits: [{ subject: 'Rename', body: 'Details', parents: [first] }] })
-    expect((await read('history', { skip: '1', limit: '1' })).json<{ commits: GitCommit[]; hasMore: boolean }>()).toMatchObject({ hasMore: false, commits: [{ id: first }] })
+    const page = (await read('history', { limit: '1' })).json<{ commits: GitCommitSummary[]; hasMore: boolean }>()
+    expect(page).toMatchObject({ hasMore: true, commits: [{ subject: 'Rename', parents: [first] }] })
+    expect(page.commits[0]).not.toHaveProperty('body')
+    expect((await read('history', { search: 'Details' })).json()).toMatchObject({ commits: [{ id: second }] })
+    expect((await read('commit', { commit: second })).json()).toMatchObject({ commit: { body: 'Details' } })
+    expect((await read('history', { skip: '1', limit: '1' })).json<{ commits: GitCommitSummary[]; hasMore: boolean }>()).toMatchObject({ hasMore: false, commits: [{ id: first }] })
     await rm(join(repository, 'new name.txt'))
     expect((await read('diff', { path: 'new name.txt', area: 'unstaged' })).json<GitDiff>()).toMatchObject({ oldContent: 'first\n', newContent: null })
     expect((await action({ action: 'stage', paths: ['new name.txt'] })).statusCode).toBe(200)
     expect((await action({ action: 'commit', message: 'Delete' })).statusCode).toBe(200)
+  })
+
+  it('graphs local, remote-only and detached tips without including unrelated refs', async () => {
+    const base = await commitFile()
+    await git(['switch', '-c', 'topic'])
+    const topic = await commitFile('topic.txt', 'topic', 'Topic [UI]')
+    await git(['switch', '--detach', base])
+    const remote = await commitFile('remote.txt', 'remote', 'Remote\n\nNotes [ui]')
+    await git(['update-ref', 'refs/remotes/origin/feature', remote])
+    await git(['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/feature'])
+    await git(['switch', '--detach', base])
+    const tagOnly = await commitFile('tag.txt')
+    await git(['tag', 'excluded', tagOnly])
+    await git(['switch', '--detach', base])
+    const head = await commitFile('detached.txt')
+    const state = await snapshot()
+    expect(state.branches.map(({ name, commit }) => [name, commit])).toEqual([['main', base], ['topic', topic], ['origin/feature', remote]])
+    const ids = async (query: Record<string, string>) => (await read('history', query)).json<{ commits: GitCommitSummary[] }>().commits.map((commit) => commit.id)
+    const all = await ids({})
+    expect(all.slice(0, 3).sort()).toEqual([topic, remote, head].sort())
+    expect(all.slice(3)).toEqual([base])
+    expect([...await ids({ limit: '2' }), ...await ids({ skip: '2' })]).toEqual(all)
+    expect(await ids({ scope: 'current' })).toEqual([head, base])
+    expect((await ids({ scope: 'all', search: '[ui]' })).sort()).toEqual([topic, remote].sort())
+    expect(await ids({ search: '.*' })).toEqual([])
+    expect((await read('diff', { path: 'remote.txt', area: 'commit', commit: remote })).json<GitDiff>().newContent).toBe('remote')
+    await git(['switch', '--orphan', 'empty'])
+    expect(await ids({ scope: 'current' })).toEqual([])
+    expect((await ids({ scope: 'all' })).sort()).toEqual([topic, remote, base].sort())
+    expect((await read('history', { scope: '--all' })).statusCode).toBe(422)
+    expect((await read('history', { search: 'bad\0query' })).statusCode).toBe(422)
   })
 
   it('creates/switches branches and rejects stale HEAD mutations and invalid names', async () => {

@@ -6,7 +6,12 @@ const query = { type: 'object', additionalProperties: false, required: ['cwd'], 
 
 export const gitRepositorySchema = { querystring: query } as const
 export const gitHistorySchema = {
-  querystring: { ...query, properties: { cwd, skip: { type: 'integer', minimum: 0, maximum: 1000000, default: 0 }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 } } },
+  querystring: { ...query, properties: {
+    cwd, scope: { type: 'string', enum: ['all', 'current'], default: 'all' },
+    search: { type: 'string', maxLength: 256, pattern: '^[^\\x00\\r\\n]*$' },
+    skip: { type: 'integer', minimum: 0, maximum: 1000000, default: 0 },
+    limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 },
+  } },
 } as const
 export const gitCommitSchema = {
   querystring: { ...query, required: ['cwd', 'commit'], properties: { cwd, commit } },

@@ -65,7 +65,7 @@ Agent Workspace ─┐
                  ├─ Files / Git shared view
 文件浏览器 ──────┘          │
                             ├─ repository → 分支 / 上游 / 变更分组
-                            ├─ history → commit → files / first-parent diff
+                            ├─ history (all/current, search) → commit → files / first-parent diff
                             ├─ diff → HEAD / Index / Working tree / commit
                             └─ action + expectedBranch + expectedCommit
                                          │
@@ -83,8 +83,14 @@ Agent Workspace ─┐
 - `GET repository?cwd=...` 返回根目录、当前分支、完整 commit SHA、upstream、remote、
   `remotes`、ahead/behind、进行中的 merge/rebase/cherry-pick、变更与本地/远端分支。
   `changes` 保存 index/worktree 两列状态；同一文件可同时有已暂存与未暂存改动。
-- `GET history?cwd=...&skip=0&limit=50` 分页读取当前 HEAD 的提交，默认 50 条，最多 100 条。
-  未创建首个 commit 时返回空列表。
+  `branches[].commit` 为分支指向的完整 SHA，用于标注提交图；省略 `origin/HEAD` 等符号引用。
+- `GET history?cwd=...&scope=all&skip=0&limit=50` 默认读取 HEAD、所有本地分支和本地已有的
+  远程跟踪分支可达的提交，不自动 Fetch，不包含仅由标签、stash 等引用可达的提交。
+  `scope=current` 只遍历 HEAD（包括合并历史），HEAD 尚无提交时该范围为空。
+  `git log --date-order` 保证子提交先于父提交，每页默认 50 条，最多 100 条。
+  可选 `search` 是最多 256 字符的单行文本，在分页前对提交标题和正文作不区分大小写的字面匹配。
+  `commits[]` 只返回 id、shortId、parents、subject、authorName、authoredAt。正文只随详情返回。
+  `parents` 保存实际父提交 SHA，搜索结果不保证父提交也在结果内。
 - `GET commit?cwd=...&commit=<SHA>` 返回提交正文、作者、时间、父提交与改动文件的统计。
   Merge 提交统一与第一父提交比较；根提交与空树比较。
 - `GET diff?cwd=...&path=<仓库相对路径>&area=staged|unstaged|untracked|commit` 返回 patch、
@@ -96,6 +102,30 @@ Agent Workspace ─┐
   `paths` 只传所选 change 的当前 `path`，重命名两侧由后端根据 index 状态处理。
   响应为以仓库根目录刷新后的 `repository` 和操作说明 `message`，即使切换分支删除了
   请求的 cwd 子目录也可以返回成功状态。
+
+### Git 视图的读取与刷新
+
+```text
+GET + AbortSignal -> verified repository context -> git subprocesses
+    repository  -> status v2 + refs + remotes + branch config
+    history     -> log summaries
+    commit      -> resolved SHA -> bounded details cache
+    diff        -> status or commit details -> blobs + patch
+
+POST action -> mutation queue -> validated HEAD -> command -> snapshot
+    success -> origin uses snapshot -> other views refresh
+    failure -> origin and other views refresh
+```
+
+- GET 断连后取消该请求的 Git 子进程。POST 不受页面导航影响。每次请求都验证仓库边界，
+  不跨请求缓存工作区、索引和分支状态。
+- 仓库快照使用 `status --porcelain=v2 --branch` 读取 HEAD、领先落后数和双列改动。
+  工作区单文件 Diff 按字面路径查询，暂存区保留完整的已跟踪文件状态以识别重命名。
+  `cat-file --batch -Z` 用 NUL 分隔对象请求、头和数据，支持路径中的换行符。
+- 提交详情按仓库根目录和解析后的完整 SHA 复用，最多 16 项。超过 2,000 个文件
+  或名称、统计、标题和正文共超过 256 Ki 字符的详情不进入缓存。读取文件前仍单独校验路径。
+- 批量暂存和取消暂存用路径索引定位变更，每批最多并行校验 32 个文件，全部校验通过后
+  使用 `--pathspec-from-file=- --pathspec-file-nul` 一次提交给 Git。
 
 ### 写操作与边界
 
@@ -139,6 +169,6 @@ TMPDIR=/tmp npm test -- tests/integration/transport/http/git-repository.test.ts 
 ```
 
 测试创建独立临时真实 Git 仓库和本地 bare remote，覆盖未出生分支、暂存/取消暂存、
-提交、两侧内容、空/二进制/大文件、重命名/删除、分页、分支、detached HEAD、worktree、
+提交、两侧内容、空/二进制/大文件、重命名/删除、分页、跨分支历史与搜索、detached HEAD、worktree、
 合并冲突、第一父提交 diff、workspace/path 边界、旧 HEAD、Git 环境隔离、缺少身份、
 Publish / Fetch / Pull / Push、远端 tracking branch 和非快进拒绝；不操作用户仓库。

@@ -1,6 +1,13 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { parseGitDiff, splitGitDiff } from "../../../src/features/git/git-diff-lines"
+import { parseGitDiff, splitGitDiff, visibleDiffLines } from "../../../src/features/git/git-diff-lines"
+
+test("normal diffs hide redundant headers but preserve modes, renames and combined patches", () => {
+  const lines = parseGitDiff("diff --git a/a b/b\nold mode 100644\nnew mode 100755\nrename from a\nrename to b\nindex abc..def\n--- a/a\n+++ b/b\n@@ -1 +1 @@\n-old\n+new\n")
+  assert.deepEqual(visibleDiffLines(lines).map((line) => line.text), ["old mode 100644", "new mode 100755", "rename from a", "rename to b", "@@ -1 +1 @@", "old", "new"])
+  const combined = parseGitDiff("diff --cc a\n@@@ -1 -1 +1 @@@\n++conflict\n")
+  assert.deepEqual(visibleDiffLines(combined), combined)
+})
 
 test("unified diff preserves hunk positions, empty content, and metadata", () => {
   const lines = parseGitDiff("diff --git a/a.ts b/a.ts\nindex 123..456 100644\n--- a/a.ts\n+++ b/a.ts\n@@ -8,3 +8,3 @@ function run\n context\n-old\n+new\n \n@@ -22 +22,2 @@\n-last\n+next\n+extra\n\\ No newline at end of file\n")

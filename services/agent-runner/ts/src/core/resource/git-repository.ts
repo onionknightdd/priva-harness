@@ -8,9 +8,17 @@ export interface GitChange {
 
 export interface GitBranch {
   readonly name: string
+  readonly commit: string
   readonly current: boolean
   readonly remote: boolean
   readonly upstream: string | null
+}
+
+export interface GitHistoryOptions {
+  readonly scope: 'all' | 'current'
+  readonly search?: string
+  readonly skip: number
+  readonly limit: number
 }
 
 export interface GitRepository {
@@ -37,6 +45,8 @@ export interface GitCommit {
   readonly authorName: string
   readonly authoredAt: string
 }
+
+export type GitCommitSummary = Omit<GitCommit, 'body'>
 
 export interface GitCommitFile {
   readonly path: string

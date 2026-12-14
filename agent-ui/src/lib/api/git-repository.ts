@@ -10,6 +10,7 @@ export type GitChange = {
 
 export type GitBranch = {
   name: string
+  commit: string
   current: boolean
   remote: boolean
   upstream: string | null
@@ -48,7 +49,8 @@ export type GitCommitFile = {
   deletions: number | null
 }
 
-export type GitHistory = { commits: GitCommit[]; hasMore: boolean }
+export type GitHistoryScope = "all" | "current"
+export type GitHistory = { commits: Omit<GitCommit, "body">[]; hasMore: boolean }
 export type GitCommitDetails = { commit: GitCommit; files: GitCommitFile[] }
 export type GitDiffArea = "staged" | "unstaged" | "untracked" | "commit"
 export type GitDiff = {
@@ -109,8 +111,9 @@ export function readGitRepository(cwd: string, signal?: AbortSignal) {
   return requestJson<GitRepository>(`${GIT_API_PREFIX}/repository?${new URLSearchParams({ cwd })}`, { signal })
 }
 
-export function readGitHistory(cwd: string, options: { skip?: number; limit?: number } = {}, signal?: AbortSignal) {
-  const query = new URLSearchParams({ cwd })
+export function readGitHistory(cwd: string, options: { scope: GitHistoryScope; search?: string; skip?: number; limit?: number }, signal?: AbortSignal) {
+  const query = new URLSearchParams({ cwd, scope: options.scope })
+  if (options.search) query.set("search", options.search)
   if (options.skip !== undefined) query.set("skip", String(options.skip))
   if (options.limit !== undefined) query.set("limit", String(options.limit))
   return requestJson<GitHistory>(`${GIT_API_PREFIX}/history?${query}`, { signal })
@@ -136,7 +139,7 @@ export function performGitAction(input: GitActionInput) {
 }
 
 export const GIT_UPDATED_EVENT = "git-updated"
-export type GitUpdatedDetail = { cwd: string; root: string | null }
+export type GitUpdatedDetail = { cwd: string; root: string | null; action?: GitAction }
 
 export function dispatchGitUpdated(detail: GitUpdatedDetail) {
   window.dispatchEvent(new window.CustomEvent<GitUpdatedDetail>(GIT_UPDATED_EVENT, { detail }))

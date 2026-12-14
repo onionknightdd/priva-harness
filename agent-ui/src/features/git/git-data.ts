@@ -7,6 +7,41 @@ export type GitChangeGroups = {
   untracked: GitChange[]
 }
 
+export function fileName(path: string) {
+  return path.slice(path.lastIndexOf("/") + 1) || path
+}
+
+export type ChangeDirectory = {
+  name: string
+  path: string
+  directories: Map<string, ChangeDirectory>
+  files: GitChange[]
+}
+
+export function buildChangeTree(changes: readonly GitChange[], tree: boolean) {
+  const root: ChangeDirectory = { name: "", path: "", directories: new Map(), files: [] }
+  for (const change of changes) {
+    let directory = root
+    if (tree) {
+      for (const name of change.path.split("/").slice(0, -1)) {
+        let child = directory.directories.get(name)
+        if (!child) {
+          child = { name, path: directory.path ? `${directory.path}/${name}` : name, directories: new Map(), files: [] }
+          directory.directories.set(name, child)
+        }
+        directory = child
+      }
+    }
+    directory.files.push(change)
+  }
+  return root
+}
+
+export function firstTreeChange(directory: ChangeDirectory): GitChange | undefined {
+  const child = directory.directories.values().next().value
+  return child ? firstTreeChange(child) : directory.files[0]
+}
+
 function hasStatus(status: string) {
   return status !== "" && status !== " " && status !== "."
 }

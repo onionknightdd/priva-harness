@@ -4,71 +4,95 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 
 import type { GitRepositoryService } from '../../core/contract/git-repository-service.js'
-import { GitRepositoryError, type GitAction, type GitCommit, type GitCommitFile, type GitDiff, type GitDiffArea, type GitRepository } from '../../core/resource/git-repository.js'
-import { parseBranches, parseChanges, parseCommitFiles, parseCommits } from './git-output.js'
+import { GitRepositoryError, type GitAction, type GitChange, type GitCommit, type GitCommitFile, type GitDiff, type GitDiffArea, type GitHistoryOptions, type GitRepository } from '../../core/resource/git-repository.js'
+import { parseBranches, parseCommit, parseCommitFiles, parseHistory, parseStatus } from './git-output.js'
 import { hasErrorCode } from '../../core/util/errors.js'
 
 const execFileAsync = promisify(execFile)
 const CONTENT_LIMIT = 256 * 1024
 const PATCH_LIMIT = 512 * 1024
-const LOG_FORMAT = '--format=%H%x00%h%x00%P%x00%s%x00%b%x00%an%x00%aI'
+const LOG_FORMAT = '--format=%H%x00%h%x00%P%x00%s%x00%an%x00%aI'
+const STATUS = ['status', '--porcelain=v2', '--branch', '-z']
 const mutationQueues = new Map<string, Promise<void>>()
+interface CommitDetails { commit: GitCommit; files: GitCommitFile[] }
 interface RepositoryContext { cwd: string; root: string; gitDirectory: string; commonDirectory: string }
+interface CommandOptions { remote?: boolean; maxBuffer?: number; truncate?: boolean; input?: string; signal?: AbortSignal | undefined }
 interface CommandOutput { stdout: Buffer; truncated: boolean }
 interface Content { text: string | null; binary: boolean; truncated: boolean }
 
 export class NodeGitRepositoryService implements GitRepositoryService {
+  private readonly commits = new Map<string, CommitDetails>()
+
   constructor(private readonly workspaceDirectory: string) {}
 
-  async read(requestedCwd: string): Promise<GitRepository> {
+  async read(requestedCwd: string, signal?: AbortSignal): Promise<GitRepository> {
     const cwd = await this.resolveDirectory(requestedCwd)
-    const context = await this.context(cwd)
+    const context = await this.context(cwd, signal)
     if (!context) return { cwd, root: null, branch: null, commit: null, upstream: null, remote: null, remotes: [], ahead: 0, behind: 0, operation: null, changes: [], branches: [] }
-    const root = context.root
-    const branch = await this.optional(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'], [1])
-    const commit = await this.optional(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], [1])
-    const [status, refs, remotesText, upstreamRef, remote] = await Promise.all([
-      this.git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all']),
-      this.git(root, ['for-each-ref', '--format=%(refname)%00%(HEAD)%00%(upstream)%00%(symref)', 'refs/heads/', 'refs/remotes/']),
-      this.git(root, ['remote']),
-      branch && commit ? this.optional(root, ['rev-parse', '--symbolic-full-name', '@{upstream}'], [128]) : null,
-      branch ? this.optional(root, ['config', '--get', `branch.${branch}.remote`], [1]) : null,
+    return this.snapshot(context, signal)
+  }
+
+  private async snapshot(context: RepositoryContext, signal?: AbortSignal): Promise<GitRepository> {
+    const { root, cwd } = context
+    const [status, refs, remotesText] = await Promise.all([
+      this.git(root, [...STATUS, '--ahead-behind', '--untracked-files=all'], { signal }),
+      this.git(root, ['for-each-ref', '--format=%(refname)%00%(HEAD)%00%(upstream)%00%(symref)%00%(objectname)', 'refs/heads/', 'refs/remotes/'], { signal }),
+      this.git(root, ['remote'], { signal }),
     ])
-    const upstream = upstreamRef?.replace(/^refs\/(heads|remotes)\//u, '') ?? null
-    let ahead = 0
-    let behind = 0
-    if (upstream) {
-      const counts = (await this.git(root, ['rev-list', '--left-right', '--count', 'HEAD...@{upstream}'])).trim().split(/\s+/u)
-      ahead = Number(counts[0]); behind = Number(counts[1])
-    }
+    const { branch, commit, changes, ahead, behind, hasUpstream } = parseStatus(status)
+    const branches = parseBranches(refs)
+    const upstream = hasUpstream ? branches.find((entry) => entry.current)?.upstream ?? null : null
+    const remote = branch ? await this.optional(root, ['config', '--get', `branch.${branch}.remote`], [1], signal) : null
     const operation = await exists(join(context.gitDirectory, 'rebase-merge')) || await exists(join(context.gitDirectory, 'rebase-apply')) ? 'rebase'
       : await exists(join(context.gitDirectory, 'MERGE_HEAD')) ? 'merge'
         : await exists(join(context.gitDirectory, 'CHERRY_PICK_HEAD')) ? 'cherry-pick' : null
     return { cwd, root, branch, commit, upstream, remote, remotes: remotesText.trim().split('\n').filter(Boolean), ahead, behind, operation,
-      changes: parseChanges(status), branches: parseBranches(refs) }
+      changes, branches }
   }
 
-  async history(cwd: string, skip: number, limit: number): Promise<{ commits: GitCommit[]; hasMore: boolean }> {
-    const context = await this.requiredContext(cwd)
-    if (!await this.optional(context.root, ['rev-parse', '--verify', '--quiet', 'HEAD'], [1])) return { commits: [], hasMore: false }
-    const commits = parseCommits(await this.git(context.root, ['log', '-z', LOG_FORMAT, `--skip=${skip}`, `--max-count=${limit + 1}`, 'HEAD', '--']))
+  async history(cwd: string, { scope, search, skip, limit }: GitHistoryOptions, signal?: AbortSignal) {
+    const { root } = await this.requiredContext(cwd, signal)
+    const head = await this.optional(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], [1], signal)
+    if (!head && scope === 'current') return { commits: [], hasMore: false }
+    const commits = parseHistory(await this.git(root, [
+      'log', '-z', LOG_FORMAT, '--date-order', `--skip=${skip}`, `--max-count=${limit + 1}`,
+      ...(search ? ['--fixed-strings', '--regexp-ignore-case', `--grep=${search}`] : []),
+      ...(head ? [head] : []), ...(scope === 'all' ? ['--branches', '--remotes'] : []), '--',
+    ], { signal }))
     return { commits: commits.slice(0, limit), hasMore: commits.length > limit }
   }
 
-  async commit(cwd: string, revision: string): Promise<{ commit: GitCommit; files: GitCommitFile[] }> {
-    const context = await this.requiredContext(cwd)
-    const commit = await this.commitMetadata(context.root, revision)
+  async commit(cwd: string, revision: string, signal?: AbortSignal): Promise<CommitDetails> {
+    const { root } = await this.requiredContext(cwd, signal)
+    return this.commitDetails(root, revision, signal)
+  }
+
+  private async commitDetails(root: string, revision: string, signal?: AbortSignal): Promise<CommitDetails> {
+    const sha = await this.resolveCommit(root, revision, signal)
+    const key = `${root}\0${sha}`
+    const cached = this.commits.get(key)
+    if (cached) return cached
+    const commit = parseCommit(await this.git(root, ['log', '-1', '-z', LOG_FORMAT + '%x00%b', sha, '--'], { signal }))
+    if (!commit) throw new GitRepositoryError(404, 'Commit not found')
     const base = commit.parents[0]
     const args = base ? ['diff', base, commit.id] : ['diff-tree', '--root', '--no-commit-id', '-r', commit.id]
     const [names, counts] = await Promise.all([
-      this.git(context.root, [...args, '--find-renames', '--name-status', '-z', '--']),
-      this.git(context.root, [...args, '--find-renames', '--numstat', '-z', '--']),
+      this.git(root, [...args, '--find-renames', '--name-status', '-z', '--'], { signal }),
+      this.git(root, [...args, '--find-renames', '--numstat', '-z', '--'], { signal }),
     ])
-    return { commit, files: parseCommitFiles(names, counts) }
+    const details = { commit, files: parseCommitFiles(names, counts) }
+    if (names.length + counts.length + commit.body.length + commit.subject.length <= CONTENT_LIMIT && details.files.length <= 2000) {
+      this.commits.set(key, details)
+      if (this.commits.size > 16) {
+        const oldest = this.commits.keys().next().value
+        if (oldest) this.commits.delete(oldest)
+      }
+    }
+    return details
   }
 
-  async diff(cwd: string, path: string, area: GitDiffArea, revision?: string): Promise<GitDiff> {
-    const context = await this.requiredContext(cwd)
+  async diff(cwd: string, path: string, area: GitDiffArea, revision?: string, signal?: AbortSignal): Promise<GitDiff> {
+    const context = await this.requiredContext(cwd, signal)
     await this.validatePath(context, path)
     let oldPath: string | null
     let oldRevision: string | null
@@ -78,7 +102,7 @@ export class NodeGitRepositoryService implements GitRepositoryService {
     let args: string[]
     if (area === 'commit') {
       if (!revision) throw new GitRepositoryError(400, 'A commit is required for commit diffs')
-      const details = await this.commit(cwd, revision)
+      const details = await this.commitDetails(context.root, revision, signal)
       const file = details.files.find((entry) => entry.path === path)
       if (!file) throw new GitRepositoryError(404, 'The selected file is not changed in this commit')
       oldPath = file.originalPath
@@ -88,7 +112,8 @@ export class NodeGitRepositoryService implements GitRepositoryService {
       newLabel = details.commit.shortId
       args = oldRevision ? ['diff', oldRevision, newRevision] : ['show', '--format=', newRevision]
     } else {
-      const repository = await this.read(context.root)
+      const targets = area === 'staged' ? ['--untracked-files=no'] : ['--untracked-files=all', '--', path]
+      const repository = parseStatus(await this.git(context.root, [...STATUS, '--no-ahead-behind', ...targets], { signal }))
       const change = repository.changes.find((entry) => entry.path === path)
       if (!change) throw new GitRepositoryError(404, 'This file no longer has changes. Refresh the Git view.')
       if (area === 'untracked' && change.indexStatus !== '?') throw new GitRepositoryError(409, 'This file is now tracked. Refresh the Git view.')
@@ -100,17 +125,17 @@ export class NodeGitRepositoryService implements GitRepositoryService {
       args = ['diff', ...(area === 'staged' ? ['--cached'] : [])]
     }
     if (oldPath) await this.validatePath(context, oldPath)
-    const oldContent = oldRevision === null ? emptyContent() : await this.blob(context.root, `${oldRevision}:${oldPath ?? path}`)
-    const newContent = newRevision === null ? await this.worktreeContent(context, path) : await this.blob(context.root, `${newRevision}:${path}`)
-    let patch: string
-    let patchTruncated: boolean
-    if (area === 'untracked') {
-      patch = newContent.binary || newContent.text === null ? '' : untrackedPatch(path, newContent.text)
+    const [oldContent, newContent, result] = await Promise.all([
+      oldRevision === null ? emptyContent() : this.blob(context.root, `${oldRevision}:${oldPath ?? path}`, signal),
+      newRevision === null ? this.worktreeContent(context, path) : this.blob(context.root, `${newRevision}:${path}`, signal),
+      area === 'untracked' ? null : this.command(context.root, [...args, '--no-ext-diff', '--no-textconv', '--find-renames', '--no-color', '--', path, ...(oldPath ? [oldPath] : [])], { maxBuffer: PATCH_LIMIT, truncate: true, signal }),
+    ])
+    let patch = result?.stdout.toString('utf8') ?? ''
+    let patchTruncated = result?.truncated ?? false
+    if (area === 'untracked' && newContent.text !== null) {
+      patch = untrackedPatch(path, newContent.text)
       patchTruncated = Buffer.byteLength(patch) > PATCH_LIMIT
       if (patchTruncated) patch = Buffer.from(patch).subarray(0, PATCH_LIMIT).toString('utf8')
-    } else {
-      const result = await this.command(context.root, [...args, '--no-ext-diff', '--no-textconv', '--find-renames', '--no-color', '--', path, ...(oldPath ? [oldPath] : [])], { maxBuffer: PATCH_LIMIT, truncate: true })
-      patch = result.stdout.toString('utf8'); patchTruncated = result.truncated
     }
     return { path, oldPath, area, oldLabel, newLabel, patch, oldContent: oldContent.text, newContent: newContent.text,
       binary: oldContent.binary || newContent.binary || patch.includes('Binary files '), truncated: oldContent.truncated || newContent.truncated || patchTruncated }
@@ -126,26 +151,32 @@ export class NodeGitRepositoryService implements GitRepositoryService {
     mutationQueues.set(context.commonDirectory, queued)
     await prior
     try {
-      const repository = await this.read(input.cwd)
+      const indexOnly = input.action === 'stage' || input.action === 'unstage'
+      const repository = indexOnly
+        ? parseStatus(await this.git(context.root, [...STATUS, '--no-ahead-behind', '--untracked-files=all']))
+        : await this.snapshot(context)
       if (repository.branch !== input.expectedBranch || repository.commit !== input.expectedCommit) {
         throw new GitRepositoryError(409, 'Git HEAD changed. Refresh the Git view and retry your action.')
       }
-      const message = await this.perform(context, repository, input)
-      return { repository: await this.read(context.root), message }
+      const message = 'branches' in repository
+        ? await this.perform(context, repository, input)
+        : await this.updateIndex(context, repository.changes, repository.commit, input)
+      return { repository: await this.snapshot({ ...context, cwd: context.root }), message }
     } finally {
       release()
       if (mutationQueues.get(context.commonDirectory) === queued) mutationQueues.delete(context.commonDirectory)
     }
   }
 
-  private async perform(context: RepositoryContext, repository: GitRepository, input: GitAction): Promise<string> {
-    const root = context.root
-    if (input.action === 'stage' || input.action === 'unstage') {
-      if (!input.paths?.length) throw new GitRepositoryError(400, 'Select at least one file')
-      const paths = new Set<string>()
-      for (const path of input.paths) {
+  private async updateIndex(context: RepositoryContext, changes: GitChange[], commit: string | null, input: GitAction) {
+    if (!input.paths?.length) throw new GitRepositoryError(400, 'Select at least one file')
+    const byPath = new Map(changes.map((change) => [change.path, change]))
+    const paths = new Set<string>()
+    for (let offset = 0; offset < input.paths.length; offset += 32) {
+      const batch = input.paths.slice(offset, offset + 32)
+      await Promise.all(batch.map(async (path) => {
         await this.validatePath(context, path)
-        const change = repository.changes.find((entry) => entry.path === path)
+        const change = byPath.get(path)
         if (!change) throw new GitRepositoryError(409, `The status of ${path} changed. Refresh and retry.`)
         paths.add(change.path)
         if (change.originalPath) {
@@ -154,12 +185,15 @@ export class NodeGitRepositoryService implements GitRepositoryService {
           // that absent source again fails; unstaging must still restore both sides.
           if (input.action === 'unstage' || !['R', 'C'].includes(change.indexStatus)) paths.add(change.originalPath)
         }
-      }
-      if (input.action === 'stage') await this.git(root, ['add', '--all', '--', ...paths])
-      else if (repository.commit) await this.git(root, ['restore', '--staged', '--', ...paths])
-      else await this.git(root, ['rm', '--cached', '--force', '--ignore-unmatch', '--', ...paths])
-      return input.action === 'stage' ? 'Selected files staged' : 'Selected files unstaged'
+      }))
     }
+    const args = input.action === 'stage' ? ['add', '--all'] : commit ? ['restore', '--staged'] : ['rm', '--cached', '--force', '--ignore-unmatch']
+    await this.command(context.root, [...args, '--pathspec-from-file=-', '--pathspec-file-nul'], { input: [...paths].join('\0') + '\0' })
+    return input.action === 'stage' ? 'Selected files staged' : 'Selected files unstaged'
+  }
+
+  private async perform(context: RepositoryContext, repository: GitRepository, input: GitAction): Promise<string> {
+    const root = context.root
     if (input.action === 'commit') {
       if (!input.message?.trim()) throw new GitRepositoryError(400, 'Enter a commit message')
       if (repository.changes.some((change) => change.conflicted)) throw new GitRepositoryError(409, 'Resolve and stage all conflicts before committing')
@@ -198,7 +232,7 @@ export class NodeGitRepositoryService implements GitRepositoryService {
     if (!repository.remotes.length) throw new GitRepositoryError(409, 'No Git remote is configured. Add a remote in the terminal first.')
     if (input.remote && !repository.remotes.includes(input.remote)) throw new GitRepositoryError(400, 'Select a configured remote')
     if (input.action === 'fetch') {
-      await this.git(root, ['fetch', ...(input.remote ? ['--', input.remote] : ['--all'])], true)
+      await this.git(root, ['fetch', ...(input.remote ? ['--', input.remote] : ['--all'])], { remote: true })
       return 'Remote references refreshed'
     }
     if (!repository.branch || !repository.commit) throw new GitRepositoryError(409, 'Check out a branch with a commit before using Pull or Push')
@@ -206,7 +240,7 @@ export class NodeGitRepositoryService implements GitRepositoryService {
     if (input.action === 'pull') {
       if (!repository.upstream) throw new GitRepositoryError(409, 'This branch has no upstream. Publish it with Push first.')
       if (repository.changes.length) throw new GitRepositoryError(409, 'Commit your changes before pulling')
-      await this.git(root, ['-c', 'pull.rebase=false', '-c', 'pull.autostash=false', '-c', 'merge.autostash=false', 'pull', '--ff-only', '--no-rebase'], true)
+      await this.git(root, ['-c', 'pull.rebase=false', '-c', 'pull.autostash=false', '-c', 'merge.autostash=false', 'pull', '--ff-only', '--no-rebase'], { remote: true })
       return 'Branch updated from upstream'
     }
     const remote = repository.upstream ? repository.remote : input.remote
@@ -215,32 +249,29 @@ export class NodeGitRepositoryService implements GitRepositoryService {
     // Explicit refspec ignores push.default, remote push refspecs, and mirror settings.
     const destination = repository.upstream ? await this.optional(root, ['config', '--get', `branch.${repository.branch}.merge`], [1]) : `refs/heads/${repository.branch}`
     if (!destination?.startsWith('refs/heads/')) throw new GitRepositoryError(409, 'The upstream must be a remote branch')
-    await this.git(root, ['-c', `remote.${remote}.mirror=false`, '-c', 'push.recurseSubmodules=no', 'push', '--no-follow-tags', ...(repository.upstream ? [] : ['--set-upstream']), '--', remote, `HEAD:${destination}`], true)
+    await this.git(root, ['-c', `remote.${remote}.mirror=false`, '-c', 'push.recurseSubmodules=no', 'push', '--no-follow-tags', ...(repository.upstream ? [] : ['--set-upstream']), '--', remote, `HEAD:${destination}`], { remote: true })
     return repository.upstream ? 'Branch pushed to upstream' : 'Branch published with upstream tracking'
   }
 
-  private async commitMetadata(root: string, revision: string): Promise<GitCommit> {
-    const sha = await this.resolveCommit(root, revision)
-    const commit = parseCommits(await this.git(root, ['log', '-1', '-z', LOG_FORMAT, sha, '--']))[0]
-    if (!commit) throw new GitRepositoryError(404, 'Commit not found')
-    return commit
-  }
-
-  private async resolveCommit(root: string, revision: string): Promise<string> {
+  private async resolveCommit(root: string, revision: string, signal?: AbortSignal): Promise<string> {
     if (!/^[a-f0-9]{7,64}$/iu.test(revision)) throw new GitRepositoryError(400, 'Commit must be a hexadecimal commit ID')
-    const sha = await this.optional(root, ['rev-parse', '--verify', '--quiet', `${revision}^{commit}`], [1, 128])
+    const sha = await this.optional(root, ['rev-parse', '--verify', '--quiet', `${revision}^{commit}`], [1, 128], signal)
     if (!sha) throw new GitRepositoryError(404, 'Commit not found')
     return sha
   }
 
-  private async blob(root: string, object: string): Promise<Content> {
-    const type = await this.optional(root, ['cat-file', '-t', object], [128])
-    if (type === null) return emptyContent()
+  private async blob(root: string, object: string, signal?: AbortSignal): Promise<Content> {
+    const { stdout, truncated } = await this.command(root, ['cat-file', '--batch', '-Z'], {
+      input: object + '\0', maxBuffer: CONTENT_LIMIT + 128, truncate: true, signal,
+    })
+    const boundary = stdout.indexOf(0)
+    if (boundary < 0) throw new GitRepositoryError(500, 'Missing Git object header')
+    const header = stdout.toString('utf8', 0, boundary)
+    if (header.endsWith(' missing')) return emptyContent()
+    const [, type, size] = header.split(' ')
     if (type !== 'blob') return { text: null, binary: true, truncated: false }
-    const size = await this.optional(root, ['cat-file', '-s', object], [128])
-    if (size === null) return emptyContent()
-    if (Number(size) > CONTENT_LIMIT) return { text: null, binary: false, truncated: true }
-    return decodeContent((await this.command(root, ['cat-file', 'blob', object])).stdout)
+    if (truncated || Number(size) > CONTENT_LIMIT) return { text: null, binary: false, truncated: true }
+    return decodeContent(stdout.subarray(boundary + 1, boundary + 1 + Number(size)))
   }
 
   private async worktreeContent(context: RepositoryContext, path: string): Promise<Content> {
@@ -261,26 +292,30 @@ export class NodeGitRepositoryService implements GitRepositoryService {
     }
   }
 
-  private async requiredContext(cwd: string): Promise<RepositoryContext> {
-    const context = await this.context(await this.resolveDirectory(cwd))
+  private async requiredContext(cwd: string, signal?: AbortSignal): Promise<RepositoryContext> {
+    const context = await this.context(await this.resolveDirectory(cwd), signal)
     if (!context) throw new GitRepositoryError(409, 'This directory is not a Git working tree')
     return context
   }
 
-  private async context(cwd: string): Promise<RepositoryContext | null> {
+  private async context(cwd: string, signal?: AbortSignal): Promise<RepositoryContext | null> {
     if (cwd.split(sep).some((part) => part.toLowerCase() === '.git')) throw new GitRepositoryError(403, 'Git administrative directories cannot be browsed')
-    let root: string
-    try { root = (await this.git(cwd, ['rev-parse', '--show-toplevel'])).trimEnd() } catch (error) {
+    let directories: string
+    try {
+      directories = await this.git(cwd, ['rev-parse', '--path-format=absolute', '--show-toplevel', '--absolute-git-dir', '--git-common-dir'], { signal })
+    } catch (error) {
       if (error instanceof GitRepositoryError && error.cause instanceof Error && 'stderr' in error.cause
         && typeof error.cause.stderr === 'string' && (error.cause.stderr.startsWith('fatal: not a git repository (or any of the parent directories):')
           || error.cause.stderr.trim() === 'fatal: this operation must be run in a work tree')) return null
       throw error
     }
-    root = await this.resolveDirectory(root)
-    const [gitDirectory, commonDirectory] = await Promise.all([
-      this.git(root, ['rev-parse', '--absolute-git-dir']).then((value) => this.resolveDirectory(value.trimEnd())),
-      this.git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']).then((value) => this.resolveDirectory(value.trimEnd())),
-    ])
+    let paths = directories.slice(0, -1).split('\n')
+    if (paths.length !== 3) {
+      paths = await Promise.all(['--show-toplevel', '--absolute-git-dir', '--git-common-dir'].map(async (option) =>
+        (await this.git(cwd, ['rev-parse', '--path-format=absolute', option], { signal })).slice(0, -1)))
+    }
+    const [root, gitDirectory, commonDirectory] = await Promise.all(paths.map((path) => this.resolveDirectory(path)))
+    if (!root || !gitDirectory || !commonDirectory) throw new GitRepositoryError(500, 'Incomplete Git directory information')
     if (within(gitDirectory, cwd) || within(commonDirectory, cwd)) throw new GitRepositoryError(403, 'Git administrative directories cannot be browsed')
     return { cwd, root, gitDirectory, commonDirectory }
   }
@@ -319,24 +354,33 @@ export class NodeGitRepositoryService implements GitRepositoryService {
     }
   }
 
-  private async git(cwd: string, args: string[], remote = false): Promise<string> {
-    return (await this.command(cwd, args, { remote })).stdout.toString('utf8')
+  private async git(cwd: string, args: string[], options: CommandOptions = {}): Promise<string> {
+    return (await this.command(cwd, args, options)).stdout.toString('utf8')
   }
 
-  private async optional(cwd: string, args: string[], codes: number[]): Promise<string | null> {
-    try { return (await this.git(cwd, args)).trimEnd() } catch (error) {
+  private async optional(cwd: string, args: string[], codes: number[], signal?: AbortSignal): Promise<string | null> {
+    try { return (await this.git(cwd, args, { signal })).trimEnd() } catch (error) {
       if (error instanceof GitRepositoryError && error.cause instanceof Error && 'code' in error.cause && codes.includes(Number(error.cause.code))) return null
       throw error
     }
   }
 
-  private async command(cwd: string, args: string[], options: { remote?: boolean; maxBuffer?: number; truncate?: boolean } = {}): Promise<CommandOutput> {
+  private async command(cwd: string, args: string[], options: CommandOptions = {}): Promise<CommandOutput> {
+    options.signal?.throwIfAborted()
     try {
-      const { stdout } = await execFileAsync('git', ['--literal-pathspecs', '-c', 'core.quotepath=false', '-c', 'color.ui=false', '-c', 'core.pager=cat', '-C', cwd, ...args], {
-        env: gitEnvironment(), encoding: 'buffer', timeout: options.remote ? 60_000 : 15_000, maxBuffer: options.maxBuffer ?? 4 * 1024 * 1024,
+      const execution = execFileAsync('git', ['--literal-pathspecs', '-c', 'core.quotepath=false', '-c', 'color.ui=false', '-c', 'core.pager=cat', '-C', cwd, ...args], {
+        env: gitEnvironment(), signal: options.signal, encoding: 'buffer', timeout: options.remote ? 60_000 : 15_000, maxBuffer: options.maxBuffer ?? 4 * 1024 * 1024,
       })
+      if (options.input && execution.child.stdin) {
+        execution.child.stdin.on('error', (error) => {
+          if (!hasErrorCode(error, 'EPIPE')) execution.child.kill()
+        })
+        execution.child.stdin.end(options.input)
+      }
+      const { stdout } = await execution
       return { stdout, truncated: false }
     } catch (error) {
+      options.signal?.throwIfAborted()
       if (options.truncate && hasErrorCode(error, 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') && error instanceof Error && 'stdout' in error && Buffer.isBuffer(error.stdout)) return { stdout: error.stdout.subarray(0, options.maxBuffer), truncated: true }
       if (hasErrorCode(error, 'ENOENT')) throw new GitRepositoryError(503, 'Git is unavailable. Install Git on the runner and retry.', { cause: error })
       if (error instanceof Error && 'killed' in error && error.killed) throw new GitRepositoryError(503, 'Git operation timed out. Check the repository or remote connection and refresh before retrying.', { cause: error })

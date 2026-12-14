@@ -38,6 +38,12 @@ export function parseGitDiff(patch: string): GitDiffLine[] {
 
 export type GitSplitRow = { left?: GitDiffLine; right?: GitDiffLine; heading?: GitDiffLine }
 
+export function visibleDiffLines(lines: GitDiffLine[]) {
+  const firstHunk = lines.findIndex((line) => line.kind === "hunk")
+  if (firstHunk < 0) return lines
+  return lines.filter((line, index) => index >= firstHunk || !/^(diff --git |index |--- |\+\+\+ )/.test(line.text))
+}
+
 export function splitGitDiff(lines: GitDiffLine[]): GitSplitRow[] {
   const rows: GitSplitRow[] = []
   let index = 0

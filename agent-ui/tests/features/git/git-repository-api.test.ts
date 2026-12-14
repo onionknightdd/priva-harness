@@ -15,7 +15,7 @@ test("repository reads preserve encoded directories, paths and immutable commit 
   const cwd = "/workspace/a & b/中文"
   const signal = new AbortController().signal
   await readGitRepository(cwd, signal)
-  await readGitHistory(cwd, { skip: 40, limit: 20 }, signal)
+  await readGitHistory(cwd, { scope: "current", search: "fix & 合并", skip: 40, limit: 20 }, signal)
   await readGitCommit(cwd, "a".repeat(40), signal)
   await readGitDiff(cwd, { path: "src/++ ?#&.ts", area: "commit", commit: "b".repeat(40) }, signal)
   assert.deepEqual(requests.map(({ url }) => url.pathname), ["/api/sandbox/git/repository", "/api/sandbox/git/history", "/api/sandbox/git/commit", "/api/sandbox/git/diff"])
@@ -25,6 +25,8 @@ test("repository reads preserve encoded directories, paths and immutable commit 
     assert.equal(init?.cache, "no-store")
   }
   assert.equal(requests[1]!.url.searchParams.get("skip"), "40")
+  assert.equal(requests[1]!.url.searchParams.get("scope"), "current")
+  assert.equal(requests[1]!.url.searchParams.get("search"), "fix & 合并")
   assert.equal(requests[1]!.url.searchParams.get("limit"), "20")
   assert.equal(requests[2]!.url.searchParams.get("commit"), "a".repeat(40))
   assert.equal(requests[3]!.url.searchParams.get("path"), "src/++ ?#&.ts")

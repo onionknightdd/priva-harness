@@ -1,45 +1,111 @@
-import { useMemo } from "react"
+import { useMemo, useRef } from "react"
+import { useVirtualizer } from "@tanstack/react-virtual"
 import { FileCode2, FileWarning } from "lucide-react"
-import { SourcePreview } from "@/features/files/preview/source-preview"
+import type { ThemedToken } from "shiki"
+import { SourcePreview, SourceTokens } from "@/features/files/preview/source-preview"
+import { useSourceHighlight } from "@/features/files/preview/use-source-highlight"
 import type { GitDiff } from "@/lib/api/git-repository"
 import { cn } from "@/lib/utils"
-import { parseGitDiff, splitGitDiff, type GitDiffLine } from "./git-diff-lines"
+import { splitGitDiff, visibleDiffLines, type GitDiffLine } from "./git-diff-lines"
 import { GitEmpty, GitNotice } from "./git-ui-primitives"
 import { useGitText } from "./git-ui-text"
 
-function lineClass(line?: GitDiffLine) {
-  return line?.kind === "added" ? "bg-status-success/[0.08]" : line?.kind === "removed" ? "bg-status-error/[0.08]" : ""
+function useDiffTokens(content: string | null, path: string) {
+  const code = content && content.length <= 32 * 1024 ? content : ""
+  const { currentHighlight } = useSourceHighlight(code, path, Boolean(code))
+  return (number: number | undefined, text: string) => {
+    const tokens = number ? currentHighlight?.tokens[number - 1] : undefined
+    return tokens?.map((token) => token.content).join("") === text ? tokens : undefined
+  }
 }
 
-function DiffLineText({ line, side }: { line?: GitDiffLine; side: "left" | "right" }) {
-  return <div className="flex min-h-5">
-    <span aria-hidden="true" className="w-12 shrink-0 select-none pr-2 text-right text-muted-foreground/50 tabular-nums">{side === "left" ? line?.oldLine : line?.newLine}</span>
-    <span className={cn("w-4 shrink-0 select-none text-center", line?.kind === "added" ? "text-status-success" : line?.kind === "removed" ? "text-status-error" : "text-muted-foreground")}>{line?.kind === "added" ? "+" : line?.kind === "removed" ? "−" : " "}</span>
-    <span className="whitespace-pre pr-4">{line?.text}</span>
+function DiffHeading({ line }: { line: GitDiffLine }) {
+  return <span className={cn("block px-3 py-1 font-mono text-[11px] leading-5 wrap-anywhere whitespace-pre-wrap", line.kind === "hunk" ? "bg-git-head/[0.06] text-git-head" : "bg-muted/50 text-muted-foreground")}>{line.text}</span>
+}
+
+function DiffLine({ line, side, tokens, digits }: {
+  line: GitDiffLine; side?: "left" | "right"; tokens?: ThemedToken[]; digits: number
+}) {
+  const added = line.kind === "added"
+  const removed = line.kind === "removed"
+  const gutter = { width: `${digits + 1.75}ch` }
+  return <span className={cn("flex min-h-[22px]", added && "bg-status-success/10", removed && "bg-status-error/10")}>
+    <span aria-hidden="true" className={cn("flex shrink-0 border-r border-border/60 text-right text-[11px] text-muted-foreground tabular-nums select-none", added ? "bg-status-success/10" : removed ? "bg-status-error/10" : "bg-muted/30")}>
+      {side !== "right" && <span className="pr-2" style={gutter}>{line.oldLine}</span>}
+      {side !== "left" && <span className="pr-2" style={gutter}>{line.newLine}</span>}
+    </span>
+    <span className={cn("w-5 shrink-0 text-center font-semibold select-none", added && "text-status-success", removed && "text-status-error")}>{added ? "+" : removed ? "−" : " "}</span>
+    <span className="min-w-0 pr-3 wrap-anywhere whitespace-pre-wrap">{tokens ? <SourceTokens tokens={tokens} /> : line.text}</span>
+  </span>
+}
+
+const chunkSize = 24
+
+function Patch({ diff, lines, split, active }: { diff: GitDiff; lines: GitDiffLine[]; split: boolean; active: boolean }) {
+  const content = useRef<HTMLDivElement>(null)
+  const visible = useMemo(() => visibleDiffLines(lines), [lines])
+  const rows = useMemo(() => split ? splitGitDiff(visible) : [], [split, visible])
+  const left = useDiffTokens(diff.oldContent, diff.oldPath ?? diff.path)
+  const right = useDiffTokens(diff.newContent, diff.path)
+  const digits = useMemo(() => Math.max(2, String(lines.reduce((max, line) => Math.max(max, line.oldLine ?? 0, line.newLine ?? 0), 0)).length), [lines])
+  const count = split ? rows.length : visible.length
+  const virtual = count > 144
+  const chunks = useVirtualizer({
+    useCachedMeasurements: !active,
+    enabled: virtual, getScrollElement: () => content.current?.parentElement ?? null,
+    count: Math.ceil(count / chunkSize), overscan: 2,
+    estimateSize: (index) => 22 * Math.min(chunkSize, count - index * chunkSize),
+  })
+  const items = !virtual ? [{ index: 0, start: 0, end: 0 }] : active ? chunks.getVirtualItems() : []
+  const before = items[0]?.start ?? 0
+  const after = virtual ? chunks.getTotalSize() - (items.at(-1)?.end ?? 0) : 0
+  const measure = virtual ? chunks.measureElement : undefined
+  function chunkRows<Item>(data: Item[], index: number) {
+    return virtual ? data.slice(index * chunkSize, (index + 1) * chunkSize) : data
+  }
+  return <div ref={content} className="font-code text-code leading-[22px] [tab-size:4]">
+    {split ? <table className="w-full table-fixed border-collapse font-code text-code">
+      <thead className="sticky top-0 z-10 bg-background"><tr className="border-b text-left text-[11px] text-muted-foreground">
+        <th className="border-r bg-muted/40 px-3 py-1 font-normal">{diff.oldLabel}</th><th className="bg-muted/40 px-3 py-1 font-normal">{diff.newLabel}</th>
+      </tr></thead>
+      {before > 0 && <tbody aria-hidden="true"><tr style={{ height: before }} /></tbody>}
+      {items.map(({ index: chunk }) => <tbody key={chunk} ref={measure} data-index={chunk}>
+        {chunkRows(rows, chunk).map((row, index) => row.heading
+          ? <tr key={index}><td colSpan={2} className="p-0"><DiffHeading line={row.heading} /></td></tr>
+          : <tr key={index}>
+              <td className={cn("border-r p-0 align-top", !row.left && "bg-muted/50")}>
+                {row.left && <DiffLine line={row.left} tokens={left(row.left.oldLine, row.left.text)} side="left" digits={digits} />}
+              </td>
+              <td className={cn("p-0 align-top", !row.right && "bg-muted/50")}>
+                {row.right && <DiffLine line={row.right} tokens={right(row.right.newLine, row.right.text)} side="right" digits={digits} />}
+              </td>
+            </tr>)}
+      </tbody>)}
+      {after > 0 && <tbody aria-hidden="true"><tr style={{ height: after }} /></tbody>}
+    </table> : <pre className="m-0 w-full font-code" style={{ paddingTop: before, paddingBottom: after }}>
+      {items.map(({ index: chunk }) => <code key={chunk} ref={measure} data-index={chunk} className="block font-code">
+        {chunkRows(visible, chunk).map((line, index) => line.kind === "meta" || line.kind === "hunk" ? <DiffHeading key={index} line={line} />
+          : <DiffLine key={index} line={line} digits={digits} tokens={line.kind === "removed" ? left(line.oldLine, line.text) : right(line.newLine, line.text)} />)}
+      </code>)}
+    </pre>}
   </div>
 }
 
-export function GitDiffContent({ diff, source, split }: { diff: GitDiff; source: boolean; split: boolean }) {
-  const t = useGitText()
-  const lines = useMemo(() => parseGitDiff(diff.patch), [diff.patch])
-  const splitRows = useMemo(() => splitGitDiff(lines), [lines])
-  const maxLineLength = useMemo(() => lines.reduce((max, line) => line.kind === "meta" || line.kind === "hunk" ? max : Math.max(max, line.text.length), 0), [lines])
+export function GitDiffContent({ diff: data, lines, source, split, active }: { diff: GitDiff; lines: GitDiffLine[]; source: boolean; split: boolean; active: boolean }) {
+  const text = useGitText()
+  const revisions: Record<string, string> = { Index: text.index, "Working tree": text.workingTree, "Empty tree": text.emptyTree, Untracked: text.untracked }
+  const diff = { ...data, oldLabel: revisions[data.oldLabel] ?? data.oldLabel, newLabel: revisions[data.newLabel] ?? data.newLabel }
   const sourceContent = diff.newContent ?? diff.oldContent
   return <>
-    {diff.truncated && <div className="shrink-0 border-b bg-status-warning/5"><GitNotice>{t.truncated}</GitNotice></div>}
-    <div className="min-h-0 min-w-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [scrollbar-gutter:stable]" tabIndex={0} aria-label={`${source ? t.source : t.diff}: ${diff.path}`}>
-      {diff.binary ? <GitEmpty icon={<FileWarning />} title={t.binary}>{t.binaryDescription}</GitEmpty> : source ? <>
-        {diff.newContent === null && diff.oldContent !== null && <GitNotice>{t.sourceDeleted}</GitNotice>}
-        {sourceContent ? <SourcePreview content={sourceContent} fileName={diff.path} /> : <GitEmpty icon={<FileCode2 />} title={t.emptySource} />}
-      </> : !diff.patch ? <GitEmpty icon={<FileCode2 />} title={t.emptyDiff} /> : split ? <table className="min-w-full table-fixed border-collapse font-mono text-xs leading-5" style={{ width: `${Math.max(760, (maxLineLength * 7.3 + 80) * 2)}px` }}>
-        <colgroup><col style={{ width: "50%" }} /><col style={{ width: "50%" }} /></colgroup>
-        <thead><tr className="bg-muted/40 text-left text-[11px] font-normal text-muted-foreground"><th className="border-r px-3 py-1 font-normal">{diff.oldLabel}</th><th className="px-3 py-1 font-normal">{diff.newLabel}</th></tr></thead>
-        <tbody>{splitRows.map((row, index) => row.heading ? <tr key={index}><td colSpan={2} className={cn("whitespace-pre px-3", row.heading.kind === "hunk" ? "bg-muted/60 py-1 text-muted-foreground" : "text-[11px] text-muted-foreground/70")}>{row.heading.text}</td></tr> : <tr key={index}><td className={cn("border-r p-0 align-top", lineClass(row.left))}><DiffLineText line={row.left} side="left" /></td><td className={cn("p-0 align-top", lineClass(row.right))}><DiffLineText line={row.right} side="right" /></td></tr>)}</tbody>
-      </table> : <pre className="m-0 w-max min-w-full py-2 font-mono text-xs leading-5"><code>
-        {lines.map((line, index) => line.kind === "meta" || line.kind === "hunk" ? <span key={index} className={cn("block whitespace-pre px-3", line.kind === "hunk" ? "my-1 bg-muted/60 py-1 text-muted-foreground" : "text-[11px] text-muted-foreground/70")}>{line.text}</span> : <span key={index} className={cn("flex min-h-5", lineClass(line))}>
-          <span aria-hidden="true" className="w-11 shrink-0 select-none pr-2 text-right text-muted-foreground/50 tabular-nums">{line.oldLine}</span><span aria-hidden="true" className="w-11 shrink-0 select-none pr-2 text-right text-muted-foreground/50 tabular-nums">{line.newLine}</span><span className={cn("w-4 shrink-0 select-none text-center", line.kind === "added" ? "text-status-success" : line.kind === "removed" ? "text-status-error" : "text-muted-foreground")}>{line.kind === "added" ? "+" : line.kind === "removed" ? "−" : " "}</span><span className="whitespace-pre pr-4">{line.text}</span>
-        </span>)}
-      </code></pre>}
+    {diff.truncated && <div className="shrink-0 border-b bg-status-warning/5"><GitNotice>{text.truncated}</GitNotice></div>}
+    {(source || !split || diff.binary || !diff.patch) && <div className="shrink-0 border-b bg-muted/30 px-3 py-1.5 font-mono text-[11px] text-muted-foreground">
+      {source ? diff.newContent === null ? diff.oldLabel : diff.newLabel : `${diff.oldLabel} → ${diff.newLabel}`}
+    </div>}
+    <div className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain [overflow-anchor:none] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" tabIndex={0} role="region" aria-label={`${source ? text.source : text.diff}: ${diff.path}`}>
+      {diff.binary ? <GitEmpty icon={<FileWarning />} title={text.binary}>{text.binaryDescription}</GitEmpty> : source ? <>
+        {diff.newContent === null && diff.oldContent !== null && <GitNotice>{text.sourceDeleted}</GitNotice>}
+        {sourceContent ? <SourcePreview content={sourceContent} fileName={diff.path} /> : <GitEmpty icon={<FileCode2 />} title={text.emptySource} />}
+      </> : !diff.patch ? <GitEmpty icon={<FileCode2 />} title={text.emptyDiff} /> : <Patch key={String(split)} active={active} diff={diff} lines={lines} split={split} />}
     </div>
   </>
 }

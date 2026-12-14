@@ -85,6 +85,7 @@
     --color-status-success: var(--status-success);
     --color-status-warning: var(--status-warning);
     --color-status-error: var(--status-error);
+    --color-git-head: var(--git-head);
     --color-tool-error-foreground: var(--tool-error-foreground);
     --color-heatmap: var(--heatmap);
     --color-usage-series-1: var(--usage-series-1);
@@ -172,6 +173,7 @@
     --status-success: oklch(0.596 0.13 163);
     --status-warning: oklch(0.681 0.162 75.834);
     --status-error: oklch(0.586 0.21 20);
+    --git-head: oklch(0.54 0.19 256);
     --tool-error-foreground: oklch(0.55 0.2 20);
     --heatmap: rgb(78 130 239);
     --creativity-left: #2154cc;
@@ -249,6 +251,7 @@
     --status-success: oklch(0.765 0.15 163);
     --status-warning: oklch(0.852 0.199 91.936);
     --status-error: oklch(0.712 0.17 16);
+    --git-head: oklch(0.75 0.135 250);
     --tool-error-foreground: var(--status-error);
     --creativity-left: #87c5ff;
     --creativity-center: #bdaaff;

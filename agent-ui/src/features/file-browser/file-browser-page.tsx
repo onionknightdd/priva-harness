@@ -20,7 +20,6 @@ import { watchOfficeFile } from "./office-file-watch"
 import { useTreePanelVisibility } from "./use-tree-panel-visibility"
 import { useOptionalWorkspaceFiles } from "@/features/workspace"
 import { createGitDecorations } from "@/features/git/git-data"
-import { GitTreePane, GitPreviewPane, type GitSelection } from "@/features/git/git-panels"
 import { useGitRepository } from "@/features/git/use-git-repository"
 import { dispatchGitUpdated, GIT_UPDATED_EVENT, type GitUpdatedDetail } from "@/lib/api/git-repository"
 import { FileGitStatusProvider } from "./components/file-git-status"
@@ -63,8 +62,6 @@ export function FileBrowserPage({
   const [view, setView] = React.useState("files")
   const [gitViewRoot, setGitViewRoot] = React.useState<string | null>(null)
   const [containerWidth, setContainerWidth] = React.useState(0)
-  const [gitPreviewVisible, setGitPreviewVisible] = React.useState(false)
-  const [gitSelectionState, setGitSelectionState] = React.useState<{ cwd: string | null; selection: GitSelection | null }>({ cwd: null, selection: null })
   const [initializedDirectory, setInitializedDirectory] = React.useState<string | undefined>()
   const filesNeedRefresh = React.useRef(false)
   const { goToDirectory, refreshLoadedDirectories, refreshOpenedFiles } = browser
@@ -75,7 +72,6 @@ export function FileBrowserPage({
   }, [refreshLoadedDirectories, refreshOpenedFiles])
   const git = useGitRepository({ cwd: gitCwd, active })
   const gitDecorations = React.useMemo(() => createGitDecorations(git.repository), [git.repository])
-  const gitSelection = gitSelectionState.cwd === gitCwd ? gitSelectionState.selection : null
   const narrowGit = isMobile || (containerWidth > 0 && containerWidth < 600)
   // Keep the return control available during a refresh failure in an open repository.
   const gitRoot = git.repository ? git.repository.root : view === "git" ? gitViewRoot : null
@@ -86,10 +82,6 @@ export function FileBrowserPage({
       setGitViewRoot(git.repository.root)
       setView("git")
     }
-  }
-  const selectGitItem = (selection: GitSelection | null) => {
-    setGitSelectionState({ cwd: gitCwd, selection })
-    setGitPreviewVisible(Boolean(selection))
   }
 
   React.useEffect(() => {
@@ -130,6 +122,7 @@ export function FileBrowserPage({
     }
     const onGitUpdated = (event: Event) => {
       const detail = (event as CustomEvent<GitUpdatedDetail>).detail
+      if (detail?.action && ["stage", "unstage", "fetch", "set-upstream", "push"].includes(detail.action)) return
       if (!detail || detail.cwd === gitCwd || (detail.root && (gitCwd === detail.root || gitCwd.startsWith(`${detail.root.replace(/\/$/, "")}/`)))) {
         if (active) handleGitMutation()
         else filesNeedRefresh.current = true
@@ -417,17 +410,13 @@ export function FileBrowserPage({
       />
       </div>
       <div id={gitWorkspaceId} className={view === "git" ? "flex min-h-0 flex-1 flex-col" : "hidden"} inert={view !== "git"} aria-hidden={view !== "git"}>
-        <FileGitWorkspace compact={compact} narrow={narrowGit} showPreview={gitPreviewVisible && Boolean(gitSelection)}
-          tree={<GitTreePane controller={git} selection={gitSelection} onSelectionChange={selectGitItem} active={active && view === "git"} />}
-          preview={<GitPreviewPane controller={git} selection={gitSelection} onSelectionChange={selectGitItem}
-            active={active && view === "git" && (!narrowGit || gitPreviewVisible)}
-            onBack={narrowGit ? () => setGitPreviewVisible(false) : undefined}
-            onOpenFile={(path) => { void openPath(path).then(() => {
-              setView("files")
-              setPreviewMode(undefined)
-              if (isMobile) setTreeVisible(false)
-              else setDesktopPreviewVisibility(true)
-            }) }} />}
+        <FileGitWorkspace key={gitCwd} compact={compact} narrow={narrowGit} active={active && view === "git"} controller={git}
+          onOpenFile={(path) => { void openPath(path).then(() => {
+            setView("files")
+            setPreviewMode(undefined)
+            if (isMobile) setTreeVisible(false)
+            else setDesktopPreviewVisibility(true)
+          }) }}
         />
       </div>
 
