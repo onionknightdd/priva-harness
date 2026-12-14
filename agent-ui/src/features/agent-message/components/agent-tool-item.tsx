@@ -31,7 +31,7 @@ export function AgentToolSummary({ agent, onOpen }: { agent: AgentToolView; onOp
       <div data-tool-status={status} className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="flex min-w-0 items-center gap-1.5 text-ui leading-5 text-muted-foreground">
-            <ToolIcon kind="agent" className="size-3.5" />
+            <ToolIcon kind="agent" />
             <span data-tool-text="" className="min-w-0 break-words">{agent.label}</span>
           </span>
           {agent.state === "failed" ? <ToolResultStatusIndicator status="error" />

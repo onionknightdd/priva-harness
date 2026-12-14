@@ -50,6 +50,9 @@ const iconCases: ToolCard[] = [
   { id: "shell-list", name: "Bash", status: "running", input: { command: "ls src" } },
   { id: "skill", name: "Skill", status: "running", input: { skill: "fixture" } },
   { id: "dashboard", name: "Skill", status: "running", input: { skill: "agent-dashboard" } },
+  { id: "cube-skill", name: "Skill", status: "running", input: { skill: "creativity-3d" } },
+  { id: "cube-tool", name: "creativity_3d_inspect_scene", status: "running" },
+  { id: "cube-mcp", name: "mcp__creativity_3d__creativity_3d_capture_view", status: "completed", ok: true },
   { id: "clapper", name: "Skill", status: "running", input: { skill: "openmotion:openmotion" } },
   { id: "memory", name: "memory", status: "running" },
   { id: "cdp", name: "mcp__cdp__navigate", status: "running" },
@@ -241,6 +244,11 @@ async function runChecks() {
     for (const name of ["node", "shell-search", "dashboard", "clapper"]) {
       const slot = await showIcon(name)
       check(`${name} animates only when enabled`, !!slot.getAnimations({ subtree: true }).length === !reduced)
+    }
+    for (const name of ["cube-skill", "cube-tool", "cube-mcp"]) {
+      const slot = await showIcon(name)
+      const turns = slot.getAnimations({ subtree: true }).filter(a => a instanceof CSSAnimation && a.animationName === "tool-turn")
+      check(`${name} turns only with motion enabled`, turns.length === Number(!reduced) && !!slot.querySelector(".lucide-box-dashed") === reduced)
     }
     const searchGlyph = reduced ? ".lucide-search-code" : ".lucide-file-scan svg .animate-bash-scroll"
     check("completed rg keeps the same glyph as a running search", !!(await showIcon("search-completed")).querySelector(searchGlyph))

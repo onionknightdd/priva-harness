@@ -1231,6 +1231,12 @@ Answer
 不处理右侧状态、组摘要或详情。工具行通过 `ToolIconScope` 传递当前项标记，
 滚轮和 Codemode 模型调用直接给 `ToolIcon` 传入 `current`。默认使用静止图标。
 
+独立行、滚轮当前项、展开行及 Agent / Workflow 卡片的左侧工具图标统一使用
+`size-(--text-ui)`（默认 15 × 15px）。工具组和图片组的左侧图标也使用相同尺寸。
+调用方只设置间距和颜色，避免父级字号或嵌套 SVG 的样式改变图标大小。
+Bash 和 `node_repl` 共用终端 SVG 的 `viewBox` 补偿内部留白。右侧状态图标、
+展开箭头和滚轮上一项的透视缩放保持原样。
+
 ```text
 工具行 / 滚轮 -> 按调用名、命令或服务名选 kind -> ToolIcon
   +-- 只有静态组件                   -> 原图标
@@ -1251,7 +1257,8 @@ Bash / shell 只检查首个执行文件，允许常见的 `cd … &&`、环境�
 | `ls` / `tree`、原生 ls | 逐行列出 | 文件夹 |
 | `rg` / `grep` / `git grep` / `fd`、原生 Grep / Glob / find | 文件外框固定，内容行复用 Bash 的分段上卷动效 | SearchCode |
 | `curl` / `wget` / HTTPie、WebFetch / WebSearch | 旋转地球 | 地球 |
-| Skill | Dashboard 星光、OpenMotion 场记板、Computer Use 指针；其他技能快速翻页 | 专属图标或与 Memory 共用书本 |
+| 3D Creativity 技能、原生工具和 MCP（含打开项目） | 三色虚线立方体绕竖轴匀速旋转，每圈 3 秒 | 原版三色 `BoxDashed` |
+| 其他 Skill | Dashboard 星光、OpenMotion 场记板、Computer Use 指针；其余技能快速翻页 | 专属图标或与 Memory 共用书本 |
 | memory | 慢速翻页 | 书本 |
 | Read 单图、`image_read` | AnalyzingImage 扫描 | Codex 图片（imageView） |
 | `image_gen` / `image_edit` | 共用图片生成动效 | Image / Images |
@@ -2027,7 +2034,7 @@ PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs CHROME_PATH=/absolute/p
 
 ### 3D Creativity 工作台（2026-12-13 已确认）
 
-插件入口、工作台项目名、对话中的项目引用与工具共用 [CreativityIcon](../agent-ui/src/features/creativity-3d/creativity-icon.tsx)。它使用 Lucide `BoxDashed`，左、中、右三组描边分别使用蓝、紫、青绿，浅色与深色主题的色值由 `src/index.css` 统一定义。视角、部件和显示模式保留各自的功能图标。
+插件入口、工作台项目名、对话中的项目引用与静态工具行共用 [CreativityIcon](../agent-ui/src/features/creativity-3d/creativity-icon.tsx)。它使用 Lucide `BoxDashed`，左、中、右三组描边分别使用蓝、紫、青绿，浅色与深色主题的色值由 `src/index.css` 统一定义。Trace 当前项的旋转立方体沿用这三种颜色，播放条件见[工具图标](#agent-工具图标)。视角、部件和显示模式保留各自的功能图标。
 
 工作台入口位于 Workspace 的「3D」标签，界面按下图布局实现。详见[工程与插件设计](architecture/creativity-3d.md)与[单应用串流](architecture/native-application-streaming.md)。图中的 Pocket 01 为同一工程，版本号与对话为示意。入口代码见 [Workbench](../agent-ui/src/features/creativity-3d/workbench.tsx)。
 
@@ -4483,7 +4490,8 @@ Trace 分组和工具图标识别回归从仓库根目录运行
 连续调用间的滚轮保留、Swap 圆弧轨迹、文字不倾斜和前一项淡出、单图和组图等高贴边、
 信息按钮切换与收起、子 Agent 分组、MCP 遮罩加载、完成时的动效连续性、历史工具组
 展开和收起，以及并发调用、Codemode 嵌套调用和本轮结束时的图标切换。
-还检查快速连续插入时滚轮最多三行、收起后隐藏的转圈停止、重新展开后 Read 详情保持打开。
+还检查独立 Bash、分组后的静态 Bash、主聊天和子 Agent 滚轮及展开行的图标尺寸，
+快速连续插入时滚轮最多三行、收起后隐藏的转圈停止、重新展开后 Read 详情保持打开。
 另用 390px 宽度和 `?dark&reduced-motion` 验证窄屏。
 
 图片工具卡片浏览器回归：在 `agent-ui/` 运行

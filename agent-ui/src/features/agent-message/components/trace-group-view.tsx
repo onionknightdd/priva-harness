@@ -60,7 +60,7 @@ export function TraceGroupView({ group, live, atEnd, renderTool }: Props) {
             <ToolWheel tools={tools} atEnd={atEnd} />
           ) : (
             <span className="inline-flex min-w-0 items-center gap-1.5">
-              <Icon aria-hidden className="size-[1em] shrink-0" />
+              <Icon aria-hidden className="size-(--text-ui) shrink-0" />
               <span className="truncate">{label}</span>
             </span>
           )}

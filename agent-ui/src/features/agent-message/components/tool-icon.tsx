@@ -48,6 +48,26 @@ function SearchingFile({ className }: { className?: string }) {
   )
 }
 
+// Adjacent faces share a corner color. The fixed elevation keeps the bottom hidden.
+const cubeCorners = ["center", "right", "center", "left"]
+function TurningCube({ className }: { className?: string }) {
+  return (
+    <span aria-hidden className={cn("tool-cube relative transform-3d", className)}>
+      {cubeCorners.map((color, i) => (
+        <svg key={i} className="size-2" viewBox="0 0 16 16" style={{ transform: `rotateY(${i * 90}deg) translateZ(var(--spacing))` }}>
+          <path stroke={`var(--creativity-${color})`} d="M4 0H0V4 M0 12V16H4" />
+          <path stroke={`var(--creativity-${cubeCorners[(i + 1) % 4]})`} d="M12 0H16V4 M16 12V16H12" />
+        </svg>
+      ))}
+      <svg className="size-2" viewBox="0 0 16 16" style={{ transform: "rotateX(90deg) translateZ(var(--spacing))" }}>
+        <path stroke="var(--creativity-center)" d="M16 4V0H12 M0 12V16H4" />
+        <path stroke="var(--creativity-left)" d="M0 4V0H4" />
+        <path stroke="var(--creativity-right)" d="M12 16H16V12" />
+      </svg>
+    </span>
+  )
+}
+
 const icons = {
   bash: { animated: BashToolIcon },
   read: swap(ScanningFile, "memory"),
@@ -63,7 +83,7 @@ const icons = {
   web: swap("web"),
   skill: swap("skill", "memory"),
   dashboard: accent(AgentDashboardIcon, "tool-dashboard"),
-  creativity: CreativityIcon,
+  creativity: swap(TurningCube, CreativityIcon),
   openmotion: accent(MotionProjectIcon, "tool-clapper"),
   memory: swap("memory"),
   compact: ({ className }: { className: string }) => <span aria-hidden className={className} data-tool-still="compact" />,
@@ -99,10 +119,10 @@ type ToolIconProps = { kind: keyof typeof icons; current?: boolean; className?: 
 export const ToolIcon = memo(function ToolIcon({ kind, current, className }: ToolIconProps) {
   const inCurrentTool = useContext(CurrentTool)
   const Icon = icons[kind]
-  const size = cn("block shrink-0", kind === "bash" ? "-my-[0.125em] size-[1.25em]" : "size-[1em]", className)
-  if (!("animated" in Icon)) return <Icon aria-hidden className={size} />
-  if (!(current ?? inCurrentTool)) return <Icon.animated active={false} className={size} />
-  return <MotionGlyph icon={Icon.animated} className={size} />
+  const slot = cn(className, "block shrink-0 size-(--text-ui)")
+  if (!("animated" in Icon)) return <Icon aria-hidden className={slot} />
+  if (!(current ?? inCurrentTool)) return <Icon.animated active={false} className={slot} />
+  return <MotionGlyph icon={Icon.animated} className={slot} />
 })
 
 function MotionGlyph({ icon: Icon, className }: { icon: ComponentType<MotionProps>; className: string }) {

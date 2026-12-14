@@ -76,7 +76,7 @@ export function CanvasToolItem({
             !canOpen && "cursor-default"
           )}
         >
-          <ToolIcon kind={whiteboard ? "whiteboard" : "canvas"} className="me-[0.25em] size-4" />
+          <ToolIcon kind={whiteboard ? "whiteboard" : "canvas"} className="me-[0.25em]" />
           <span data-tool-text className={cn("min-w-0", running && "shimmer")}>
             {toolItemStatusLabel(block.name, running, t)}
           </span>

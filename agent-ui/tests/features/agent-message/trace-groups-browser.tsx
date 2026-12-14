@@ -41,7 +41,7 @@ const prefix = [tool(0, "Skill", { skill: "frontend-design" }), text(1, "我会�
   tool(2, "Bash", { command: "npm run lint" }, "completed", "Found 0 warnings and 0 errors."), tool(3, "mcp__github__list_issues", {}),
   text(4, "已经找到渲染入口。"), text(5, "接下来对比几种不同宽高比的截图。"), ...images]
 const marker: AgentThreadMessage = { ...user, id: "compact:demo:1", content: "/compact", compact: { phase: "compacted", summary: "已检查消息列表。" } }
-function render(stage: "single" | "reading" | "image" | "after-image" | "compacting" | "waiting" | "running" | "list" | "gap" | "batch" | "next" | "thinking" | "answer" | "done" | "agent" | "agent-done" | "nested" | "models", burst = 0) {
+function render(stage: "single" | "reading" | "image" | "after-image" | "compacting" | "waiting" | "running" | "list" | "gap" | "batch" | "next" | "thinking" | "answer" | "done" | "agent" | "agent-done" | "agent-search" | "cube" | "nested" | "models", burst = 0) {
   const done = stage === "done"
   const reply: AgentThreadMessage = { id: "a", role: "assistant", status: "complete", content: "", blocks: prefix, createdAt }
   const answering = done || stage === "answer"
@@ -58,6 +58,7 @@ function render(stage: "single" | "reading" | "image" | "after-image" | "compact
   const boundary: AgentThreadMessage = stage === "compacting" ? { ...marker, compact: { phase: "compacting" } } : marker
   const continuation = stage === "compacting" || stage === "waiting" ? [] : tail
   const single = stage === "nested" || stage === "models" ? codemodeBlocks(stage === "models")
+    : stage === "cube" ? [tool(1, "creativity_3d_get_project", {}), tool(2, "mcp__creativity_3d__creativity_3d_open_preview", {})]
     : stage === "single" ? prefix.slice(0, 3) : stage === "image" ? [images[0]]
     : stage === "after-image" ? [images[0], text(8, "读取完成。")]
     : stage === "reading" ? [tool(7, "Read", { path: "preview-7.png" }, "running", "")] : undefined
@@ -66,9 +67,10 @@ function render(stage: "single" | "reading" | "image" | "after-image" | "compact
     : [user, reply, boundary, { ...reply, id: "continued", status: done ? "complete" : "streaming", durationMs: done ? 32000 : undefined, blocks: continuation }]
   root.render(<MotionConfig reducedMotion={query.has("reduced-motion") ? "always" : "user"}><TooltipProvider>
     <AgentPreferencesProvider><HarnessProvider><ChatSessionProvider><SessionViewProvider chatKey="fixture" sessionId="fixture">
-      {stage === "agent" || stage === "agent-done" ? <WorkspaceAgentView target={{ sourceKey: "fixture", selectedId: "sub", navigationId: 1, agents: [
-        { id: "sub", label: "检查组件", state: stage === "agent" ? "running" : "completed", toolCount: 2,
-          blocks: [...prefix, tool(12, "Skill", { skill: "second" })], notifications: [], inbox: [] },
+      {stage.startsWith("agent") ? <WorkspaceAgentView target={{ sourceKey: "fixture", selectedId: "sub", navigationId: 1, agents: [
+        { id: "sub", label: "检查组件", state: stage === "agent-done" ? "completed" : "running", toolCount: 2,
+          blocks: stage === "agent-search" ? [tool(0, "Bash", { command: "ls" }), tool(1, "Grep", { pattern: "test" })]
+            : [...prefix, tool(12, "Skill", { skill: "second" })], notifications: [], inbox: [] },
       ] }} /> : <div className="@container/agent-message h-full min-h-0 bg-background text-foreground"><AgentMessageThread messages={messages} /></div>}
     </SessionViewProvider></ChatSessionProvider></HarnessProvider></AgentPreferencesProvider>
   </TooltipProvider></MotionConfig>)
@@ -98,10 +100,14 @@ document.querySelector("#run")!.addEventListener("click", async () => {
     if (!pass) throw new Error(label)
     count++
   }
+  function checkIcon(icon: Element, label: string) {
+    const { width, height } = icon.getBoundingClientRect()
+    check(width === 15 && height === 15, `${label} should use a 15px square, got ${width} × ${height}`)
+  }
   result.textContent = "Running"
   try {
     const motionEnabled = !(query.has("reduced-motion") || matchMedia("(prefers-reduced-motion: reduce)").matches)
-    const animatedIcons = () => host.querySelectorAll('[data-tool-frames], .animate-bash-scroll, .tool-read, .tool-write, .tool-edit, [aria-label="Analyzing image"]')
+    const animatedIcons = () => host.querySelectorAll('[data-tool-frames], .animate-bash-scroll, .tool-read, .tool-write, .tool-edit, .tool-cube, [aria-label="Analyzing image"]')
     const actions = () => host.querySelectorAll('[data-slot="assistant-actions"]')
     for (const stage of ["compacting", "waiting"] as const) {
       render(stage)
@@ -138,6 +144,7 @@ document.querySelector("#run")!.addEventListener("click", async () => {
     await settle()
     check(!groups().length, "single call has no group")
     const single = [...host.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent?.includes("npm run lint"))!
+    checkIcon(single.querySelector("svg")!, "standalone Bash")
     check(!!single.querySelector(".animate-bash-scroll") === motionEnabled && !!$('[data-tool-still="memory"]'),
       "only the latest standalone tool can animate, even after it completes")
     single.click()
@@ -147,6 +154,7 @@ document.querySelector("#run")!.addEventListener("click", async () => {
     check(single.isConnected && single.ariaExpanded === "true", "first detail survives grouping")
     check(groups().length === 2 && groups()[0].querySelector("button")?.ariaExpanded === "true", "expanded singleton grows in place")
     const steps = groups()[0].querySelectorAll<HTMLElement>("[data-layout-scroll-anchor]")
+    checkIcon(single.querySelector("svg")!, "static Bash in an expanded group")
     const mask = getComputedStyle(steps[1].querySelector<HTMLElement>('[data-slot="mcp-tool-icon"]')!)
     const mark = new Image()
     mark.src = mask.maskImage.slice(5, -2)
@@ -179,6 +187,7 @@ document.querySelector("#run")!.addEventListener("click", async () => {
     await settle()
     check(!strip.parentElement!.innerText.includes("preview-8.png"), "a second click closes the active detail")
     const wheel = $("[data-trace-wheel]")
+    checkIcon(wheel.lastElementChild!.firstElementChild!, "Bash in the chat wheel")
     check(wheel.innerText.includes("npm run test") && actions().length === 0 && host.querySelectorAll("[data-trace-wheel]").length === 1, "only the current group swaps after compaction, without reply actions")
     const bashScrolls = () => groups()[1].getAnimations({ subtree: true }).some((animation) =>
       animation instanceof CSSAnimation && animation.animationName === "bash-scroll")
@@ -276,6 +285,28 @@ document.querySelector("#run")!.addEventListener("click", async () => {
     await settle()
     check(!animatedIcons().length && host.querySelectorAll('[data-tool-still="memory"]').length === 2,
       "ending a subagent run stops its last icon without requiring another item")
+    render("agent-search")
+    await settle()
+    const agentWheel = $("[data-trace-wheel]")
+    checkIcon(agentWheel.lastElementChild!.firstElementChild!, "Grep in the subagent wheel")
+    agentWheel.closest("button")!.click()
+    await settle()
+    const agentGroup = groups()[0]
+    checkIcon(agentGroup.querySelector("button svg")!, "subagent tool group")
+    checkIcon(agentGroup.querySelector('[data-slot="item-media"] > :first-child')!, "expanded Grep")
+    render("cube")
+    await settle()
+    const cubeWheel = $("[data-trace-wheel]")
+    const cube = motionEnabled ? ".tool-cube" : ".lucide-box-dashed"
+    check(!!cubeWheel.firstElementChild!.querySelector(".lucide-box-dashed") &&
+      !!cubeWheel.lastElementChild!.querySelector(cube) && animatedIcons().length === Number(motionEnabled),
+      "only the latest 3D tool turns in the wheel")
+    cubeWheel.closest("button")!.click()
+    await settle()
+    const preview = groups()[0].querySelectorAll("[data-layout-scroll-anchor]")[1]
+    check(!!preview.querySelector(`button ${cube}`) && animatedIcons().length === Number(motionEnabled),
+      "the completed 3D preview button keeps the current icon")
+    checkIcon(preview.querySelector("button > :first-child")!, "3D preview")
     render("nested")
     await settle()
     $("[data-tool-status] button[aria-expanded], button[data-tool-status]").click()

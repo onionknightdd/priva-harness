@@ -321,7 +321,7 @@ export function ImageItem({
 
   return (
     <ProcessRow
-      icon={<ImageIcon />}
+      icon={<ImageIcon className="size-(--text-ui)" />}
       title={block.alt || t("agentMessage.generatedImage")}
       defaultOpen={defaultOpen}
     >
@@ -445,7 +445,7 @@ function GenericToolItem({ block, onOpenChange }: ToolRowProps) {
 
   return (
     <ProcessRow
-      icon={<ToolIcon kind={toolIconKind(block.name, stringInput(tool?.input ?? block.input, "command"))} className="size-4" />}
+      icon={<ToolIcon kind={toolIconKind(block.name, stringInput(tool?.input ?? block.input, "command"))} />}
       title={toolItemStatusLabel(block.name, running, t)}
       toolStatus={status}
       onOpenChange={onOpenChange}
@@ -850,7 +850,7 @@ function ProcessRow({
   const header = (
     <>
       {icon ? (
-        <ItemMedia variant="icon" aria-hidden="true" className="me-[0.25em]">
+        <ItemMedia aria-hidden="true" className="me-[0.25em]">
           {icon}
         </ItemMedia>
       ) : null}
