@@ -3,6 +3,7 @@ import { Mesh, type Texture } from "three"
 import { loadModel } from "../../../../../src/features/files/preview/model/model-loader"
 import { ModelScene } from "../../../../../src/features/files/preview/model/model-scene"
 import { runModelNavigationChecks } from "./model-navigation-browser"
+import { sourceRevision } from "./model-fixtures"
 
 function texturedPackage(png: Uint8Array) {
   return zipSync({
@@ -25,11 +26,27 @@ export async function runThreeMfRuntimeChecks(target: HTMLElement) {
   const context = canvas.getContext("2d")!
   context.fillStyle = "#ff0000"; context.fillRect(0, 0, 2, 2)
   const png = await new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!), "image/png"))
-  const source = URL.createObjectURL(new Blob([texturedPackage(new Uint8Array(await png.arrayBuffer()))]))
+  const bytes = texturedPackage(new Uint8Array(await png.arrayBuffer()))
+  const source = URL.createObjectURL(new Blob([bytes]))
   const controller = new AbortController()
   const viewport = new ModelScene(target)
+  const cancel = new AbortController()
+  let aborted = false
+  try {
+    const interrupted = await loadModel({
+      name: "cancel.3mf", url: source, renderer: viewport.renderer, signal: cancel.signal,
+      resourceUrl: () => { throw new Error("3MF must be self-contained") },
+      onProgress: ({ phase }) => { if (phase === "parse") queueMicrotask(() => cancel.abort()) },
+    })
+    interrupted.dispose()
+  } catch (error) {
+    if (!(error instanceof DOMException) || error.name !== "AbortError") throw error
+    aborted = true
+  }
+  check(aborted, "3MF: cancellation during worker decoding returns AbortError")
   const loaded = await loadModel({ name: "textured.3mf", url: source, resourceUrl: () => { throw new Error("3MF must be self-contained") }, signal: controller.signal, renderer: viewport.renderer })
   try {
+    check(loaded.revision === await sourceRevision(bytes), "3MF: revision hashes the original archive")
     check(loaded.metadata.unit.metersPerUnit === 0.0254 && loaded.metadata.unit.source === "format", "3MF: inch unit is retained without rescaling source coordinates")
     check(Math.abs(loaded.metadata.bounds.max.x - loaded.metadata.bounds.min.x - 1) < 1e-8, "3MF: model bounds remain in the declared source unit")
     let texture: Texture | undefined

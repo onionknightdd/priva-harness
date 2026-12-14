@@ -1,3 +1,4 @@
+import { sentCreativityReferences } from '../creativity-3d/project.js'
 import { SessionResources } from './session-resources.js'
 import { sentMotionReferences } from '../motion/workspace.js'
 import type { SessionConfiguration } from '../../core/event/agent-event.js'
@@ -358,6 +359,19 @@ export class SessionService {
     await this.options.metadata.upsert(ref, { motionReferences: [...references.values()] })
   }
 
+  async creativityReferences(ref: SessionRef) {
+    return (await this.options.metadata.get(ref)).creativityReferences ?? []
+  }
+
+  async recordCreativityReferences(ref: SessionRef, text: string) {
+    const attached = await sentCreativityReferences(text)
+    if (!attached.length) return
+    const previous = await this.creativityReferences(ref)
+    const references = new Map(previous.map(item => [item.projectId, item]))
+    for (const item of attached) references.set(item.projectId, item)
+    await this.options.metadata.upsert(ref, { creativityReferences: [...references.values()] })
+  }
+
   private async sharedBoards(ref: SessionRef, cwd: string | null) {
     const provider = ref.provider === 'pi' ? 'claude' : 'pi'
     try {
@@ -374,7 +388,8 @@ export class SessionService {
     const { cwd } = await this.provider(harness).sessions.read(ref)
     this.rejectIfLive(ref)
     const inventory = await this.resources.preview(ref, cwd, () => this.sharedBoards(ref, cwd))
-    return { ...inventory, references: (await this.motionReferences(ref)).map(item => item.title) }
+    return { ...inventory, references: (await this.motionReferences(ref)).map(item => item.title),
+      designReferences: (await this.creativityReferences(ref)).map(item => item.title) }
   }
 
   async delete(harness: ProviderId, sessionId: string, confirmation?: string): Promise<void> {

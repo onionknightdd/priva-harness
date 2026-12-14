@@ -1,5 +1,7 @@
+import { Badge } from "@/components/ui/badge"
 import { MessageCircleCodeIcon, XIcon } from "lucide-react"
 
+import { CreativityIcon } from "@/features/creativity-3d/creativity-icon"
 import { focusRing } from "@/lib/surfaces"
 import { cn } from "@/lib/utils"
 import { TooltipHint } from "@/components/ui/tooltip"
@@ -42,6 +44,13 @@ export function MessageReferenceView({ part, onRemove, removeLabel }: {
   removeLabel?: string
 }) {
   switch (part.type) {
+    case "design_selection": return <TooltipHint content={part.project.title + " · v" + part.project.revision + " / " + part.project.label}>
+      <Badge variant="outline" className="mx-0.5 h-7 max-w-full gap-1.5 rounded-lg bg-muted/50 text-sm" data-design-selection="">
+        <CreativityIcon className="size-4 shrink-0" /><span className="min-w-0 truncate">{part.project.label}</span>
+        {onRemove && <button type="button" aria-label={removeLabel} className={cn(focusRing, "-mr-1 grid size-6 place-items-center rounded-md text-muted-foreground hover:text-foreground")}
+          onMouseDown={event => event.preventDefault()} onClick={event => { event.stopPropagation(); onRemove() }}><XIcon className="size-3.5" /></button>}
+      </Badge>
+    </TooltipHint>
     case "motion_project": return <MotionProjectBadge project={part.project} onRemove={onRemove} />
     case "file_annotation": return <FileAnnotationReference annotation={part.annotation} onRemove={onRemove} removeLabel={removeLabel} />
     case "selection": return <MessageSelectionQuote selection={part.selection} onRemove={onRemove} removeLabel={removeLabel} />

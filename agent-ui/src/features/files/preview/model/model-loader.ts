@@ -7,16 +7,17 @@ import { PCDLoader } from "three/addons/loaders/PCDLoader.js"
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js"
 import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js"
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js"
-import { ModelAssetResolver, normalizeModelResource } from "./model-asset"
+import { hashModelBytes, ModelAssetResolver, normalizeModelResource } from "./model-asset"
 import { buildCadModel, parseCadInWorker } from "./model-cad"
 import { getModelFormat } from "./model-format"
 import { rebasePcd, rebasePly } from "./model-precision"
-import { parseStl } from "./model-stl"
+import { buildStl, decodeStl } from "./model-stl"
+import { StaticMesh } from "./model-mesh-picking"
+import { ModelDecoder } from "./model-decoder"
 import { parseThreeMf } from "./model-3mf"
-import { ModelConversionRequiredError, throwIfModelAborted, type LoadedModel, type LoadModelOptions, type ModelMetadata, type ModelVector } from "./model-types"
+import { MAX_MODEL_VERTICES, ModelConversionRequiredError, throwIfModelAborted, type LoadedModel, type LoadModelOptions, type ModelMetadata, type ModelVector } from "./model-types"
 
 export const MAX_STATIC_POINTS_BYTES = 32 * 1024 * 1024
-const MAX_MODEL_VERTICES = 8_000_000
 
 export function disposeModelObject(root: Object3D) {
   const geometries = new Set<BufferGeometry>()
@@ -68,10 +69,26 @@ function countGeometry(root: Object3D) {
   return { pointCount, triangleCount }
 }
 
-function defaultMesh(geometry: BufferGeometry) {
+function defaultMaterial(geometry: BufferGeometry) {
   if (!geometry.getAttribute("normal")) geometry.computeVertexNormals()
   const vertexColors = geometry.hasAttribute("color")
-  return new Mesh(geometry, new MeshStandardMaterial({ color: vertexColors ? 0xffffff : 0xb5bac4, vertexColors, metalness: 0.05, roughness: 0.65 }))
+  return new MeshStandardMaterial({ color: vertexColors ? 0xffffff : 0xb5bac4, vertexColors, metalness: 0.05, roughness: 0.65 })
+}
+
+async function loadStl(bytes: ArrayBuffer, signal: AbortSignal) {
+  // Worker startup dominates parsing small parts in assemblies.
+  const decoder = new ModelDecoder<{ data: ArrayBuffer }, ReturnType<typeof decodeStl>>(
+    () => new Worker(new URL("./model-stl.worker.ts", import.meta.url), { type: "module" }),
+  )
+  try {
+    const { result: data, hash } = bytes.byteLength < 1024 * 1024
+      ? { hash: await hashModelBytes(bytes), result: decodeStl(bytes) }
+      : await decoder.decode({ data: bytes }, signal)
+    const geometry = buildStl(data)
+    const mesh = new StaticMesh(geometry, defaultMaterial(geometry))
+    mesh.blocks = data.blocks
+    return { mesh, hash }
+  } finally { decoder.dispose() }
 }
 
 async function loadObj(text: string, resolver: ModelAssetResolver, manager: LoadingManager) {
@@ -116,7 +133,7 @@ export async function loadModel(options: LoadModelOptions): Promise<LoadedModel>
   const codecBase = `${import.meta.env?.BASE_URL ?? "/"}model-codecs/`
   const draco = new DRACOLoader(codecManager).setDecoderPath(codecBase + "draco/").setWorkerLimit(2)
   let ktx2: KTX2Loader | undefined
-  let threeMf: ReturnType<typeof parseThreeMf> | undefined
+  let threeMf: Awaited<ReturnType<typeof parseThreeMf>> | undefined
   let root = new Group()
   const unusedScenes: Group[] = []
   let animations: AnimationClip[] = []
@@ -142,6 +159,7 @@ export async function loadModel(options: LoadModelOptions): Promise<LoadedModel>
   options.signal.addEventListener("abort", abort, { once: true })
   const work = async (): Promise<LoadedModel> => {
     const bytes = await resolver.readMain()
+    let mainHash: string | undefined
     throwIfModelAborted(options.signal)
     options.onProgress?.({ phase: "parse" })
     if (format === "glb" || format === "gltf") {
@@ -164,15 +182,15 @@ export async function loadModel(options: LoadModelOptions): Promise<LoadedModel>
       // Other glTF scenes can own resources even when they are not displayed.
       for (const scene of result.scenes) if (scene !== result.scene) unusedScenes.push(scene)
     } else if (format === "3mf") {
-      threeMf = parseThreeMf(bytes, manager)
+      threeMf = await parseThreeMf(bytes, manager, options.signal)
+      mainHash = threeMf.hash
       root.add(threeMf.root)
     } else if (format === "obj") {
       root.add(await loadObj(new TextDecoder().decode(bytes), resolver, manager))
     } else if (format === "stl") {
-      const geometry = parseStl(bytes)
-      // Many STL exporters write zero facet normals. Reconstruct them from winding.
-      geometry.computeVertexNormals()
-      root.add(defaultMesh(geometry))
+      const stl = await loadStl(bytes, options.signal)
+      mainHash = stl.hash
+      root.add(stl.mesh)
     } else if (format === "ply") {
       if (bytes.byteLength > MAX_STATIC_POINTS_BYTES) {
         const header = new TextDecoder().decode(new Uint8Array(bytes, 0, Math.min(bytes.byteLength, 65536))).split("end_header", 1)[0]
@@ -181,7 +199,7 @@ export async function loadModel(options: LoadModelOptions): Promise<LoadedModel>
       const rebased = rebasePly(bytes)
       origin = rebased.origin
       const geometry = new PLYLoader(manager).parse(rebased.data)
-      if (rebased.hasFaces) root.add(defaultMesh(geometry))
+      if (rebased.hasFaces) root.add(new Mesh(geometry, defaultMaterial(geometry)))
       else {
         kind = "pointcloud"
         root.add(new Points(geometry, new PointsMaterial({ size: 0.02, vertexColors: Boolean(geometry.getAttribute("color")), color: geometry.getAttribute("color") ? 0xffffff : 0x76a9dc })))
@@ -193,10 +211,18 @@ export async function loadModel(options: LoadModelOptions): Promise<LoadedModel>
       kind = "pointcloud"
       root.add(new PCDLoader(manager).parse(rebased.data))
     } else if (format === "step" || format === "iges") {
-      const cad = buildCadModel(await parseCadInWorker(bytes, format, options.signal))
+      const { result, hash } = await parseCadInWorker(bytes, format, options.signal, options.cadDecoder)
+      const cad = buildCadModel(result)
+      mainHash = hash
       root = cad.root
       origin = cad.origin
       kind = "cad"
+    }
+    // An abort can win between a worker finishing and its result being attached.
+    // In that case cleanup has already run and no resource event is guaranteed.
+    if (disposed) {
+      threeMf?.dispose()
+      throwIfModelAborted(options.signal)
     }
     if (loading) await resourcesReady
     if (errors.length) throw new Error("One or more model textures or buffers could not be loaded")
@@ -219,7 +245,9 @@ export async function loadModel(options: LoadModelOptions): Promise<LoadedModel>
       unit: threeMf?.unit ?? (format === "glb" || format === "gltf" || kind === "cad" ? { metersPerUnit: 1, source: "format" } : { metersPerUnit: null, source: "unknown" }),
       warnings: kind === "cad" ? ["CAD measurements use tessellated surfaces."] : kind === "pointcloud" ? ["Measurements select displayed points; source units must be confirmed."] : [],
     }
-    const revision = await resolver.revision()
+    const revision = await resolver.revision(mainHash ?? await hashModelBytes(bytes))
+    throwIfModelAborted(options.signal)
+    options.signal.removeEventListener("abort", abort)
     return { root, animations, metadata, revision, dispose: cleanup }
   }
   const pending = work()

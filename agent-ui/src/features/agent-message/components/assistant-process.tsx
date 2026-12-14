@@ -1,5 +1,5 @@
-import { isMotionPreview } from "../motion-tools"
-import { MotionPreviewItem } from "./motion-preview-item"
+import { isDesignPreview, isMotionPreview } from "../motion-tools"
+import { DesignPreviewItem, MotionPreviewItem } from "./motion-preview-item"
 import { whiteboardToolKind } from "../whiteboard-tools"
 import { isQuestionTool } from "../interaction-data"
 import { QuestionSummary } from "./interaction-card"
@@ -376,6 +376,9 @@ function ToolRow({ block, onOpenChange }: ToolRowProps) {
   }
   if (isVisualizeTool(block.name)) {
     return <VisualizeToolItem block={block} />
+  }
+  if (isDesignPreview(block.name) && block.tool?.status === "completed" && block.tool.ok !== false) {
+    return <DesignPreviewItem block={block} />
   }
   if (isMotionPreview(block.name) && block.tool?.status === "completed" && block.tool.ok !== false) {
     return <MotionPreviewItem block={block} />

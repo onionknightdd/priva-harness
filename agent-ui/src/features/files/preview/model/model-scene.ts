@@ -2,7 +2,7 @@ import {
   ACESFilmicToneMapping, AnimationMixer, Box3, BoxHelper, BufferAttribute, BufferGeometry, Color, Group,
   Line, LineBasicMaterial, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera,
   Plane, Points, PointsMaterial, Raycaster, Scene, SphereGeometry, SRGBColorSpace, Vector2,
-  Vector3, WebGLRenderer, type Object3D, type Material,
+  Vector3, WebGLRenderer, Object3D, type Material,
 } from "three"
 import { ModelNavigation } from "./model-navigation"
 import type { ModelAnchor, ModelFileAnnotation, ModelVector3 } from "@/features/agent-message/file-annotation"
@@ -27,11 +27,6 @@ export type ModelSceneDriver = {
   setPointColor?: (color: "original" | "solid" | "height") => void
   setPointBudget?: (count: number) => void
   getDisplayedPointCount?: () => number
-}
-
-function visibleInHierarchy(object: Object3D) {
-  for (let current: Object3D | null = object; current; current = current.parent) if (!current.visible) return false
-  return true
 }
 
 const relativeClipTolerance = 1e-6
@@ -64,7 +59,7 @@ export class ModelScene {
   private resize: ResizeObserver
   private pointsOriginalColors = new Map<Points, Float32Array | null>()
   private readonly defaultUp: Vector3
-  private readonly size = new Vector2(1, 1)
+  private readonly size = new Vector2()
   private display?: ModelDisplay
   private mode: DisplayMode = "material"
   private quad = false
@@ -109,6 +104,7 @@ export class ModelScene {
     const { width, height } = this.host.getBoundingClientRect()
     if (!width || !height || this.disposed) return
     if (!this.driver) {
+      if (this.size.width === width && this.size.height === height) return
       this.renderer.setSize(width, height, false)
       this.size.set(width, height)
       if (this.fittedView) this.fitView(this.fittedView)
@@ -135,7 +131,36 @@ export class ModelScene {
     this.requestRender()
   }
 
+  clearModel() {
+    if (!this.root) return
+    this.setPlaying(false)
+    this.setQuad(false)
+    this.setClip(null)
+    this.showAnchors([])
+    this.select(null)
+    this.scene.remove(this.root)
+    this.mixer?.stopAllAction()
+    this.mixer?.uncacheRoot(this.root)
+    this.mixer = null
+    this.pointsOriginalColors.clear()
+    this.display?.clearModel()
+    this.fittedView = null
+    this.root = null
+    this.scene.environmentIntensity = this.display ? 0.55 : 1
+    this.renderer.toneMappingExposure = this.display ? 0.9 : 1
+  }
+
   setModel(model: LoadedModel) {
+    this.clearModel()
+    // Returning from the engineering render target can floor a fractional
+    // viewport. Match a fresh renderer's setSize rounding without reallocating.
+    if (this.display) this.renderer.setViewport(0, 0, this.size.width, this.size.height)
+    if (this.display && !model.metadata.triangleCount) {
+      this.display.dispose()
+      this.display = undefined
+      this.scene.environmentIntensity = 1
+      this.renderer.toneMappingExposure = 1
+    }
     this.defaultUp.set(0, model.metadata.format === "3mf" ? 0 : 1, model.metadata.format === "3mf" ? 1 : 0)
     this.root = model.root
     this.scene.add(model.root)
@@ -143,9 +168,9 @@ export class ModelScene {
     this.bounds.copy(model.metadata.bounds)
     this.radius = Math.max(this.bounds.getSize(new Vector3()).length() / 2, 1e-6)
     this.mode = defaultDisplay(model.metadata)
-    if (model.metadata.triangleCount) this.display = new ModelDisplay(this.scene, this.renderer, this.overlay)
-    if (this.mode === "engineering") {
-      this.camera = new OrthographicCamera()
+    if (model.metadata.triangleCount) this.display ??= new ModelDisplay(this.scene, this.renderer, this.overlay)
+    if ((this.mode === "engineering") !== (this.camera instanceof OrthographicCamera)) {
+      this.camera = this.mode === "engineering" ? new OrthographicCamera() : new PerspectiveCamera(45)
       this.controls.setCamera(this.camera)
     }
     if (model.animations.length) {
@@ -163,11 +188,12 @@ export class ModelScene {
   }
 
   setVisible(visible: boolean) {
+    if (this.visible === visible && !this.driver) return
     this.visible = visible
     this.controls.setActive(visible && !document.hidden && !this.quad)
     this.driver?.setVisible(visible && !document.hidden)
     if (!visible) { cancelAnimationFrame(this.frame); this.frame = 0; this.lastFrame = 0 }
-    else this.resizeViewport()
+    else { this.resizeViewport(); this.requestRender() }
   }
 
   requestRender = () => {
@@ -329,8 +355,9 @@ export class ModelScene {
       this.raycaster.params.Points.threshold = 8 * 2 * this.camera.position.distanceTo(this.controls.target) * Math.tan(this.camera.fov * Math.PI / 360) / rect.height
     }
     const [renderClip] = this.renderer.clippingPlanes
-    for (const hit of this.raycaster.intersectObject(this.root, true)) {
-      if (!visibleInHierarchy(hit.object)) continue
+    const candidates: Object3D[] = []
+    this.root.traverseVisible(node => { if (node.raycast !== Object3D.prototype.raycast) candidates.push(node) })
+    for (const hit of this.raycaster.intersectObjects(candidates, false)) {
       // Points.raycast returns the projection onto the ray. Measurements use the actual vertex.
       const point = hit.object instanceof Points && hit.index !== undefined
         ? new Vector3().fromBufferAttribute(hit.object.geometry.getAttribute("position"), hit.index).applyMatrix4(hit.object.matrixWorld)

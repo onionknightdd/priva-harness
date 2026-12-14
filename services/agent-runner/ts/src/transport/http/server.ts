@@ -1,3 +1,5 @@
+import type { CreativityEngine } from '../../core/contract/creativity-3d.js'
+import { creativityRoutes } from './route/creativity-3d.js'
 import type { MotionRuntime } from '../../core/contract/motion.js'
 import { motionRoutes } from './route/motion.js'
 import { WhiteboardService } from '../../harness/whiteboard/whiteboard-service.js'
@@ -61,6 +63,8 @@ import { a2uiRoutes } from './route/a2ui.js'
 const MAX_WEBSOCKET_FRAME_BYTES = 16 * 1024 * 1024
 
 export interface BuildHttpServerOptions {
+  readonly creativity?: CreativityEngine
+  readonly streamOrigins?: readonly string[]
   readonly motion?: MotionRuntime
   readonly computer?: ComputerConfig
   readonly modelAssets?: ModelAssets
@@ -169,6 +173,10 @@ export function buildHttpServer(options: BuildHttpServerOptions): FastifyInstanc
   }
   const recorder = options.recorder
   void server.register(websocket, { options: { maxPayload: MAX_WEBSOCKET_FRAME_BYTES } })
+  void server.register(creativityRoutes, {
+    ...(options.creativity && { worker: options.creativity }), ...(options.sessionService && { sessions: options.sessionService }),
+    allowedOrigins: options.streamOrigins ?? [],
+  })
   if (options.motion) void server.register(motionRoutes, {
     runtime: options.motion, ...(options.sessionService && { sessions: options.sessionService }),
   })

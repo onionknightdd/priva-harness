@@ -1,7 +1,9 @@
+import { creativityEn } from "./creativity"
 import { resourcesEn } from "./resources"
 import { modelEn } from "./model"
 
 export const en = {
+  creativity: creativityEn,
   whiteboard: {
     loading: "Loading whiteboard…",
     loadFailed: "The whiteboard could not be loaded. Refresh the page to try again.",

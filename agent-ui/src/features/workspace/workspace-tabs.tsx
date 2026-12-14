@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo } from "react"
+import { lazy, Suspense, useMemo } from "react"
 import { useTranslation } from "react-i18next"
 
 import { ExpandableTabs } from "@/components/motion/expandable-tabs"
@@ -17,6 +17,8 @@ import {
   type WorkspaceModuleId,
 } from "./workspace-modules"
 
+const WorkspaceCreativityView = lazy(() => import("./views/workspace-creativity-view"))
+
 function WorkspaceModuleContent({
   moduleId,
   onFileBrowserMinimumWidthChange,
@@ -26,6 +28,7 @@ function WorkspaceModuleContent({
 }) {
   if (moduleId === "tasks") return <WorkspaceWorkflowView />
   if (moduleId === "whiteboard") return <WorkspaceWhiteboardView />
+  if (moduleId === "creativity-3d") return <Suspense fallback={<div className="h-full animate-pulse bg-muted/40 motion-reduce:animate-none" />}><WorkspaceCreativityView /></Suspense>
   if (moduleId === "motion") return <WorkspaceMotionView />
   if (moduleId === "computer") return <WorkspaceComputerView />
   if (moduleId === "files") {
@@ -63,7 +66,7 @@ export function WorkspaceTabs({
         return {
           id: module.id,
           disabled: module.disabled,
-          keepMounted: module.id === "files" || module.id === "motion",
+          keepMounted: module.id === "files" || module.id === "motion" || module.id === "creativity-3d",
           label: module.disabled ? `${label} (${t("common.comingSoon")})` : label,
           icon: <Icon aria-hidden="true" />,
           content: (

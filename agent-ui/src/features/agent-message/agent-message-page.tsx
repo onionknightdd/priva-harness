@@ -4,6 +4,7 @@ import { useActiveSession, useChatSessionActions, useChatThread } from "@/featur
 import { useHarness } from "@/features/sidebar/header/harness-context"
 import { useWorkspaceWorkflow } from "@/features/workspace/use-workspace-workflow"
 import { useOpenWorkspaceTab } from "@/features/workspace/workspace-files-context"
+import { useCreativity } from "@/features/creativity-3d/context"
 import { useWorkspaceMotion } from "@/features/workspace/workspace-motion-context"
 import { useWhiteboardHistory, useWorkspaceWhiteboard, whiteboardScope } from "@/features/workspace/workspace-whiteboard-context"
 import type { WhiteboardNavigation } from "./live-whiteboard-navigation"
@@ -17,6 +18,7 @@ export function AgentMessagePage() {
   const openWorkspaceTab = useOpenWorkspaceTab()
   const openComputer = useCallback(() => openWorkspaceTab("computer"), [openWorkspaceTab])
   const motion = useWorkspaceMotion()
+  const creativity = useCreativity()
   const whiteboard = useWorkspaceWhiteboard()
   const { syncWorkflows, syncAgents } = useWorkspaceWorkflow()
   const { activeSession, runSessionId, runCwd } = useActiveSession()
@@ -27,12 +29,19 @@ export function AgentMessagePage() {
     if (!runHarnessId) return
     whiteboard?.open(whiteboardScope(runHarnessId, activity.sessionId, activity.cwd), activity.path, activity.focus, activity.animateInitial)
   }, [whiteboard, runHarnessId])
-  const agentMessage = useAgentMessage({ onMotionPreview: motion?.open, onComputerToolStarted: openComputer, onWhiteboardToolActivity: openWhiteboard })
+  const agentMessage = useAgentMessage({ onDesignPreview: creativity?.open, onMotionPreview: motion?.open, onComputerToolStarted: openComputer, onWhiteboardToolActivity: openWhiteboard })
   useWhiteboardHistory(threadMessages, whiteboardScope(runHarnessId, runSessionId, runCwd), runCwd, runSessionId)
   const { view, terminalOpened, preserveViewForSession } = useSessionView()
   const viewedSessionId = activeSession?.sessionId ?? runSessionId
   const sourceKey = `${runHarnessId}:${viewedSessionId}`
   const terminalView = view === "terminal" && harnessSupportsTerminal(runHarnessId)
+  const bindDesignComposer = creativity?.bindComposer
+  const { creativityEnabled, appendDesignDraft } = agentMessage
+  useEffect(() => {
+    if (!bindDesignComposer || !creativityEnabled || terminalView) return
+    bindDesignComposer({ sessionId: runSessionId, append: appendDesignDraft })
+    return () => bindDesignComposer()
+  }, [bindDesignComposer, runSessionId, creativityEnabled, terminalView, appendDesignDraft])
   const bindMotionComposer = motion?.bindComposer
   const { motionEnabled, appendDraft } = agentMessage
   useEffect(() => {
@@ -100,7 +109,9 @@ export function AgentMessagePage() {
       dashboardEnabled={agentMessage.dashboardEnabled}
       onDashboardEnabledChange={agentMessage.setDashboardEnabled}
       motionEnabled={agentMessage.motionEnabled}
+      creativityEnabled={agentMessage.creativityEnabled}
       onMotionEnabledChange={agentMessage.setMotionEnabled}
+      onCreativityEnabledChange={agentMessage.setCreativityEnabled}
       computerUseEnabled={agentMessage.computerUseEnabled}
       onComputerUseEnabledChange={agentMessage.setComputerUseEnabled}
       onContinue={agentMessage.sendFollowUp}

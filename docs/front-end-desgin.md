@@ -1975,13 +1975,26 @@ STL 颜色读取支持 Magics 与 VisCAM/SolidView 两种二进制扩展。优�
 基础材质，避免将默认灰色与原色相乘。STL 没有统一的颜色规范，缺失格式标记或使用
 其他自定义属性编码的文件不保证能自动判断。
 
-3MF 使用已有 `ThreeMFLoader`，支持网格、部件、基础材质、顶点颜色和包内贴图。
-读取包内主模型声明的单位（缺省为毫米），保留源坐标，测量按该单位换算；相机按
+模型解码和命中检测保留原始几何、面序和坐标精度。
+解码 Worker 在原始文件缓冲区上计算 SHA-256，随解码结果一同返回。文件版本仍由主文件和全部依赖的摘要确定。STL 在解码时预计算包围盒和包围球。
+
+```text
+3MF         -> Worker (fflate + saxes) -+
+STL >= 1MiB -> Worker (STLLoader) ------+-> transfer buffers -> Three.js
+STEP / IGES -> Worker (OCCT) -----------+                       |
+STL < 1MiB  -> STLLoader --------------------------------------+
+```
+
+3MF 在 Worker 内解压一次，按包内关系解析主模型和贴图，用事件式 XML 解析器读取网格、
+部件、基础材质和顶点颜色。主线程接收几何缓冲区和包内图片，创建材质与实例。
+读取包内主模型声明的单位（缺省为毫米），保留源坐标，测量按该单位换算。相机按
 3MF 的 Z-up 设置初始和标准视角，自由拖拽可改变朝向，不旋转源几何。
-包内相对主模型关系会规范化后交给加载器；
 展开内容限制为 128 MiB / 4096 项。缺失资源、无效 XML、未知单位和不支持的必需
 扩展明确报错，贴图就绪后才完成加载，取消和关闭时释放贴图 Blob URL。当前支持
 常见模型内容，不把切片器项目设置或其他厂商扩展当成已支持的模型能力。
+
+CAD 在 Worker 中减去双精度原点并合并可共用一次绘制的面，保留各面的三角形范围。
+大网格拾取先按原始顺序筛选可能相交的三角形块，再进行精确命中检测。
 
 交互式 `visualize` 使用已有 iframe 沙箱中的本地 `THREE`、`OrbitControls` 和
 `createThreeScene`。生成完成后才执行代码，主题通过消息更新；资源必须列在工具参数
@@ -1999,7 +2012,7 @@ opaque origin 与受限 CSP，实例管理按需渲染、动画可见性和 disp
 加载深色主题下的彩色二进制 STL，浏览器回归会检查红、绿、蓝面实际像素，以及
 X 轴正反向剖切在滑块两端是否完整保留共面表面。
 打开 `/tests/features/files/preview/model/model-runtime-browser.html` 并点击
-`Run 3MF, CAD and COPC checks`，检查自由旋转、视角恢复、3MF 贴图、单位换算、
+`Run 3MF, CAD and COPC checks`，检查大 STL 包围体、文件版本、解析取消、自由旋转、视角恢复、3MF 贴图、单位换算、
 Z-up、窗口缩放、OCCT Worker、CAD 四视图实际像素与 COPC。
 `/tests/features/agent-message/visualize-three-browser.html?auto` 检查交互沙箱生命周期。
 样例使用隔离文件与网络，不调用真实模型。Playwright 不加入生产依赖；已有本地安装时：
@@ -2009,6 +2022,89 @@ PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs CHROME_PATH=/absolute/p
 PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs CHROME_PATH=/absolute/path/to/chrome TEST_URL='http://127.0.0.1:5176/tests/features/files/preview/model-browser.html?colored&dark' REDUCED_MOTION=1 node agent-ui/tests/features/files/preview/model-browser.mjs
 PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs CHROME_PATH=/absolute/path/to/chrome node agent-ui/tests/features/agent-message/visualize-three-browser.mjs
 ```
+
+<a id="creativity-3d-workbench"></a>
+
+### 3D Creativity 工作台（2026-12-13 已确认）
+
+插件入口、工作台项目名、对话中的项目引用与工具共用 [CreativityIcon](../agent-ui/src/features/creativity-3d/creativity-icon.tsx)。它使用 Lucide `BoxDashed`，左、中、右三组描边分别使用蓝、紫、青绿，浅色与深色主题的色值由 `src/index.css` 统一定义。视角、部件和显示模式保留各自的功能图标。
+
+工作台入口位于 Workspace 的「3D」标签，界面按下图布局实现。详见[工程与插件设计](architecture/creativity-3d.md)与[单应用串流](architecture/native-application-streaming.md)。图中的 Pocket 01 为同一工程，版本号与对话为示意。入口代码见 [Workbench](../agent-ui/src/features/creativity-3d/workbench.tsx)。
+
+```text
+Wide Workspace / 3D
++-----------------------+--------------------------------------------------------------------+
+| Priva / 桌面相机设计  |                任务 文件 白板 电脑 视频 [3D]   放大  侧栏  关闭   |
++-----------------------+--------------------------------------------------------------------+
+| 设计对话              | Pocket 01 v  v12 已保存   [Viewer | Studio | CAD]  撤销 历史 [导出] |
+|                       +-----------------------------------------------+--------------------+
+| 把镜头环换成哑光橙    | 透视 v  显示 v                   [Blender 原生]| 场景       搜索  +  |
+|                       |                                          Z    |   机身             |
+| 已在选中部件上预览    |                         [镜头环]        Y + X  | v 镜头组件         |
+| [查看变化]            |                        /                      |   > 镜头环         |
+|                       |          +------------o--------+              |     镜片           |
+|                       |          |      (    O    )    |              |   安装板     CAD   |
+|                       |          +---------------------+              +--------------------+
+|                       |                                               | 表面材质           |
+| +-------------------+ |                                               | 基础色    #F87530  |
+| | [镜头环 x]        | |                                               | 粗糙度      0.62   |
+| | 继续修改...       | |        [选择 移动 旋转 缩放 材质 截图 聚焦]   | 金属度      0.18   |
+| | +    Agent   发送 | | 透视 / 材质                                   | [应用到镜头环]     |
+| +-------------------+ |                                               |                    |
++-----------------------+-----------------------------------------------+--------------------+
+
+Viewer                          Studio                           CAD
++---------------------------+   +----------------------------+   +-----------------------------+
+| 部件树          镜头环    |   | 场景树           镜头环    |   | 特征树            左安装孔  |
+| 来源 Blender / Ring       |   | 色板  粗糙度  金属度       |   | 直径 [5.2] mm   原值 4.2    |
+| [在 Studio 中编辑]        |   | [应用到镜头环]             |   | 孔距 50 mm   两孔共用直径   |
+| [引用到对话]              |   | [Blender 原生] 在画布右上  |   | [解除关联，只改左孔]        |
+|                           |   |                            |   | [两个孔一起改]              |
++---------------------------+   +----------------------------+   +-----------------------------+
+```
+
+- 入口在 `workspace-modules.ts` 注册，`workspace-tabs.tsx` 沿用现有展开标签。一个工程一块画布。普通文件继续使用原查看器，选择「在 3D 中编辑」后复制为工程输入。空状态提供「导入模型」「新建场景」「新建零件」，可用 Pocket 01 载入由真实引擎生成的示例。在现有 Composer 的插件菜单启用 3D Creativity 后，可以从描述开始。工作台不重复放置一个聊天框。
+- 顶部工程栏约 64px。左侧工程菜单、版本和状态，中间固定三个工作区，右侧撤销、重做、历史、检查器和导出。历史在原检查器内显示版本、改动摘要、比较和恢复入口。比较默认同一相机切换前后两版，恢复创建新版本。导出前列出确切版本、部件、格式和单位，存在草稿时要求选择已保存版本或先应用。
+- 在可用宽度至少 1012px 时，右侧约 268px 的检查器上半展示层级，下半展示选中内容。检查器独立滚动，标题可折叠，底部操作持续可见。视口左上切换视角和显示方式，右上按来源显示原生入口和坐标轴。场景默认占据可用视口约七成，保持轮廓与标注可读。模型色彩属于内容，选中高亮和尺寸引线使用相同主题强调色。
+- 画布底部居中放一条小型工具栏。Viewer 为选择、平移、测量、剖切、截图、引用、聚焦。Studio 为选择、平移对象、旋转、缩放、材质、截图、聚焦。CAD 为选择、尺寸、孔、测量、剖切、引用、聚焦。低频项收进「显示」或「工具」。原有文件查看器保留四视图、点云、投影及文件标注。工作台支持 PLY / PCD，LAS / LAZ、COPC 和外部依赖的文件仍从普通预览查看。缺少能力的操作给出具体原因。
+- 切换工作区保留视角、选择、隐藏和剖切。明确进入特征定位时可对齐正视图，返回时恢复原相机。拖动材质与变换先更新浏览器，顶部标记「本地预览」。点「应用到…」交给 Blender 生成工程草稿，检查影响后点「应用草稿」保存版本。还原预览只清除本地修改。共享参数的影响范围用同一组按钮决定，Composer 仅指向该选项。不能按回车默认扩大影响范围。重算后显示实际改变的部件和尺寸。
+
+- 在同一工作区和工程内复用画布、渲染器与 CAD 解码器。按来源 ID、预览文件名与摘要复用模型，重新组装时应用新单位、位置与特征。每批最多加载 4 份来源，按传输大小合计 64 MiB 分批。超过 64 MiB 的单个文件、3MF 与 CAD 各自独占一批。切换工程或关闭时释放资源。
+- 对象树保留原生搜索、键盘和多选。复用未变化的行，推迟屏外行的布局与绘制。连续调色复用当前材质和选中轮廓，画布尺寸未变时保持绘图缓冲区。
+- 工程事件连接就绪后核对版本、草稿、导出记录和原生会话，状态变化时补读详情。AI 截图优先发送原 PNG，超过 4.5 MiB 时从原图等比缩小，最多尝试 4 次。失败只结束当前请求。手动下载保留完整画布分辨率。
+
+```text
+Narrow Workspace / 790px                    Mobile / 392px
++-----------------------------------------+ +---------------------------------+
+| Pocket 01 v   Viewer [Studio] CAD   导出 | | <  Pocket 01 v        导出  ... |
+| 显示  工具               [Blender 原生] | |       Viewer  Studio  [CAD]     |
+|                                         | | 正视图  工具           引用     |
+|              3D viewport                | |         50 mm                   |
+|                                         | |     (o)--------(o)              |
+|       [选择 移动 旋转 缩放 ...]         | |       `-- 5.2 mm                |
+| ! 圆角超出零件尺寸          [修改参数]  | +--------------- -- -------------+
+| 当前显示 v12，已保留草稿                | | 左安装孔       v12       关闭   |
++-----------------------------------------+ | 直径 [5.2] mm   两孔共用直径    |
+                                            | [解除关联，只改左孔]            |
+                                            | [两个孔一起改]                  |
+                                            +---------------------------------+
+
+Native / expanded                              Native / phone
++--------------------------------------------+ +------------------------------+
+| 工程  v12       Viewer [Studio] CAD   导出 | | <  Blender    只读   [接手]  |
+| < 返回预览  已连接   由你操作  交还 AI 保存| |                              |
+|       +----------------------------+       | |     [scaled app window]      |
+|       | Blender or FreeCAD         |       | |                              |
+|       |      +-- dialog --+        |       | | [适应] [缩放] [键盘] [更多] |
+|       +----------------------------+       | +------------------------------+
++--------------------------------------------+
+```
+
+- 宽度按 Workspace 容器计算。640 至 1011px 默认隐藏检查器，点属性或树打开同一侧栏，空间不足时使用单层覆盖。小于 720px 收起工具栏为「工具」。小于 640px 把工作区切换放在第二行，属性、部件、任务和历史共用一层下方面板，面板可关闭或扩展。键盘弹出时正在编辑的字段和主操作始终可见。引用后打开已有对话，返回时保留选择。主要触控按钮使用 44px。
+- 原生视图展开工作区，收起 3D 检查器、悬浮工具和对话，原生窗口等比居中，四周用中性深色填充。未接管时显示「只读 / 接手」，接手后显示「当前由你操作 / 交还给 AI / 保存版本」。手机上保留返回、接管或交还、适应与缩放，更多中放保存与释放焦点。接管后可打开键盘和中键模拟。原生画面获取焦点后才转发按键，保留始终可点的释放焦点入口。断流立即回到只读，明确显示「重连」「返回预览」和最后的检查点。返回时恢复先前 Workspace 宽度和对话状态。
+- 初次加载只在画布显示进度。重算中保留上个有效版本，在不遮挡选择的位置提供进度和取消。失败时在画布下缘显示原因、可见版本与「修改参数」。版本冲突提示核对选区，从历史比较，刷新后可基于新版重新修改。引擎不可用时保留缓存预览、来源和已保存产物。无选区时展示工程概要和单位。多选时显示数量、公共属性、作用范围及无法一起修改的原因。
+- 使用共享 shadcn/ui、主题色、圆角、字重与 Lucide 图标。平整表面、细分隔线、低对比度点阵，避免在模型上叠大块控件。暗色主题保持同一信息层级。尺寸和版本用等宽数字。选中有描边、树定位和文字三种反馈。短过渡只用于工具切换、面板展开与选区定位。减少动态效果时直接更新。键盘可通过树完成选择、引用和编辑，保留焦点环与屏幕阅读器状态提示。
+- 首次进入时延迟载入 3D 模块。标签隐藏后停动画、停止串流和释放输入，保留轻量工程状态。关闭工程时释放 GPU 资源、Worker 和订阅。验收需覆盖宽屏、790px、392px、深色、键盘、触摸、减少动态效果、断流与重算失败，并回归上节的文件预览验证。
 
 ### 文件选区操作
 
@@ -3656,6 +3752,33 @@ rg -n '@base-ui/react|motion/react|motion-effects' agent-ui/src
 ```
 
 ## Development and verification
+
+### 3D Creativity 与原生窗口
+
+从根目录运行以下测试。前端工作台使用 Runner 工作区的 tsx 和 Puppeteer，两个工作区要先分别安装依赖。
+
+```bash
+./services/agent-runner/ts/node_modules/.bin/tsx --tsconfig agent-ui/tsconfig.app.json --test \
+  agent-ui/tests/features/creativity-3d/*.test.ts \
+  agent-ui/tests/features/agent-message/message-select-action.test.ts \
+  agent-ui/tests/features/agent-message/composer-editor-state.test.ts \
+  agent-ui/tests/features/agent-message/composer-editor.test.tsx \
+  agent-ui/tests/features/agent-message/quote-selection.test.ts \
+  agent-ui/tests/features/agent-message/file-annotation.test.ts
+bash services/creativity-worker/tests/probe.sh
+```
+
+第二条命令在临时卷上依次启动无 GPU 的 Blender、FreeCAD 与编译后的 Runner，最后在 `agent-ui/` 内运行 `node tests/features/creativity-3d/workbench-browser.mjs`。测试自带 Vite，创建独立工程、提交草稿、保存原生窗口并导出文件。只能对隔离的测试 Runner 使用该脚本。镜像构建见[根目录说明](../AGENTS.md)，完整流程见[开发环境](development/debian-minikube.md#creativity-worker)。
+
+```text
+Disposable volume -> worker smoke -> actual Runner + stdio MCP -> Chrome
+                                   -> create + edit + release -> remove volume
+```
+
+- 可设置 `PRIVA_3D_RUNNER_IMAGE`、`PRIVA_3D_WORKER_IMAGE` 选择本地镜像。脚本随机映射 Runner 到回环地址，自动设置 `AGENT_RUNNER_URL`。
+- `PRIVA_3D_UI_PORT` 默认 18463。用 `CHROME_PATH` 指定 Chrome / Chromium，`PRIVA_3D_SCREENSHOTS` 指向仓库外目录可保留截图。
+- 对已部署且工作目录为空的临时测试集群，可从 `agent-ui/` 执行 `AGENT_RUNNER_URL=http://127.0.0.1:18461 PRIVA_3D_UI_PORT=18463 node tests/features/creativity-3d/workbench-browser.mjs`。端口映射和允许来源见[开发环境](development/debian-minikube.md#creativity-worker)。测试会写入工程和版本。
+- 验证实际 Workspace 入口、对话引用、应用接管与释放、WebSocket 视角与截图、跨版本比较、草稿切换时复用画布与未改来源、错误保留、单孔修改、STEP 下载及不同尺寸与主题。原有模型查看器的回归命令见上方模型预览章节。
 
 ### 会话视频工作台
 

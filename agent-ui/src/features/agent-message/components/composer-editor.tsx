@@ -101,7 +101,7 @@ export function ComposerEditor({ ref, inputRef, draft, placeholder, onChange, on
       dom.contentEditable = "false"
       // At line end Chromium places the caret against the badge itself unless
       // the non-editable wrapper owns the space on either side.
-      dom.className = cn("composer-selection-node", part.type === "motion_project" && "inline-block max-w-full px-1")
+      dom.className = cn("composer-selection-node", (part.type === "motion_project" || part.type === "design_selection") && "inline-block max-w-full px-1")
       const portal: ReferencePortal = {
         dom, key: nextKey++, part,
         remove() {
@@ -127,8 +127,8 @@ export function ComposerEditor({ ref, inputRef, draft, placeholder, onChange, on
         if (!selection.empty || selection.$from.textOffset) return null
         const { nodeBefore, nodeAfter } = selection.$from
         if (nodeBefore?.isText || nodeAfter?.isText) return null
-        const afterProject = nodeBefore?.type.name === "motion_project"
-        if (!afterProject && nodeAfter?.type.name !== "motion_project") return null
+        const afterProject = nodeBefore?.type.name === "motion_project" || nodeBefore?.type.name === "design_selection"
+        if (!afterProject && nodeAfter?.type.name !== "motion_project" && nodeAfter?.type.name !== "design_selection") return null
         // Without adjacent text Chromium stretches the caret to the full line.
         // A view-only word break gives it the font metrics without adding text.
         return DecorationSet.create(doc, [
@@ -167,6 +167,7 @@ export function ComposerEditor({ ref, inputRef, draft, placeholder, onChange, on
         message_selection: referenceNodeView,
         file_annotation: referenceNodeView,
         motion_project: referenceNodeView,
+        design_selection: referenceNodeView,
       },
     })
     viewRef.current = view
@@ -199,7 +200,7 @@ export function ComposerEditor({ ref, inputRef, draft, placeholder, onChange, on
         const tr = closeHistory(view.state.tr).replaceWith(from, to, inserted)
         // A video comment batch starts with a badge and can end with editable text.
         const appendedProject = from === view.state.doc.content.size && (inserted.firstChild?.type.name === "motion_project" ||
-          doc.lastChild?.type.name === "motion_project")
+          doc.lastChild?.type.name === "motion_project" || doc.lastChild?.type.name === "design_selection")
         if (appendedProject) tr.setSelection(TextSelection.atEnd(tr.doc)).scrollIntoView()
         view.updateState(view.state.apply(tr))
         if (appendedProject) view.focus()

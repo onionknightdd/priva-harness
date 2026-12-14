@@ -5,13 +5,17 @@ import { BUILTIN_PLUGIN_IDS, normalizeEnabledPluginIds, resolveBuiltinPlugins } 
 
 describe('built-in plugin registry', () => {
   it('resolves the selected resource and Claude native adapter from packaged metadata', () => {
-    expect(BUILTIN_PLUGIN_IDS).toEqual(['agent-dashboard', 'computer-use', 'openmotion'])
+    expect(BUILTIN_PLUGIN_IDS).toEqual(['agent-dashboard', 'computer-use', 'creativity-3d', 'openmotion'])
     const [plugin] = resolveBuiltinPlugins(['agent-dashboard'])
     if (plugin === undefined) throw new Error('Missing dashboard plugin')
     expect(plugin).toMatchObject({ id: 'agent-dashboard', name: 'Agent dashboard', icon: 'dashboard', mcpServers: {} })
     expect(plugin.skillDirs).toEqual([path.join(plugin.rootDir, 'skills', 'agent-dashboard')])
     const native: unknown = JSON.parse(readFileSync(path.join(plugin.rootDir, '.claude-plugin/plugin.json'), 'utf8'))
     expect(native).toEqual({ name: plugin.id, skills: './skills' })
+  })
+
+  it('uses the BoxDashed icon for the 3D Creativity plugin', () => {
+    expect(resolveBuiltinPlugins(['creativity-3d'])[0]?.icon).toBe('box-dashed')
   })
 
   it('names every skill by its directory so providers load the same set', () => {

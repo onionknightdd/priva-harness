@@ -6,6 +6,7 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { CreativityIcon } from "@/features/creativity-3d/creativity-icon"
 import { sessionDisplayTitle } from "@/features/sidebar/content/session-projects"
 import {
   previewSessionDeletion, SandboxSessionsApiError, type AgentRunHarness, type DeletionPreview, type SessionInfo,
@@ -44,7 +45,7 @@ export function DeleteSessionDialog({ session, harness, onDismiss, onConfirm }: 
     }
   }
   const title = sessionDisplayTitle(session, label("untitledSession"))
-  const hasResources = preview && (preview.videoData || preview.boards.length > 0)
+  const hasResources = preview && (preview.videoData || !!preview.designs?.length || preview.boards.length > 0)
   const spinner = <LoaderCircleIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
   return <AlertDialog open onOpenChange={next => { if (!next && !busy) onDismiss() }}>
     <AlertDialogContent initialFocus={cancel}
@@ -60,6 +61,11 @@ export function DeleteSessionDialog({ session, harness, onDismiss, onConfirm }: 
             : <>
               <p>{label(hasResources ? "deleteIncludes" : "deleteOnly")}</p>
               {hasResources && <div className="grid min-w-0 gap-3 rounded-lg border bg-muted/40 p-3 text-xs">
+                {!!preview.designs?.length && <section className="grid min-w-0 gap-1">
+                  <h3 className="flex items-center gap-2 font-medium text-foreground"><CreativityIcon className="size-4" />
+                    {t("creativity.projects")} · {preview.designs.length}</h3>
+                  {preview.designs.map(item => <p className="wrap-anywhere text-foreground" key={item.id}>{item.title}</p>)}
+                </section>}
                 {preview.videoData && <section className="grid min-w-0 gap-1">
                   <h3 className="flex items-center gap-2 font-medium text-foreground"><FilmIcon className="size-4" />
                     {label("deleteVideo")}{preview.projects.length > 0 && " · " + preview.projects.length}</h3>
@@ -72,6 +78,7 @@ export function DeleteSessionDialog({ session, harness, onDismiss, onConfirm }: 
                   {preview.boards.map(name => <p className="wrap-anywhere" key={name}>{name}</p>)}
                 </section>}
               </div>}
+              {!!preview.designReferences?.length && <p className="wrap-anywhere">{t("creativity.keep", { names: preview.designReferences.join(" · ") })}</p>}
               {!!preview.references.length && <p className="wrap-anywhere">{t("sidebar.projects.keepReferences", { names: preview.references.join(" · ") })}</p>}
               {preview.sharedBoards && <p>{label("keepBoards")}</p>}
               {(hasResources || !!preview.references.length) && <p>{label("deleteKeep")}</p>}

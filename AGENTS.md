@@ -173,6 +173,37 @@ Its concurrent SDK benchmark is `npm run bench:concurrency -- 10` (also `50`
 and `100`), run in a dedicated, resource-limited cgroup v2 container as
 documented in the PoC README. Run each level in a fresh container.
 
+The standalone CPU-only Blender / FreeCAD streaming probe runs from the
+repository root with `bash experiments/native-app-streaming/run.sh`. See
+[its README](experiments/native-app-streaming/README.md) for the Debian base
+image, Chrome and installed workspace dependencies. The probe runs the two
+applications serially in temporary containers and uses synthetic files.
+
+3D Creativity and Native Application Streaming are documented in
+[the workbench architecture](docs/architecture/creativity-3d.md) and
+[the streaming lifecycle](docs/architecture/native-application-streaming.md).
+From `services/agent-runner/ts/` run the following checks.
+
+- `TMPDIR=/tmp npx vitest run --maxWorkers=1 --testTimeout=30000 tests/unit/harness/creativity-3d tests/unit/harness/native-application tests/unit/computer-config.test.ts tests/integration/transport/http/creativity-3d.test.ts tests/integration/transport/websocket/computer-route.test.ts tests/unit/core/plugin tests/integration/transport/http/sessions.test.ts tests/integration/provider/claude/creativity-3d.test.ts tests/integration/transport/http/git-status.test.ts tests/integration/transport/http/git-repository.test.ts`
+- `TMPDIR=/tmp npm test -- --maxWorkers=1 --testTimeout=30000` runs the entire suite serially.
+- `node --import tsx tests/fixtures/creativity-3d/pi-probe.ts`
+- `node --import tsx tests/fixtures/creativity-3d/native-probe.ts`
+- After `npm run build`, run `node --import tsx tests/fixtures/creativity-3d/native-probe.ts dist/provider/creativity-3d/creativity-mcp.js`.
+
+These checks include a local Claude model fixture and real Pi extension loading.
+For real Blender and FreeCAD, use a dedicated Linux Docker engine with Landlock
+ABI 6 or later. Build the two images serially and run the isolated probe from the
+repository root with both npm workspaces installed and Chromium available.
+
+- `docker build -t priva-harness/agent-runner:debian13-dev services/agent-runner/ts`
+- `docker build -t priva-harness/creativity-worker:debian13-dev services/creativity-worker`
+- `bash services/creativity-worker/tests/probe.sh`
+
+The last command starts temporary containers and a volume, exercises the worker,
+both MCP entry points and the workbench in Chrome, then removes the containers
+and volume. See [frontend verification](docs/front-end-desgin.md#creativity-3d-workbench)
+for overrides. Do not run large builds alongside an active memory-limited cluster.
+
 ## Engineering Principles
 
 - Read the relevant code, configuration, documentation, and applicable

@@ -190,6 +190,8 @@ export type DeletionPreview = {
   revision: string
   projects: { id: string; title: string }[]
   videoData: boolean
+  designs?: { id: string; title: string }[]
+  designReferences?: string[]
   boards: string[]
   sharedBoards: boolean
   references: string[]

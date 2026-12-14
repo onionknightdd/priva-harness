@@ -1,0 +1,70 @@
+"""Exercise two edit scopes on a FreeCAD plate. All lengths are in mm."""
+import FreeCAD as App
+import Part
+import json
+import math
+import os
+import traceback
+from pathlib import Path
+
+out = Path('/tmp/native')
+
+
+def check(shape, expected):
+    assert shape.isValid() and len(shape.Solids) == 1
+    holes = sorted((face.Surface.Center.x, face.Surface.Center.y, face.Surface.Radius * 2)
+                   for face in shape.Faces if isinstance(face.Surface, Part.Cylinder))
+    assert len(holes) == 2
+    for actual, target in zip(holes, [(15, 15, expected[0]), (65, 15, expected[1])]):
+        assert all(math.isclose(a, b, abs_tol=1e-6) for a, b in zip(actual, target)), holes
+    assert math.isclose(shape.Volume, 80 * 30 * 5 - 5 * math.pi * sum((d / 2) ** 2 for d in expected))
+    return dict(holes=holes, volume=shape.Volume, solids=len(shape.Solids), pitch=holes[1][0]-holes[0][0])
+
+
+try:
+    doc = App.newDocument('Mount')
+    params = doc.addObject('App::VarSet', 'Dimensions')
+    params.addProperty('App::PropertyLength', 'Diameter')
+    params.Diameter = 4.2
+    part = doc.addObject('Part::Box', 'Plate')
+    part.Length, part.Width, part.Height = 80, 30, 5
+    for x in (15, 65):
+        tool = doc.addObject('Part::Cylinder', 'Drill')
+        tool.Height = 9
+        tool.Placement = App.Placement(App.Vector(x, 15, -2), App.Rotation())
+        tool.setExpression('Radius', 'Dimensions.Diameter / 2')
+        cut = doc.addObject('Part::Cut', 'Hole')
+        cut.Base, cut.Tool = part, tool
+        part = cut
+    doc.recompute()
+    original = str(out / 'Base.FCStd')
+    doc.saveAs(original)
+    App.closeDocument(doc.Name)
+    results = {}
+    for name, expected in [('Mount', (5.2, 5.2)), ('Mount-left', (5.2, 4.2))]:
+        doc = App.openDocument(original)
+        check(doc.Hole001.Shape, (4.2, 4.2))
+        if name == 'Mount':
+            doc.Dimensions.Diameter = 5.2
+        else:
+            doc.Dimensions.addProperty('App::PropertyLength', 'LeftDiameter')
+            doc.Dimensions.LeftDiameter = 5.2
+            doc.Drill.setExpression('Radius', 'Dimensions.LeftDiameter / 2')
+        doc.recompute()
+        check(doc.Hole001.Shape, expected)
+        source = str(out / (name + '.FCStd'))
+        step = str(out / (name + '.step'))
+        doc.saveAs(source)
+        App.closeDocument(doc.Name)
+        doc = App.openDocument(source)
+        doc.recompute()
+        shape = doc.Hole001.Shape
+        native = check(shape, expected)
+        shape.exportStep(step)
+        results[name] = dict(native=native, step=check(Part.read(step), expected))
+        App.closeDocument(doc.Name)
+    (out / 'cad.json').write_text(json.dumps(results, indent=2) + '\n')
+except Exception:
+    traceback.print_exc()
+    os._exit(1)
+os._exit(0)

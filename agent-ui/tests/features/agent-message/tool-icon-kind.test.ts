@@ -25,18 +25,23 @@ test("matching native tools and MCP servers share icons without taking over unre
     NotebookRead: "read", MultiEdit: "edit", ToolSearch: "other", Read: "read", Write: "write", Edit: "edit",
   })) assert.equal(toolIconKind(name), kind, name)
   for (const [serverName, kind] of Object.entries({
-    cua_repl: "desktop", registered_computers: "desktop", node_repl: "bash", cdp: "browser", memory: "memory",
+    creativity_3d: "creativity", cua_repl: "desktop", registered_computers: "desktop", node_repl: "bash", cdp: "browser", memory: "memory",
   })) {
     assert.equal(toolIconKind(serverName), kind, serverName)
     assert.equal(toolIconKind({ serverName, toolName: "js" }), kind, serverName)
   }
-  for (const toolName of ["Read", "memory", "node_repl", "grep"]) {
+  assert.equal(toolIconKind("creativity_3d_open_preview"), "creativity")
+  assert.equal(toolIconKind("mcp__creativity_3d__creativity_3d_capture_view"), "creativity")
+  for (const toolName of ["creativity_3d_open_preview", "Read", "memory", "node_repl", "grep"]) {
     assert.equal(toolIconKind({ serverName: "other", toolName }), "mcp")
   }
 })
 
 test("built-in skills take priority over the generic page turn", () => {
   assert.equal(skillIconKind("agent-dashboard:agent-dashboard"), "dashboard")
+  assert.equal(skillIconKind("creativity-3d"), "creativity")
+  assert.equal(skillIconKind("creativity-3d:creativity-3d"), "creativity")
+  assert.equal(skillIconKind("other:creativity-3d"), "skill")
   assert.equal(skillIconKind("openmotion"), "openmotion")
   assert.equal(skillIconKind("computer-use:registered-computers"), "desktop")
   assert.equal(skillIconKind("other:openmotion"), "skill")

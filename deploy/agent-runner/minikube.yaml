@@ -31,6 +31,8 @@ spec:
       app: priva-harness-runner
   template:
     metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: runner
       labels:
         app: priva-harness-runner
     spec:
@@ -60,6 +62,8 @@ spec:
             - name: inspector
               containerPort: 9229
           env:
+            - name: PRIVA_3D_ROOT
+              value: /run/priva-3d
             - name: PRIVA_STUDIO_PORT
               value: "8002"
             - name: PRIVA_STUDIO_PUBLIC_PORT
@@ -76,6 +80,8 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+            - name: creativity-ipc
+              mountPath: /run/priva-3d
             - name: browser-shm
               mountPath: /dev/shm
           startupProbe:
@@ -90,7 +96,41 @@ spec:
               port: http
             periodSeconds: 3
           # No liveness probe: a paused debugger must not kill the process.
+        - name: creativity-worker
+          image: priva-harness/creativity-worker:debian13-dev
+          imagePullPolicy: Never
+          securityContext:
+            runAsUser: 1001
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "2"
+              memory: 4Gi
+          volumeMounts:
+            - name: creativity-ipc
+              mountPath: /run/priva-3d
+            - name: creativity-tmp
+              mountPath: /tmp
+            - name: creativity-shm
+              mountPath: /dev/shm
       volumes:
+        - name: creativity-ipc
+          emptyDir:
+            sizeLimit: 1Gi
+        - name: creativity-tmp
+          emptyDir:
+            sizeLimit: 3Gi
+        - name: creativity-shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
         - name: data
           persistentVolumeClaim:
             claimName: runner-data

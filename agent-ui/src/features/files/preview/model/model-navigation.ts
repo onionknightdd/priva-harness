@@ -8,6 +8,7 @@ export class ModelNavigation extends EventDispatcher<{ change: {} }> {
   minDistance = 0
   maxDistance = Infinity
   private controls: TrackballControls | null = null
+  panMode = false
   private active = true
   private disposed = false
   private pointers = new Map<number, PointerEvent>()
@@ -49,7 +50,7 @@ export class ModelNavigation extends EventDispatcher<{ change: {} }> {
     if (!this.active || this.disposed || !this.controls) return
     this.handleResize()
     this.pointers.set(event.pointerId, event)
-    this.controls.mouseButtons.LEFT = event.ctrlKey || event.metaKey || event.shiftKey ? MOUSE.PAN : MOUSE.ROTATE
+    this.controls.mouseButtons.LEFT = this.panMode || event.ctrlKey || event.metaKey || event.shiftKey ? MOUSE.PAN : MOUSE.ROTATE
   }
 
   // Window bubbling runs after native canvas listeners, including those added on pointerdown.

@@ -81,7 +81,9 @@ export function AgentMessage({
   computerUseEnabled = false,
   onComputerUseEnabledChange,
   motionEnabled = false,
+  creativityEnabled = false,
   onMotionEnabledChange,
+  onCreativityEnabledChange,
   onContinue,
 }: {
   /** Collapsed while the terminal view owns the screen; state and the socket stay alive. */
@@ -119,7 +121,9 @@ export function AgentMessage({
   dashboardEnabled?: boolean
   onDashboardEnabledChange?: (active: boolean) => void
   motionEnabled?: boolean
+  creativityEnabled?: boolean
   onMotionEnabledChange?: (active: boolean) => void
+  onCreativityEnabledChange?: (active: boolean) => void
   computerUseEnabled?: boolean
   onComputerUseEnabledChange?: (active: boolean) => void
   onContinue?: (message: string) => void | Promise<void>
@@ -338,7 +342,9 @@ export function AgentMessage({
           dashboardEnabled={dashboardEnabled}
           onDashboardEnabledChange={onDashboardEnabledChange}
           motionEnabled={motionEnabled}
+          creativityEnabled={creativityEnabled}
           onMotionEnabledChange={onMotionEnabledChange}
+          onCreativityEnabledChange={onCreativityEnabledChange}
           computerUseEnabled={computerUseEnabled}
           onComputerUseEnabledChange={onComputerUseEnabledChange}
         />}

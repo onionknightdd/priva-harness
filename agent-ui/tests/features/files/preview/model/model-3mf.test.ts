@@ -2,8 +2,15 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { zipSync } from "fflate"
 import { JSDOM } from "jsdom"
-import { Box3, LoadingManager, Mesh, MeshPhongMaterial } from "three"
-import { parseThreeMf } from "../../../../../src/features/files/preview/model/model-3mf"
+import { ThreeMFLoader } from "three/addons/loaders/3MFLoader.js"
+import { Box3, LoadingManager, Mesh, MeshPhongMaterial, type Group } from "three"
+import { buildThreeMf } from "../../../../../src/features/files/preview/model/model-3mf"
+import { decodeThreeMf, threeMfTransfers } from "../../../../../src/features/files/preview/model/model-3mf-geometry"
+
+function parseThreeMf(bytes: ArrayBuffer, manager: LoadingManager) {
+  const parsed = decodeThreeMf(bytes)
+  return buildThreeMf(structuredClone(parsed, { transfer: threeMfTransfers(parsed) }), manager)
+}
 
 const dom = new JSDOM()
 Object.assign(globalThis, { DOMParser: dom.window.DOMParser, XMLSerializer: dom.window.XMLSerializer, document: dom.window.document })
@@ -48,6 +55,20 @@ test("3MF reads all core physical units without rescaling coordinates", () => {
       assert.equal(new Box3().setFromObject(result.root).max.x, 1)
     } finally { dispose(result) }
   }
+})
+
+test("3MF preserves saved mesh paths when empty parts precede a visible sibling", () => {
+  const empty = '<object id="3" name="Empty"><mesh><vertices/><triangles/></mesh></object>'
+  const assembly = '<object id="4"><components><component objectid="3"/><component objectid="2"/></components></object>'
+  const items = '<build><item objectid="3"/><item objectid="4"/></build>'
+  const bytes = archive(model(mesh + empty + assembly, "", items))
+  const result = parseThreeMf(bytes, new LoadingManager())
+  try {
+    const [, visible] = result.root.children
+    assert.equal(result.root.children[0].name, "Empty")
+    assert.equal(visible.children[0].name, "Empty")
+    assert.ok(visible.children[1].children[0] instanceof Mesh)
+  } finally { dispose(result) }
 })
 
 test("3MF keeps base colors and component/build transforms", () => {
@@ -133,7 +154,7 @@ test("3MF texture URL disposal is idempotent and rejects external URLs", async (
   dispose(result)
 })
 
-test("3MF revokes texture URLs when the native parser fails after creating textures", async () => {
+test("3MF revokes texture URLs when building fails after creating textures", async () => {
   const text = new TextEncoder()
   const textured = `<m:texture2d id="1" path="/3D/Textures/pixel.png" contenttype="image/png"/>
     <m:texture2dgroup id="3" texid="1"><m:tex2coord u="0" v="0"/><m:tex2coord u="1" v="0"/><m:tex2coord u="0" v="1"/></m:texture2dgroup>
@@ -149,4 +170,57 @@ test("3MF revokes texture URLs when the native parser fails after creating textu
   assert.equal(urls.length, 1)
   assert.ok(urls[0].startsWith('blob:'))
   await assert.rejects(fetch(urls[0]))
+})
+
+function appearance(root: Group) {
+  root.updateMatrixWorld(true)
+  const result: unknown[] = []
+  root.traverse(node => {
+    result.push([node.name, node.children.length, node.matrixWorld.toArray()])
+    if (!(node instanceof Mesh)) return
+    const { material, geometry } = node
+    result.push([geometry.index?.array, geometry.getAttribute("position").array, geometry.getAttribute("color")?.array,
+      geometry.getAttribute("uv")?.array, material.type, material.name, material.color.toArray(), material.opacity,
+      material.flatShading, material.vertexColors, material.roughness, material.metalness])
+  })
+  return result
+}
+
+test("3MF worker transfer matches ThreeMFLoader for mixed faces, later resources and repeated components", () => {
+  const resources = `<object name="panel" id="2" type="model"><mesh>${vertices}<triangles>
+    <triangle v1="0" v2="1" v3="2" pid="5" p1="1"/>
+    <triangle v1="2" v2="0" v3="1" pid="4" p1="0" p2="1" p3="0"/>
+    <triangle v1="0" v2="2" v3="1" pid="5" p1="0"/>
+    <triangle v1="1" v2="2" v3="0"/>
+    </triangles></mesh></object>
+    <object name="pair" id="3" type="model"><components>
+      <component objectid="2" transform="1 0 0 0 1 0 0 0 1 2 3 4"/>
+      <component objectid="2" transform="0 1 0 -1 0 0 0 0 1 -2 3 4"/>
+    </components></object>
+    <colorgroup id="4"><color color="#36AAD1"/><color color="#FCCE55"/></colorgroup>
+    <basematerials id="5"><base name="blue" displaycolor="#5067FFAA" displaypropertiesid="7"/><base name="red" displaycolor="#D15227"/></basematerials>
+    <pbmetallicdisplayproperties id="7"><pbmetallic name="metal" metallicness="0.8" roughness="0.3"/></pbmetallicdisplayproperties>`
+  const bytes = archive(model(resources, "", '<build><item objectid="3" transform="1 0 0 0 1 0 0 0 1 20 0 0"/></build>'))
+  const result = parseThreeMf(bytes, new LoadingManager())
+  const original = new ThreeMFLoader().parse(bytes)
+  try {
+    assert.deepEqual(appearance(result.root), appearance(original))
+    const [a, b] = result.root.children[0].children
+    assert.notEqual(a, b)
+    assert.equal((a.children[0] as Mesh).geometry, (b.children[0] as Mesh).geometry)
+  } finally { dispose(result); dispose({ ...result, root: original }) }
+})
+
+test("3MF ignores unrelated extension elements and validates references before expanding repeated components", () => {
+  const ext = '<x:item objectid="0"/><x:metadata><item objectid="99"/></x:metadata>'
+  const ok = parseThreeMf(archive(model(mesh, 'xmlns:x="urn:vendor"', build.replace("</build>", ext + "</build>"))), new LoadingManager())
+  try { assert.equal(ok.root.children.length, 1) } finally { dispose(ok) }
+  assert.throws(() => parseThreeMf(archive(model(mesh.replace('v1="0"', 'v1="-1"'))), new LoadingManager()), /vertex index/)
+  assert.throws(() => parseThreeMf(archive(model('<object id="2"><components><component objectid="2"/></components></object>')), new LoadingManager()), /Cyclic/)
+  const copies = Array.from({ length: 25 }, (_, i) =>
+    `<object id="${i + 3}"><components><component objectid="${i + 2}"/><component objectid="${i + 2}"/></components></object>`).join("")
+  assert.throws(() => parseThreeMf(archive(model(mesh + copies, "", '<build><item objectid="27"/></build>')), new LoadingManager()), /vertex preview budget/)
+  assert.throws(() => parseThreeMf(archive(model(), '/3D/3dmodel.model', {
+    '3D/another.model': new TextEncoder().encode(model(mesh, 'unit="inch"')),
+  }), new LoadingManager()), /different units/)
 })

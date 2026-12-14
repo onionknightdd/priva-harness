@@ -275,6 +275,7 @@ export class AgentHarness {
     if (!this.terminalChats) throw new SessionError('invalid-request', 'Terminal driver is unavailable')
     const resolved = await this.runModes.resolve({ kind: 'resume', session: ref }, spec)
     if (resolved.enabledPluginIds?.includes('openmotion')) await this.options.sessions?.recordMotionReferences(ref, turn.text, resolved.cwd)
+    if (resolved.enabledPluginIds?.includes('creativity-3d')) await this.options.sessions?.recordCreativityReferences(ref, turn.text)
     await this.terminalChats.submit(ref, turn, resolved, runId)
   }
 
@@ -572,6 +573,7 @@ export class AgentHarness {
       const stamper = new EnvelopeStamper(runId, spec.provider, Date.now, runtime.session.id)
       try {
         if (spec.enabledPluginIds?.includes('openmotion')) await this.options.sessions?.recordMotionReferences(runtime.session, userTurn.text, spec.cwd)
+        if (spec.enabledPluginIds?.includes('creativity-3d')) await this.options.sessions?.recordCreativityReferences(runtime.session, userTurn.text)
         yield stamper.stamp({ type: 'session.config', config: {
           model: spec.model, cwd: spec.cwd, contextWindow: spec.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
           enabledPluginIds: spec.enabledPluginIds ?? [],

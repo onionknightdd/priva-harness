@@ -20,6 +20,10 @@ export function readComputerConfig(env: NodeJS.ProcessEnv): ComputerConfig | und
   if (!/^\d+$/.test(rawPort) || !Number.isInteger(port) || port < 1 || port > 65_535) {
     throw new TypeError('COMPUTER_VNC_PORT must be an integer between 1 and 65535')
   }
+  return Object.freeze({ host, port, allowedOrigins: streamOrigins(env) })
+}
+
+export function streamOrigins(env: NodeJS.ProcessEnv) {
   const allowedOrigins = (env['COMPUTER_ALLOWED_ORIGINS'] ?? '').split(',')
     .map((origin) => origin.trim()).filter(Boolean).map((origin) => {
       let url: URL
@@ -32,5 +36,5 @@ export function readComputerConfig(env: NodeJS.ProcessEnv): ComputerConfig | und
       }
       return url.origin
     })
-  return Object.freeze({ host, port, allowedOrigins: Object.freeze([...new Set(allowedOrigins)]) })
+  return Object.freeze([...new Set(allowedOrigins)])
 }

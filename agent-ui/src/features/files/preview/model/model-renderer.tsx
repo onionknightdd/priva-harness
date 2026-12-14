@@ -2,6 +2,8 @@ import * as React from "react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { useTranslation } from "react-i18next"
 import { useTheme } from "next-themes"
+import { CreativityIcon } from "@/features/creativity-3d/creativity-icon"
+import { useCreativity } from "@/features/creativity-3d/context"
 import { CameraIcon, ChevronDownIcon, MessageSquarePlusIcon, MousePointer2Icon, PauseIcon, PlayIcon, RulerIcon, ScissorsIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -37,6 +39,7 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
   const { resolvedTheme } = useTheme()
   const reducedMotion = useReducedMotion()
   const workspace = useOptionalWorkspaceFiles()
+  const creativity = useCreativity()
   const host = React.useRef<HTMLDivElement>(null)
   const scene = React.useRef<ModelScene | null>(null)
   const abort = React.useRef<AbortController | null>(null)
@@ -310,6 +313,11 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
         <DropdownMenuContent>{toolOptions.map((item) => <DropdownMenuItem key={item} onClick={() => changeTool(item)}>{label(item)}</DropdownMenuItem>)}</DropdownMenuContent>
       </DropdownMenu>
       <span className="flex-1" />
+      {creativity && sourceContext?.kind !== "skill" && !["las", "laz", "copc"].includes(metadata?.format ?? "") &&
+        <TooltipHint content={t("creativity.openFile")}><Button aria-label={t("creativity.openFile")} size="sm" variant="ghost" disabled={!ready}
+          onClick={() => creativity.open({ file: { name: file.name, path: canonicalPath.current } })}>
+          <CreativityIcon /><span className="hidden @min-[860px]/model:inline">{t("creativity.openFile")}</span>
+        </Button></TooltipHint>}
       {animated && <TooltipHint content={label(playing ? "pause" : "play")}><Button size="icon-sm" variant="ghost" aria-label={label(playing ? "pause" : "play")} onClick={() => setPlaying(!playing)}>{playing ? <PauseIcon /> : <PlayIcon />}</Button></TooltipHint>}
       <TooltipHint content={label("screenshot")}><Button size="icon-sm" variant="ghost" disabled={!ready} aria-label={label("screenshot")} onClick={() => void saveScreenshot()}><CameraIcon /></Button></TooltipHint>
       {workspace && <TooltipHint content={label("ask")}><Button size="sm" variant="ghost" disabled={sending || !ready || quad || !anchors.length || ((tool === "distance" || tool === "angle") && measurement === null)} onClick={() => void addToChat()} aria-label={label("ask")}><MessageSquarePlusIcon /><span className="hidden @min-[720px]/model:inline">{label("ask")}</span></Button></TooltipHint>}

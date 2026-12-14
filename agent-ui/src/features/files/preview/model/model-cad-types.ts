@@ -1,3 +1,4 @@
+export type CadInput = { data: ArrayBuffer; format: "step" | "iges"; wasmUrl: string }
 export type CadNode = { name: string; meshes: number[]; children: CadNode[] }
 export type CadMesh = {
   name: string

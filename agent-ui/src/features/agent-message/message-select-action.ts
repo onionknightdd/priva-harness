@@ -1,3 +1,4 @@
+import { referenceSchema, type Reference as DesignReference } from "../creativity-3d/api"
 import { parseMarkdownIntoBlocks } from "streamdown"
 
 import { motionReferenceSchema, type Reference as MotionReference } from "../workspace/motion/api"
@@ -13,9 +14,22 @@ export type MessageSelectionPart =
   | { type: "text"; text: string }
   | { type: "selection"; selection: MessageSelection }
   | { type: "file_annotation"; annotation: FileAnnotation }
+  | { type: "design_selection"; project: DesignReference }
   | { type: "motion_project"; project: MotionReference }
 
 export type MessageReference = Exclude<MessageSelectionPart, { type: "text" }>
+
+const designPrefix = "[3D Creativity] "
+export function appendDesignDraft(draft: string, item: string | DesignReference) {
+  if (typeof item === "string") return draft ? draft + "\n" + item : item
+  const parts = parseMessageSelections(draft)
+  const existing = parts.find(part => part.type === "design_selection" &&
+    part.project.projectId === item.projectId && part.project.sourceId === item.sourceId &&
+    part.project.objectId === item.objectId && part.project.featureId === item.featureId)
+  if (existing?.type === "design_selection") existing.project = item
+  else parts.push({ type: "design_selection", project: item })
+  return serializeMessageSelections(parts)
+}
 
 const motionPrefix = "[OpenMotion] "
 
@@ -56,12 +70,21 @@ export function serializeMessageSelections(parts: readonly MessageSelectionPart[
       case "text": return part.text
       case "selection": return `\n\n${formatMessageSelection(part.selection)}\n\n`
       case "file_annotation": return `\n\n${formatFileAnnotation(part.annotation)}\n\n`
+      case "design_selection": return `\n\n${designPrefix}${JSON.stringify(part.project)}\n\n`
       case "motion_project": return `\n\n${motionPrefix}${JSON.stringify(motionReferenceSchema.parse(part.project))}\n\n`
     }
   }).join("")
 }
 
 function parseReferenceBlock(block: string): MessageReference | null {
+  if (block.startsWith(designPrefix + "{")) {
+    if (/[\r\n]/.test(block.trimEnd())) return null
+    let value: unknown
+    try { value = JSON.parse(block.slice(designPrefix.length)) }
+    catch (error) { if (error instanceof SyntaxError) return null; throw error }
+    const result = referenceSchema.safeParse(value)
+    return result.success ? { type: "design_selection", project: result.data } : null
+  }
   if (block.startsWith(motionPrefix + "{")) {
     if (/[\r\n]/.test(block.trimEnd())) return null
     let value: unknown
@@ -77,7 +100,7 @@ function parseReferenceBlock(block: string): MessageReference | null {
 }
 
 export function parseMessageSelections(content: string): MessageSelectionPart[] {
-  if (!content.includes("message_select_action") && !content.includes("file_annotation") && !content.includes(motionPrefix)) {
+  if (!content.includes("message_select_action") && !content.includes("file_annotation") && !content.includes(motionPrefix) && !content.includes(designPrefix)) {
     return content ? [{ type: "text", text: content }] : []
   }
 
@@ -121,6 +144,7 @@ function partDisplayText(part: MessageSelectionPart) {
     case "text": return part.text
     case "selection": return `"${messageSelectionPreview(part.selection.selectedText)}"`
     case "file_annotation": return fileAnnotationLabel(part.annotation)
+    case "design_selection": return part.project.label
     case "motion_project": return part.project.element?.label ?? part.project.title
   }
 }
@@ -132,9 +156,9 @@ export function messageSelectionDisplayText(parts: readonly MessageSelectionPart
 // Plain-text surfaces have no inline nodes. Keep the project directory and
 // ID out of conversation titles and the message navigator.
 export function motionMessagePreview(text: string) {
-  if (!text.includes(motionPrefix)) return text
+  if (!text.includes(motionPrefix) && !text.includes(designPrefix)) return text
   const parts = parseMessageSelections(text)
-  if (!parts.some(part => part.type === "motion_project")) return text
+  if (!parts.some(part => part.type === "motion_project" || part.type === "design_selection")) return text
   return parts.map(part => partDisplayText(part).trim()).filter(Boolean).join(" ")
 }
 

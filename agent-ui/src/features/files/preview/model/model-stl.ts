@@ -1,5 +1,6 @@
-import { BufferAttribute, Color, SRGBColorSpace } from "three"
+import { Box3, BufferAttribute, BufferGeometry, Color, Sphere, SRGBColorSpace } from "three"
 import { STLLoader } from "three/addons/loaders/STLLoader.js"
+import { pickBounds } from "./model-mesh-picking"
 
 export function parseStl(data: ArrayBuffer) {
   const geometry = new STLLoader().parse(data)
@@ -32,5 +33,42 @@ export function parseStl(data: ArrayBuffer) {
     for (let vertex = 0; vertex < 3; vertex++) colors.setXYZ(face * 3 + vertex, color.r, color.g, color.b)
   }
   geometry.setAttribute("color", colors)
+  return geometry
+}
+
+export function decodeStl(data: ArrayBuffer) {
+  const geometry = parseStl(data)
+  // Many STL exporters write zero facet normals. Reconstruct them from winding.
+  geometry.computeVertexNormals()
+  // Three otherwise scans the complete position buffer on the UI thread
+  // both when fitting the view and when culling the first frame.
+  geometry.computeBoundingBox()
+  geometry.computeBoundingSphere()
+  const position = geometry.getAttribute("position").array as Float32Array
+  const normal = geometry.getAttribute("normal").array as Float32Array
+  const color = geometry.getAttribute("color")?.array as Float32Array | undefined
+  return {
+    position, normal, color, blocks: pickBounds(position),
+    min: geometry.boundingBox!.min.toArray(), max: geometry.boundingBox!.max.toArray(),
+    center: geometry.boundingSphere!.center.toArray(), radius: geometry.boundingSphere!.radius,
+    groups: geometry.groups, userData: geometry.userData,
+    alpha: (geometry as BufferGeometry & { alpha?: number }).alpha,
+  }
+}
+
+export function buildStl(data: ReturnType<typeof decodeStl>) {
+  const geometry = new BufferGeometry()
+  geometry.boundingBox = new Box3()
+  geometry.boundingBox.min.fromArray(data.min)
+  geometry.boundingBox.max.fromArray(data.max)
+  geometry.boundingSphere = new Sphere()
+  geometry.boundingSphere.center.fromArray(data.center)
+  geometry.boundingSphere.radius = data.radius
+  geometry.setAttribute("position", new BufferAttribute(data.position, 3))
+  geometry.setAttribute("normal", new BufferAttribute(data.normal, 3))
+  if (data.color) geometry.setAttribute("color", new BufferAttribute(data.color, 3))
+  if (data.alpha !== undefined) Object.assign(geometry, { alpha: data.alpha, hasColors: true })
+  geometry.groups = data.groups
+  geometry.userData = data.userData
   return geometry
 }

@@ -316,7 +316,9 @@ export function AgentMessageComposer({
   computerUseEnabled = false,
   onComputerUseEnabledChange,
   motionEnabled = false,
+  creativityEnabled = false,
   onMotionEnabledChange,
+  onCreativityEnabledChange,
 }: {
   compact?: boolean
   attachments: ComposerAttachment[]
@@ -348,7 +350,9 @@ export function AgentMessageComposer({
   dashboardEnabled?: boolean
   onDashboardEnabledChange?: (active: boolean) => void
   motionEnabled?: boolean
+  creativityEnabled?: boolean
   onMotionEnabledChange?: (active: boolean) => void
+  onCreativityEnabledChange?: (active: boolean) => void
   computerUseEnabled?: boolean
   onComputerUseEnabledChange?: (active: boolean) => void
 }) {
@@ -411,7 +415,7 @@ export function AgentMessageComposer({
   const narrow = shellWidth > 0 && shellWidth < COMPOSER_SINGLE_LINE_MIN_WIDTH
   const singleLine =
     compact && attachments.length === 0 && !overflowsLine && !narrow &&
-    !draftParts.some(part => part.type === "motion_project")
+    !draftParts.some(part => part.type === "motion_project" || part.type === "design_selection")
   const promptId = React.useId()
   const slashMenuId = React.useId()
   const mentionMenuId = React.useId()
@@ -846,7 +850,9 @@ export function AgentMessageComposer({
               <ComposerAttachMenu
                 onFilesSelected={onFilesSelected}
                 motionEnabled={motionEnabled}
+                creativityEnabled={creativityEnabled}
                 onMotionEnabledChange={onMotionEnabledChange}
+                onCreativityEnabledChange={onCreativityEnabledChange}
                 computerUseEnabled={computerUseEnabled}
                 pluginChangePending={configurationPending}
                 onComputerUseEnabledChange={onComputerUseEnabledChange}

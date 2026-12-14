@@ -8,6 +8,7 @@ import {
   TerminalIcon,
   type LucideIcon,
 } from "lucide-react"
+import { CreativityIcon } from "@/features/creativity-3d/creativity-icon"
 
 export const WORKSPACE_MODULE_IDS = [
   "tasks",
@@ -15,6 +16,7 @@ export const WORKSPACE_MODULE_IDS = [
   "whiteboard",
   "computer",
   "motion",
+  "creativity-3d",
   "terminal",
   "artifacts",
 ] as const
@@ -46,6 +48,7 @@ export const WORKSPACE_MODULES: WorkspaceModule[] = [
     icon: MonitorIcon,
   },
   { id: "motion", labelKey: "workspace.home.motion", icon: FilmIcon },
+  { id: "creativity-3d", labelKey: "creativity.tab", icon: CreativityIcon },
   {
     id: "terminal",
     labelKey: "workspace.home.terminal",

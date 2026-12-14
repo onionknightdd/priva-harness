@@ -35,10 +35,11 @@ export type AgentPreferences = {
 }
 
 export const DASHBOARD_PLUGIN_ID = "agent-dashboard"
+export const CREATIVITY_PLUGIN_ID = "creativity-3d"
 export const OPENMOTION_PLUGIN_ID = "openmotion"
 export const COMPUTER_USE_PLUGIN_ID = "computer-use"
 /** Product plugins a chat can load. The runner rejects any other id. */
-export const PRODUCT_PLUGIN_IDS: readonly string[] = [DASHBOARD_PLUGIN_ID, COMPUTER_USE_PLUGIN_ID, OPENMOTION_PLUGIN_ID]
+export const PRODUCT_PLUGIN_IDS: readonly string[] = [DASHBOARD_PLUGIN_ID, COMPUTER_USE_PLUGIN_ID, OPENMOTION_PLUGIN_ID, CREATIVITY_PLUGIN_ID]
 
 export const DEFAULT_AGENT_PREFERENCES: AgentPreferences = {
   defaultHarness: DEFAULT_HARNESS_ID,

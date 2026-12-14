@@ -1,3 +1,4 @@
+import type { Reference as DesignReference } from "../creativity-3d/api"
 import { Fragment, Schema, Slice, type Node as ProseMirrorNode } from "prosemirror-model"
 import { baseKeymap, selectAll } from "prosemirror-commands"
 import { history, undo, redo, closeHistory } from "prosemirror-history"
@@ -26,6 +27,11 @@ export const composerSchema = new Schema({
       attrs: { annotation: {} },
       toDOM: (node) => ["span", { "data-file-annotation": JSON.stringify(node.attrs.annotation) }, fileAnnotationLabel(node.attrs.annotation as FileAnnotation)],
     },
+    design_selection: {
+      inline: true, group: "inline", atom: true,
+      attrs: { project: {} },
+      toDOM: (node) => ["span", (node.attrs.project as DesignReference).label],
+    },
     motion_project: {
       inline: true, group: "inline", atom: true,
       attrs: { project: {} },
@@ -44,7 +50,7 @@ export function composerDocument(draft: string) {
       nodes.push(composerSchema.nodes.message_selection.create(part.selection))
     } else if (part.type === "file_annotation") {
       nodes.push(composerSchema.nodes.file_annotation.create({ annotation: part.annotation }))
-    } else if (part.type === "motion_project") {
+    } else if (part.type === "motion_project" || part.type === "design_selection") {
       nodes.push(composerSchema.nodes[part.type].create({ project: part.project }))
     } else {
       part.text.replaceAll("\r\n", "\n").split("\n").forEach((line, index) => {
@@ -59,6 +65,7 @@ export function composerDocument(draft: string) {
 export function composerReference(node: ProseMirrorNode | null): MessageReference | null {
   if (node?.type === composerSchema.nodes.message_selection) return { type: "selection", selection: node.attrs as MessageSelection }
   if (node?.type === composerSchema.nodes.file_annotation) return { type: "file_annotation", annotation: node.attrs.annotation as FileAnnotation }
+  if (node?.type === composerSchema.nodes.design_selection) return { type: "design_selection", project: node.attrs.project as DesignReference }
   if (node?.type === composerSchema.nodes.motion_project) return { type: "motion_project", project: node.attrs.project as MotionReference }
   return null
 }

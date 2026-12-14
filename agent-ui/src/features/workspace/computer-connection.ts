@@ -1,3 +1,4 @@
+import { configureSurface, disconnectSurface } from "./rfb-surface"
 import type RFB from "@novnc/novnc"
 
 export type ComputerConnectionState =
@@ -69,10 +70,7 @@ function connectAttempt(
     client.removeEventListener("credentialsrequired", onSecurityFailure)
     client.removeEventListener("securityfailure", onSecurityFailure)
     client.removeEventListener("serververification", onSecurityFailure)
-    // Blur first so noVNC releases held keys before input is disabled.
-    client.blur()
-    client.viewOnly = true
-    client.disconnect()
+    disconnectSurface(client)
     client = undefined
   }
 
@@ -121,12 +119,7 @@ function connectAttempt(
       const Client = await loadClient()
       if (disposed || finished) return
       client = new Client(surface, computerStreamUrl())
-      client.scaleViewport = true
-      // The shared desktop has a fixed resolution. Resizing this panel only
-      // scales its view, never changes another viewer's desktop dimensions.
-      client.resizeSession = false
-      client.focusOnClick = true
-      client.background = "var(--background)"
+      configureSurface(client, false)
       client.addEventListener("connect", onConnect)
       client.addEventListener("disconnect", onDisconnect)
       client.addEventListener("credentialsrequired", onSecurityFailure)

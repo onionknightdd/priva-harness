@@ -3,14 +3,15 @@ import { readFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { test } from "node:test"
 import { Mesh, MeshStandardMaterial, Points } from "three"
-import { ModelAssetResolver, modelAssetUrl, normalizeModelResource } from "../../../../../src/features/files/preview/model/model-asset"
+import { hashModelBytes, ModelAssetResolver, modelAssetUrl, normalizeModelResource } from "../../../../../src/features/files/preview/model/model-asset"
 import { getModelFormat } from "../../../../../src/features/files/preview/model/model-format"
 import { buildCadModel } from "../../../../../src/features/files/preview/model/model-cad"
+import { prepareCad } from "../../../../../src/features/files/preview/model/model-cad-geometry"
 import { loadModel, disposeModelObject } from "../../../../../src/features/files/preview/model/model-loader"
 import { rebasePcd } from "../../../../../src/features/files/preview/model/model-precision"
 import { ModelConversionRequiredError } from "../../../../../src/features/files/preview/model/model-types"
 import type { OcctModule } from "../../../../../src/features/files/preview/model/model-cad-types"
-import { doubleBinaryPcd, doubleBinaryPly, pointPcd, pointPly, triangleGlb, triangleGltf, triangleObj, trianglePositions, triangleStl } from "./model-fixtures"
+import { doubleBinaryPcd, doubleBinaryPly, pointPcd, pointPly, sourceRevision, triangleGlb, triangleGltf, triangleObj, trianglePositions, triangleStl } from "./model-fixtures"
 
 globalThis.ProgressEvent ??= class extends Event { constructor(type: string, init: ProgressEventInit = {}) { super(type); Object.assign(this, init) } } as typeof ProgressEvent
 
@@ -44,7 +45,10 @@ test("real native loaders parse GLB, external glTF, OBJ/MTL, STL and precision-p
   try {
     for (const name of ["triangle.glb", "triangle.gltf", "triangle.obj", "triangle.stl", "cloud.ply", "binary.ply", "cloud.pcd", "binary.pcd"]) {
       const model = await loadModel({ name, url: "/" + name, resourceUrl: (uri) => "/" + uri, signal: new AbortController().signal })
-      assert.match(model.revision, /^[a-f0-9]{64}$/)
+      const dependency = name.endsWith(".gltf") ? "triangle.bin" : name.endsWith(".obj") ? "triangle.mtl" : null
+      const bytes = (path: string) => new Response(files.get("/" + path)).arrayBuffer()
+      const expected = await sourceRevision(await bytes(name), dependency ? [[dependency, await hashModelBytes(await bytes(dependency))]] : [])
+      assert.equal(model.revision, expected, name)
       assert.equal(model.root.userData.sourceNodePath.length, 0)
       assert.deepEqual(model.root.children[0].userData.sourceNodePath, [0])
       if (name.includes("cloud") || name.startsWith("binary")) {
@@ -94,9 +98,9 @@ test("revision changes when only a model dependency changes", async () => {
   globalThis.fetch = async (input) => new Response(String(input) === "/main" ? "model" : dependency)
   const getRevision = async () => {
     const resolver = new ModelAssetResolver({ url: "/main", resourceUrl: () => "/dependency", signal: new AbortController().signal })
-    await resolver.readMain()
+    const hash = await hashModelBytes(await resolver.readMain())
     await resolver.prefetch("texture.png")
-    const revision = await resolver.revision()
+    const revision = await resolver.revision(hash)
     resolver.dispose()
     return revision
   }
@@ -131,11 +135,36 @@ test("real OCCT parses STEP and IGES and emits metric geometry", async () => {
     const bytes = await readFile(new URL(`../../../../../node_modules/occt-import-js/test/testfiles/${fixture}`, import.meta.url))
     const options = { linearUnit: "meter", linearDeflectionType: "bounding_box_ratio", linearDeflection: 0.001, angularDeflection: 0.5 }
     const result = format === "step" ? occt.ReadStepFile(bytes, options) : occt.ReadIgesFile(bytes, options)
-    const model = buildCadModel(result)
+    const model = buildCadModel(prepareCad(result))
     let triangles = 0
     model.root.traverse((object) => { if (object instanceof Mesh) triangles += object.geometry.index!.count / 3 })
     assert.ok(triangles >= 12)
     if (format === "iges") assert.ok(model.origin.every((value) => Math.abs(value) < 1))
     disposeModelObject(model.root)
   }
+})
+
+test("CAD transfers rebased geometry once and merges adjacent identical surfaces without losing face IDs", () => {
+  const red = [1, 0, 0]
+  const faces = [null, null, red, red, null].map((color, i) => ({ first: i, last: i, color }))
+  const raw = {
+    success: true, root: { name: "", meshes: [0], children: [] },
+    meshes: [{ name: "plate", brep_faces: faces, index: { array: Array.from({ length: 15 }, (_, i) => i % 3) },
+      attributes: { position: { array: [1e6, 0, 0, 1e6 + 0.001, 0, 0, 1e6, 1, 0] } } }],
+  }
+  const prepared = prepareCad(raw)
+  const model = buildCadModel(prepared)
+  try {
+    const mesh = model.root.children[0] as Mesh
+    assert.equal(mesh.geometry.getAttribute("position").array, prepared.meshes[0].position)
+    assert.equal(mesh.geometry.index!.array, prepared.meshes[0].index)
+    assert.equal((mesh.material as MeshStandardMaterial[]).length, 2)
+    assert.deepEqual(mesh.geometry.groups.map(g => [g.start, g.count, g.materialIndex]), [[0, 6, 0], [6, 6, 1], [12, 3, 0]])
+    assert.deepEqual(mesh.userData.cadFaces, faces)
+    assert.ok(Math.abs(prepared.meshes[0].position[3] - prepared.meshes[0].position[0] - 0.001) < 1e-9)
+    raw.meshes[0].index.array.push(65535)
+    assert.ok(prepareCad(raw).meshes[0].index instanceof Uint32Array)
+    raw.meshes[0].attributes.position.array[0] = NaN
+    assert.throws(() => prepareCad(raw), /Invalid CAD vertex/)
+  } finally { disposeModelObject(model.root) }
 })

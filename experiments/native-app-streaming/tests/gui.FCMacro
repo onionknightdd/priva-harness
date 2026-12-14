@@ -1,0 +1,11 @@
+"""Open the verified single-hole edit in the only graphical app on this display."""
+import FreeCAD as App
+import FreeCADGui as Gui
+
+doc = App.openDocument('/tmp/native/Mount-left.FCStd')
+for obj in doc.Objects:
+    obj.Visibility = obj.Name == 'Hole001'
+view = Gui.activeDocument().activeView()
+view.viewAxonometric()
+view.fitAll()
+Gui.getMainWindow().showFullScreen()

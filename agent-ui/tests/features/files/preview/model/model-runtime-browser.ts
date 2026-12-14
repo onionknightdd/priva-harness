@@ -1,4 +1,4 @@
-import { Plane, Vector3 } from "three"
+import { Mesh, MeshStandardMaterial, Plane, Vector3, Vector4 } from "three"
 import stepSource from "occt-import-js/test/testfiles/simple-basic-cube/cube.stp?raw"
 import igesSource from "occt-import-js/test/testfiles/cube-10x10mm/Cube 10x10.igs?raw"
 import copcUrl from "./fixtures/color.copc.laz?url"
@@ -7,6 +7,7 @@ import { createPointCloudOwner } from "../../../../../src/features/files/preview
 import { runThreeMfRuntimeChecks } from "./model-3mf-browser"
 import { ModelScene } from "../../../../../src/features/files/preview/model/model-scene"
 import { runModelNavigationChecks } from "./model-navigation-browser"
+import { sourceRevision } from "./model-fixtures"
 
 const target = document.querySelector<HTMLDivElement>("#viewport")!
 const status = document.querySelector<HTMLPreElement>("#status")!
@@ -14,18 +15,48 @@ const checks: string[] = []
 function check(condition: unknown, name: string) { if (!condition) throw new Error(name); checks.push(name); status.textContent = checks.join("\n") }
 const wait = (duration: number) => new Promise((resolve) => setTimeout(resolve, duration))
 
+async function checkStlWorker() {
+  // Exceed the 1 MiB worker threshold with copies of a single known triangle.
+  const count = 21_000
+  const data = new ArrayBuffer(84 + 50 * count)
+  const view = new DataView(data)
+  view.setUint32(80, count, true)
+  for (let i = 0; i < count; i++) {
+    const vertices = 84 + i * 50 + 12
+    view.setFloat32(vertices + 12, 1, true)
+    view.setFloat32(vertices + 28, 1, true)
+  }
+  const url = URL.createObjectURL(new Blob([data]))
+  try {
+    const model = await loadModel({ name: "large.stl", url, resourceUrl: (path) => path, signal: new AbortController().signal })
+    try {
+      const mesh = model.root.getObjectByProperty("isMesh", true)
+      if (!(mesh instanceof Mesh)) throw new Error("Missing decoded STL mesh")
+      const { boundingBox, boundingSphere } = mesh.geometry
+      check(boundingBox?.min.equals(new Vector3()) && boundingBox.max.equals(new Vector3(1, 1, 0)), "STL: exact bounds before rendering")
+      check(boundingSphere?.center.equals(new Vector3(0.5, 0.5, 0)) && boundingSphere.radius === Math.SQRT1_2, "STL: exact sphere before rendering")
+      check(model.revision === await sourceRevision(data), "STL: revision hashes the original binary")
+    } finally { model.dispose() }
+  } finally { URL.revokeObjectURL(url) }
+}
+
 async function run() {
   checks.length = 0
+  status.textContent = "Running STL worker checks…"
+  await checkStlWorker()
   status.textContent = "Running real 3MF checks…"
   checks.push(...await runThreeMfRuntimeChecks(target))
   status.textContent = "Running real CAD workers…"
   for (const [name, text] of [["cube.step", stepSource], ["cube.iges", igesSource]]) {
     const url = URL.createObjectURL(new Blob([text]))
+    const height = target.style.height
+    target.style.height = "500.5px"
     const viewport = new ModelScene(target)
     const { renderer } = viewport
     const controller = new AbortController()
     try {
       const model = await loadModel({ name, url, resourceUrl: () => { throw new Error("CAD fixture has no external resources") }, signal: controller.signal, renderer })
+      check(model.revision === await sourceRevision(new TextEncoder().encode(text).buffer), `${name}: revision hashes the original file`)
       check(model.metadata.triangleCount >= 12, `${name}: worker triangulated real CAD surfaces`)
       check(model.metadata.unit.metersPerUnit === 1, `${name}: OCCT output is metric`)
       viewport.setModel(model)
@@ -35,6 +66,28 @@ async function run() {
       renderer.info.reset()
       await viewport.screenshot()
       check(renderer.info.render.triangles >= 2 * model.metadata.triangleCount + 1, `${name}: WebGL renders shaded geometry and the normal/depth pass`)
+      viewport.setDisplay("material")
+      await viewport.screenshot()
+      const initial = renderer.getCurrentViewport(new Vector4())
+      viewport.setDisplay("engineering")
+      await viewport.screenshot()
+      viewport.setModel(model)
+      viewport.setDisplay("material")
+      await viewport.screenshot()
+      check(initial.equals(renderer.getCurrentViewport(new Vector4())), `${name}: reusing the renderer after CAD preserves fractional viewport rounding`)
+      const face = model.root.getObjectByProperty("isMesh", true)
+      if (!(face instanceof Mesh)) throw new Error("Expected a CAD surface")
+      const original = face.material
+      const edited = new MeshStandardMaterial({ color: 0x389552 })
+      try {
+        face.material = edited
+        viewport.setDisplay("wireframe")
+        await viewport.screenshot()
+        check(face.material === edited, `${name}: switching passes preserves a local material edit`)
+        viewport.setDisplay("engineering")
+        await viewport.screenshot()
+        check(face.material === edited, `${name}: engineering restores the current material`)
+      } finally { face.material = original; edited.dispose() }
       viewport.setQuad(true)
       const image = await createImageBitmap(await viewport.screenshot())
       const canvas = document.createElement("canvas")
@@ -47,7 +100,7 @@ async function run() {
       check([0.25, 0.75].every((x) => [0.25, 0.75].every((y) => colorAt(x, y) !== background)), `${name}: all four tiles contain visible geometry`)
       check(!renderer.getScissorTest() && renderer.getRenderTarget() === null, `${name}: the renderer restores the viewport after comparison`)
       model.dispose()
-    } finally { controller.abort(); viewport.dispose(); URL.revokeObjectURL(url) }
+    } finally { controller.abort(); viewport.dispose(); URL.revokeObjectURL(url); target.style.height = height }
   }
   status.textContent += "\nLoading real COPC / LAZ worker…"
   const controller = new AbortController()

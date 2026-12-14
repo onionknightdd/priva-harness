@@ -1,3 +1,10 @@
+import { hashModelBytes } from "../../../../../src/features/files/preview/model/model-asset"
+
+export async function sourceRevision(data: ArrayBuffer, dependencies: [string, string][] = []) {
+  const manifest = JSON.stringify([await hashModelBytes(data), dependencies])
+  return hashModelBytes(new TextEncoder().encode(manifest).buffer)
+}
+
 export const trianglePositions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0])
 export const triangleObj = "o triangle\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
 export const triangleStl = "solid triangle\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid triangle\n"

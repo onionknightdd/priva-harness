@@ -1,4 +1,5 @@
 import type { MotionReference } from '../plugin/motion-tools.js'
+import type { LinkedProject } from '../plugin/creativity-3d-tools.js'
 import type { SessionRef } from '../contract/agent-provider.js'
 import type { ModelProfile } from './model-profile.js'
 
@@ -116,6 +117,7 @@ export interface SessionFlags {
 
 export interface SessionMetadataRecord {
   readonly motionReferences?: readonly MotionReference[]
+  readonly creativityReferences?: readonly LinkedProject[]
   readonly backgroundTasks: readonly BackgroundTask[]
   readonly flags: SessionFlags
   readonly tags: readonly string[]
@@ -128,6 +130,7 @@ export interface SessionMetadataRecord {
 
 export interface SessionMetadataPatch {
   readonly motionReferences?: readonly MotionReference[]
+  readonly creativityReferences?: readonly LinkedProject[]
   readonly backgroundTasks?: readonly BackgroundTask[]
   readonly pinned?: boolean
   readonly archived?: boolean

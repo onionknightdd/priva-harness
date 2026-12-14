@@ -1,4 +1,7 @@
 import type { AnimationClip, Box3, Group, WebGLRenderer } from "three"
+import type { createCadDecoder } from "./model-cad"
+
+export const MAX_MODEL_VERTICES = 8_000_000
 
 export type ModelFormat = "glb" | "gltf" | "obj" | "stl" | "3mf" | "ply" | "pcd" | "step" | "iges" | "las" | "laz" | "copc"
 export type ModelVector = [number, number, number]
@@ -29,6 +32,7 @@ export type LoadModelOptions = {
   signal: AbortSignal
   onProgress?: (progress: ModelProgress) => void
   renderer?: WebGLRenderer
+  cadDecoder?: ReturnType<typeof createCadDecoder>
 }
 export type LoadedModel = {
   root: Group

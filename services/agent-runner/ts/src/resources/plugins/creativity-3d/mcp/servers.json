@@ -1,0 +1,6 @@
+{
+  "creativity_3d": {
+    "runnerModule": "provider/creativity-3d/creativity-mcp",
+    "inheritEnv": ["PRIVA_PLUGIN_SESSION", "PRIVA_WHITEBOARD_ENDPOINT_FILE"]
+  }
+}

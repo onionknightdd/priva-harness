@@ -35,6 +35,7 @@ export class MemorySessionMetadataRepository implements SessionMetadataRepositor
     const current = this.records.get(sessionRefKey(ref)) ?? emptySessionMetadata()
     assertRunMode(current.runMode, patch.runMode)
     const motionReferences = patch.motionReferences ?? current.motionReferences
+    const creativityReferences = patch.creativityReferences ?? current.creativityReferences
     const next: SessionMetadataRecord = {
       backgroundTasks: patch.backgroundTasks ?? current.backgroundTasks,
       flags: {
@@ -45,6 +46,7 @@ export class MemorySessionMetadataRepository implements SessionMetadataRepositor
       addDirs: patch.addDirs === undefined ? current.addDirs : [...patch.addDirs],
       runMode: patch.runMode ?? current.runMode,
       ...(motionReferences ? { motionReferences } : {}),
+      ...(creativityReferences ? { creativityReferences } : {}),
       enabledPluginIds: patch.enabledPluginIds === undefined ? current.enabledPluginIds : [...patch.enabledPluginIds],
       recap: patch.recap === undefined ? current.recap : patch.recap,
       lastResponseModel: patch.lastResponseModel === undefined

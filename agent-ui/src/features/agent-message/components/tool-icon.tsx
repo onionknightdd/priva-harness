@@ -6,6 +6,7 @@ import { motion } from "motion/react"
 import { createContext, memo, useContext, useState, type ComponentType, type ReactNode } from "react"
 
 import { AnalyzingImage } from "@/components/loading-ui/analyzing-image"
+import { CreativityIcon } from "@/features/creativity-3d/creativity-icon"
 import { useMotionPreference } from "@/hooks/use-motion-preference"
 import { cn } from "@/lib/utils"
 import { AgentDashboardIcon } from "./agent-dashboard-icon"
@@ -62,6 +63,7 @@ const icons = {
   web: swap("web"),
   skill: swap("skill", "memory"),
   dashboard: accent(AgentDashboardIcon, "tool-dashboard"),
+  creativity: CreativityIcon,
   openmotion: accent(MotionProjectIcon, "tool-clapper"),
   memory: swap("memory"),
   compact: ({ className }: { className: string }) => <span aria-hidden className={className} data-tool-still="compact" />,

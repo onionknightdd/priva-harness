@@ -1,0 +1,69 @@
+"""Exercise the actual expression graph after FCStd and STEP round trips."""
+import math
+import os
+from pathlib import Path
+import sys
+import traceback
+import uuid
+
+sys.path.insert(0, "/opt/creativity")
+import FreeCAD as App
+import Part
+import cad
+
+
+def exercise(count):
+    holes = [dict(id=str(uuid.uuid4()), name=f"Hole {i+1}", x=5 + (i % 8) * 10, y=5 + (i // 8) * 10,
+                  diameter=4, group="linked" if i != 1 else "detached") for i in range(count)]
+    if count >= 2:
+        holes[0]["name"] = holes[1]["name"] = "安装孔"
+    if count > 2:
+        holes[2]["name"] = "Cutters"
+    plate = dict(length=80, width=80, height=4, holes=holes)
+    preferences = App.ParamGet("User parameter:BaseApp/Preferences/Document")
+    duplicate_labels = preferences.GetBool("DuplicateLabels", False)
+    doc = cad.build(plate)
+    assert preferences.GetBool("DuplicateLabels", False) == duplicate_labels
+    result = cad.execute(dict(action="build", design=plate))
+    assert result["checks"]["faces"] == count + 6
+    assert len([o for o in doc.Objects if o.TypeId == "Part::Cut"]) == min(1, count)
+    App.closeDocument(doc.Name)
+    doc = App.openDocument(str(cad.OUTPUT / "source.FCStd"))
+    shape = cad.get_shape(doc)
+    assert cad.plate_from_document(doc, shape, plate) == plate
+    assert math.isclose(shape.Volume, 80 * 80 * 4 - count * math.pi * 4 * 4)
+    if holes:
+        doc.Dimensions.Diameter1 = 5
+        for hole in holes:
+            if hole["group"] == "linked":
+                hole["diameter"] = 5
+    doc.Dimensions.PlateLength = plate["length"] = 85
+    doc.recompute()
+    shape = cad.get_shape(doc)
+    cad.check_plate(cad.validate(shape), plate)
+    assert cad.plate_from_document(doc, shape, plate) == plate
+    step = str(cad.OUTPUT / "changed.step")
+    shape.exportStep(step)
+    cad.check_plate(cad.validate(Part.read(step)), plate)
+    if count > 1:
+        original = doc.Cutters.Links
+        for links in (original[:1], original[::-1], [original[0]] * count):
+            doc.Cutters.Links = links
+            assert cad.plate_from_document(doc, shape, plate) is None
+        doc.Cutters.Links = original
+        original[1].FeatureId = original[0].FeatureId
+        assert cad.plate_from_document(doc, shape, plate) is None
+        original[1].FeatureId = holes[1]["id"]
+        doc.Cutters.Placement = App.Placement(App.Vector(1, 0, 0), App.Rotation())
+        assert cad.plate_from_document(doc, shape, plate) is None
+    App.closeDocument(doc.Name)
+
+
+try:
+    for n in (0, 1, 2, 64):
+        exercise(n)
+    Path(os.environ["HOME"], "verified").touch()
+    os._exit(0)
+except Exception:
+    traceback.print_exc()
+    os._exit(1)

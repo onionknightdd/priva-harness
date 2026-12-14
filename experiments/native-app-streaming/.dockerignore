@@ -1,0 +1,7 @@
+*
+!tests
+!tests/display.sh
+!tests/scene.py
+!tests/plate.FCMacro
+!tests/gui.FCMacro
+!tests/preview.py

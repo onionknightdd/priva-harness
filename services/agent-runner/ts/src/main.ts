@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { readComputerConfig } from './computer-config.js'
+import { readComputerConfig, streamOrigins } from './computer-config.js'
 
 import { AgentApiService } from './harness/agent-api/agent-api-service.js'
 import { AgentHarness } from './harness/agent-harness.js'
@@ -48,6 +48,7 @@ import {
   resolveRuntimeHome,
   RUNTIME_HOME_ENV,
 } from './runtime-config.js'
+import { WorkerClient } from './infrastructure/creativity-3d/worker-client.js'
 import { StudioGateway } from './infrastructure/motion/studio-gateway.js'
 import { buildHttpServer } from './transport/http/server.js'
 import { errorMessage } from './core/util/errors.js'
@@ -160,6 +161,8 @@ export async function startServer(): Promise<void> {
     cacheDirectory: join(runtimeConfig.runtimeHome, 'pointcloud-cache'), assets: modelAssets, files: fileSystem,
   })
   const server = buildHttpServer({
+    streamOrigins: computer?.allowedOrigins ?? streamOrigins(process.env),
+    creativity: new WorkerClient(process.env['PRIVA_3D_ROOT'] ?? '/run/priva-3d'),
     motion: new StudioGateway(),
     ...(computer === undefined ? {} : { computer }),
     resourceService,

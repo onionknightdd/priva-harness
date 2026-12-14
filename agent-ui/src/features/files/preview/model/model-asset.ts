@@ -71,6 +71,10 @@ export async function readModelResponse(response: Response, signal: AbortSignal,
     if (result.byteLength > maxBytes) throw new Error("Model resource exceeds the preview memory budget")
     return result
   }
+  // Content-Length may describe compressed transfer bytes. Only allocate the
+  // final buffer up front for unencoded bodies and handle mismatches below.
+  const sized = length && Number.isSafeInteger(length) && length > 0 && !response.headers.has("Content-Encoding")
+    ? new Uint8Array(length) : undefined
   const chunks: Uint8Array[] = []
   let loaded = 0
   try {
@@ -80,13 +84,18 @@ export async function readModelResponse(response: Response, signal: AbortSignal,
       if (done) break
       loaded += value.byteLength
       if (loaded > maxBytes) throw new Error("Model resource exceeds the preview memory budget")
-      chunks.push(value)
+      if (sized && loaded <= sized.byteLength) sized.set(value, loaded - value.byteLength)
+      else {
+        if (sized && !chunks.length) chunks.push(sized.subarray(0, loaded - value.byteLength))
+        chunks.push(value)
+      }
       onProgress?.({ phase: "download", loaded, total: length })
     }
   } catch (error) {
     await reader.cancel().catch(() => undefined)
     throw error
   } finally { reader.releaseLock() }
+  if (sized && !chunks.length) return loaded === sized.length ? sized.buffer : sized.buffer.slice(0, loaded)
   const result = new Uint8Array(loaded)
   let offset = 0
   for (const chunk of chunks) { result.set(chunk, offset); offset += chunk.byteLength }
@@ -102,7 +111,6 @@ export async function hashModelBytes(data: ArrayBuffer) {
 export class ModelAssetResolver {
   readonly virtualBase = "https://model-resource.invalid/root/"
   private readonly resources = new Map<string, Promise<{ bytes: ArrayBuffer; blobUrl: string; hash: string }>>()
-  private mainHash = ""
   private allocatedBytes = 0
   private disposed = false
 
@@ -111,7 +119,6 @@ export class ModelAssetResolver {
   async readMain() {
     const data = await readModelResponse(await fetch(this.options.url, { signal: this.options.signal }), this.options.signal, this.options.onProgress)
     this.allocatedBytes = data.byteLength
-    this.mainHash = await hashModelBytes(data)
     return data
   }
 
@@ -154,9 +161,9 @@ export class ModelAssetResolver {
     }
   }
 
-  async revision() {
+  async revision(mainHash: string) {
     const entries = await Promise.all([...this.resources].map(async ([path, resource]) => [path, (await resource).hash]))
-    const manifest = JSON.stringify([this.mainHash, entries.sort((a, b) => a[0].localeCompare(b[0]))])
+    const manifest = JSON.stringify([mainHash, entries.sort((a, b) => a[0].localeCompare(b[0]))])
     return hashModelBytes(new TextEncoder().encode(manifest).buffer)
   }
 

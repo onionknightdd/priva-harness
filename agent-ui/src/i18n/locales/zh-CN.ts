@@ -1,7 +1,9 @@
+import { creativityZh } from "./creativity"
 import { resourcesZh } from "./resources"
 import { modelZhCN } from "./model"
 
 export const zhCN = {
+  creativity: creativityZh,
   whiteboard: {
     loading: "正在加载白板…",
     loadFailed: "白板加载失败，请刷新页面后重试。",

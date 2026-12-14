@@ -1,43 +1,44 @@
-import { Box3, BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Vector3 } from "three"
-import type { CadNode, CadResult } from "./model-cad-types"
+import { BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshStandardMaterial } from "three"
+import type { CadInput, CadNode } from "./model-cad-types"
+import type { CadGeometry } from "./model-cad-geometry"
+import { ModelDecoder } from "./model-decoder"
 import type { ModelVector } from "./model-types"
-import { throwIfModelAborted } from "./model-types"
 
-export function buildCadModel(result: CadResult): { root: Group; origin: ModelVector } {
-  if (!result.success || !result.meshes.length) throw new Error("CAD model contains no displayable surfaces")
-  const bounds = new Box3()
-  const point = new Vector3()
-  for (const mesh of result.meshes) {
-    const positions = mesh.attributes.position.array
-    for (let i = 0; i < positions.length; i += 3) {
-      point.set(positions[i], positions[i + 1], positions[i + 2])
-      if (![point.x, point.y, point.z].every(Number.isFinite)) throw new Error("Invalid CAD vertex")
-      bounds.expandByPoint(point)
-    }
-  }
-  const origin = bounds.getCenter(new Vector3()).toArray() as ModelVector
+export function buildCadModel(result: CadGeometry): { root: Group; origin: ModelVector } {
   const objects = result.meshes.map((source) => {
     const geometry = new BufferGeometry()
-    // OCCT returns JS doubles. Subtract the origin before allocating Float32 GPU buffers.
-    const positions = source.attributes.position.array.map((value, index) => value - origin[index % 3])
-    geometry.setAttribute("position", new Float32BufferAttribute(positions, 3))
-    geometry.setIndex(source.index.array)
-    if (source.attributes.normal) geometry.setAttribute("normal", new Float32BufferAttribute(source.attributes.normal.array, 3))
+    geometry.setAttribute("position", new BufferAttribute(source.position, 3))
+    geometry.setIndex(new BufferAttribute(source.index, 1))
+    if (source.normal) geometry.setAttribute("normal", new BufferAttribute(source.normal, 3))
     else geometry.computeVertexNormals()
-    const base = new MeshStandardMaterial({ color: source.color ? new Color().fromArray(source.color) : 0xb5bac4, metalness: 0.05, roughness: 0.65 })
-    const materials = [base]
-    for (const face of source.brep_faces ?? []) {
-      let materialIndex = 0
-      if (face.color) {
-        materialIndex = materials.length
-        materials.push(new MeshStandardMaterial({ color: new Color().fromArray(face.color), metalness: 0.05, roughness: 0.65 }))
+    const materials: MeshStandardMaterial[] = []
+    const palette = new Map<string, number>()
+    function surface(rgb?: number[] | null) {
+      const color = rgb ? new Color().fromArray(rgb) : new Color(0xb5bac4)
+      const key = color.toArray().join(",")
+      let index = palette.get(key)
+      if (index === undefined) {
+        index = materials.length
+        materials.push(new MeshStandardMaterial({ color, metalness: 0.05, roughness: 0.65 }))
+        palette.set(key, index)
       }
-      geometry.addGroup(face.first * 3, (face.last - face.first + 1) * 3, materialIndex)
+      return index
     }
-    if (!geometry.groups.length) geometry.addGroup(0, source.index.array.length, 0)
+    const base = surface(source.color)
+    // Merge only adjacent draw calls. The original indices and B-rep face ranges
+    // remain unchanged for picking, measurements and feature associations.
+    for (const face of source.faces) {
+      const index = face.color ? surface(face.color) : base
+      const start = face.first * 3
+      const count = (face.last - face.first + 1) * 3
+      const last = geometry.groups.at(-1)
+      if (last && last.materialIndex === index && last.start + last.count === start) last.count += count
+      else geometry.addGroup(start, count, index)
+    }
+    if (!geometry.groups.length) geometry.addGroup(0, source.index.length, base)
     const mesh = new Mesh(geometry, materials)
     mesh.name = source.name
-    mesh.userData.cadFaces = source.brep_faces
+    mesh.userData.cadFaces = source.faces
     return mesh
   })
   const build = (node: CadNode): Group => {
@@ -50,23 +51,16 @@ export function buildCadModel(result: CadResult): { root: Group; origin: ModelVe
     for (const child of node.children) group.add(build(child))
     return group
   }
-  return { root: build(result.root), origin }
+  return { root: build(result.root), origin: result.origin }
 }
 
-export async function parseCadInWorker(data: ArrayBuffer, format: "step" | "iges", signal: AbortSignal): Promise<CadResult> {
-  throwIfModelAborted(signal)
-  const worker = new Worker(new URL("./model-cad.worker.ts", import.meta.url), { type: "module" })
-  return new Promise((resolve, reject) => {
-    const cleanup = () => { worker.terminate(); signal.removeEventListener("abort", abort) }
-    const abort = () => { cleanup(); reject(signal.reason ?? new DOMException("CAD import cancelled", "AbortError")) }
-    signal.addEventListener("abort", abort, { once: true })
-    worker.onerror = (event) => { cleanup(); reject(new Error(event.message || "CAD worker failed")) }
-    worker.onmessage = (event: MessageEvent<{ result?: CadResult; error?: string }>) => {
-      cleanup()
-      if (event.data.result) resolve(event.data.result)
-      else reject(new Error(event.data.error ?? "CAD import failed"))
-    }
-    const wasmUrl = new URL(`${import.meta.env.BASE_URL}model-codecs/occt-import-js.wasm`, location.href).href
-    worker.postMessage({ data, format, wasmUrl }, [data])
-  })
+export function createCadDecoder() {
+  return new ModelDecoder<CadInput, CadGeometry>(() => new Worker(new URL("./model-cad.worker.ts", import.meta.url), { type: "module" }))
+}
+
+export async function parseCadInWorker(data: ArrayBuffer, format: "step" | "iges", signal: AbortSignal, shared?: ReturnType<typeof createCadDecoder>) {
+  const decoder = shared ?? createCadDecoder()
+  const wasmUrl = new URL(`${import.meta.env.BASE_URL}model-codecs/occt-import-js.wasm`, location.href).href
+  try { return await decoder.decode({ data, format, wasmUrl }, signal) }
+  finally { if (!shared) decoder.dispose() }
 }

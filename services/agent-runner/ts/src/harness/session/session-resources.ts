@@ -5,6 +5,8 @@ import type { SessionRef } from '../../core/contract/agent-provider.js'
 import { SessionError } from '../../core/resource/session.js'
 import { whiteboardSessionIdSchema } from '../../core/resource/whiteboard.js'
 import { hasErrorCode } from '../../core/util/errors.js'
+import type { CreativityService } from '../creativity-3d/creativity-service.js'
+import { catalog, projectDirectory } from '../creativity-3d/project.js'
 import type { MotionService } from '../motion/motion-service.js'
 import { checkDirectory, motionDirectory, projectNames } from '../motion/workspace.js'
 import { WhiteboardService } from '../whiteboard/whiteboard-service.js'
@@ -12,6 +14,7 @@ import { WhiteboardService } from '../whiteboard/whiteboard-service.js'
 interface Scope {
   cwd: string
   video: string
+  studio: string
   boards: string
 }
 
@@ -23,6 +26,7 @@ async function scopeFor(ref: SessionRef, cwd: string | null): Promise<Scope | un
   catch (error) { if (hasErrorCode(error, 'ENOENT')) return; throw error }
   return {
     cwd: root,
+    studio: projectDirectory({ cwd: root, sessionId: ref.id, provider: ref.provider }, root),
     video: motionDirectory({ cwd: root, sessionId: ref.id, provider: ref.provider }, root),
     boards: join(root, '.whiteboard', ref.id),
   }
@@ -42,9 +46,11 @@ async function pruneEmpty(directory: string, root: string) {
 export class SessionResources {
   readonly boards = new WhiteboardService()
   motion?: MotionService
+  creativity?: CreativityService
   private readonly deleting = new Set<string>()
 
   private async inventory(ref: SessionRef, scope: Scope | undefined, shared: () => Promise<boolean>) {
+    const designs = scope ? await catalog(scope.cwd, scope.studio) : []
     const hasVideo = scope && await checkDirectory(scope.cwd, scope.video)
     const projects = hasVideo ? await projectNames(scope.video) : []
     const videoData = !!hasVideo && (projects.length > 0 || (await readdir(scope.video)).some(name => name !== 'projects.json'))
@@ -53,13 +59,14 @@ export class SessionResources {
     // still addressable by a second provider with the very same native id.
     const sharedBoards = files.length > 0 && await shared()
     const boards = scope && !sharedBoards ? files.map(file => relative(scope.boards, file.path)) : []
-    const revision = createHash('sha256').update(JSON.stringify([ref, scope?.cwd, projects, videoData, boards, sharedBoards])).digest('hex')
-    return { revision, projects, videoData, boards, sharedBoards }
+    const revision = createHash('sha256').update(JSON.stringify([ref, scope?.cwd, projects, videoData, designs, boards, sharedBoards])).digest('hex')
+    return { revision, projects, videoData, designs, boards, sharedBoards }
   }
 
   async preview(ref: SessionRef, cwd: string | null, shared: () => Promise<boolean>) {
     const scope = await scopeFor(ref, cwd)
     if (scope) this.motion?.checkIdle(scope.video)
+    if (scope) this.creativity?.checkIdle(scope.studio)
     return await this.inventory(ref, scope, shared)
   }
 
@@ -70,10 +77,11 @@ export class SessionResources {
     this.deleting.add(key)
     try {
       const before = await this.inventory(ref, scope, shared)
-      if (confirmation !== undefined && before.revision !== confirmation) {
+      if ((before.designs.length > 0 || confirmation !== undefined) && before.revision !== confirmation) {
         throw new SessionError('session-busy', 'Session resources changed. Review them again before deleting.')
       }
       if (!scope) return await removeNative()
+      this.creativity?.retire(scope.studio)
       this.boards.freeze(scope.boards)
       await this.motion?.retire(scope.video)
       const current = await this.inventory(ref, scope, shared)
@@ -88,6 +96,7 @@ export class SessionResources {
         // Only move the private project roots and listed board files. Relative
         // names from a catalog or a browser are never used as delete targets.
         if (await checkDirectory(scope.cwd, scope.video)) await stage(scope.video)
+        if (await checkDirectory(scope.cwd, scope.studio)) await stage(scope.studio)
         for (const name of current.boards) {
           const path = join(scope.boards, name)
           if (!await checkDirectory(scope.cwd, dirname(path)) || !(await lstat(path)).isFile()) {
@@ -101,8 +110,8 @@ export class SessionResources {
         throw error
       }
       for (const entry of staged) {
-        await rm(entry.temporary, { recursive: entry.path === scope.video, force: true, maxRetries: 3 })
-        if (entry.path !== scope.video) {
+        await rm(entry.temporary, { recursive: entry.path === scope.video || entry.path === scope.studio, force: true, maxRetries: 3 })
+        if (entry.path !== scope.video && entry.path !== scope.studio) {
           this.boards.forget(entry.path)
           await pruneEmpty(dirname(entry.path), scope.boards)
         }
@@ -112,6 +121,7 @@ export class SessionResources {
       if (scope) {
         this.boards.unfreeze(scope.boards)
         this.motion?.release(scope.video)
+        this.creativity?.release(scope.studio)
       }
     }
   }

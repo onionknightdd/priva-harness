@@ -13,6 +13,10 @@ export function motionProjectId(value: unknown): string | undefined {
   return typeof value.projectId === "string" && uuid.test(value.projectId) ? value.projectId : undefined
 }
 
+export function isDesignPreview(name: string) {
+  return /^(?:mcp__creativity_3d__)?creativity_3d_open_preview$/i.test(name)
+}
+
 export function createMotionNavigation() {
   return createPreviewNavigation(isMotionPreview, motionProjectId)
 }

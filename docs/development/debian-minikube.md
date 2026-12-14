@@ -531,6 +531,34 @@ minikube 的内存。本机 7 GiB 节点同时运行其他服务、Xfce 和 GNOM
 Runner Pod 再执行 ESLint 曾触及节点内存上限并导致 API/画面连接超时；停止该检查进程
 后服务恢复。此现象不应通过重启整个集群或修改无关工作负载来掩盖。
 
+<a id="creativity-worker"></a>
+
+### 3D Creativity 工作容器
+
+[3D 工作台](../architecture/creativity-3d.md)使用独立的 Debian 13 镜像运行 Blender 和 FreeCAD。常规文件浏览、已保存的预览和已有产物不依赖这个容器。宿主机不需要安装两套图形软件。
+
+```text
+Browser -> UI proxy -> Runner :8001 ----- existing Computer display
+                        |
+       /data/workspace  +-- /run/priva-3d/worker.sock --> creativity-worker
+       (Runner only)    +-- /run/priva-3d/<id>/...   <-- private RFB
+                                                          |
+                                                 Xvfb :100 + one app
+```
+
+- 在独立的 Linux Docker 环境按[仓库说明](../../AGENTS.md)构建两张镜像，先运行 `bash services/creativity-worker/tests/probe.sh`。需要启用 Landlock ABI 6 或更新版本的 Linux 内核。若宿主机或运行时禁止必需的系统调用，容器会失败退出，查看 `creativity-worker` 日志排查。不要通过特权容器或挂载现有 X11 插槽绕过。
+- `bash deploy/agent-runner/dev.sh build` 按节点架构顺序构建两张镜像。确认节点有资源后，`bash deploy/agent-runner/dev.sh deploy` 导入镜像并更新开发 Deployment。代码同步只更新 Runner，修改图形工作容器需要重建镜像。首次升级需迁移至包含两个容器的 Pod 规格，无需转换工作目录中的已有文件。
+- `PRIVA_3D_ROOT=/run/priva-3d` 指向 Pod 私有的共享临时卷。Worker 使用 UID 1001、GID 1000，只挂载 1 GiB 通信卷、3 GiB 临时目录和 256 MiB 共享内存。Runner 使用 UID 1000。该容器不挂载数据 PVC、凭证或常规桌面，没有需要转发的服务端口。图形应用使用 Mesa 软件绘制和 CPU Cycles。浏览器连接须保留 Origin、Cookie、WebSocket Upgrade 与子协议，按需设置 `COMPUTER_ALLOWED_ORIGINS`。
+- 两个容器分别限制为 2 CPU 和 4 GiB，内存上限之和没有包含集群其他工作负载、构建器和文件缓存。不要在运行接近内存上限的集群的 Docker 虚拟机内并发构建镜像、跑图形测试或重建依赖。开发机实测共享 8 GiB Docker 虚拟机在此类并发负载下发生过 OOM。可把构建和验证放到另一台临时虚拟机，按顺序执行。观察实际资源占用后再安排更新。
+- 进入 Workspace 的 3D 标签，选择工作目录并打开 Pocket 01，分别在 Studio 和 CAD 中打开原生窗口检查连接。以只读状态进入，点「接手」后才能操控。AI 入口需在对话的插件菜单中启用 3D Creativity。工程文件保存在工作目录的 `.creativity-3d` 下。
+
+```bash
+kubectl --context minikube -n priva-harness-dev get pods -l app=priva-harness-runner
+kubectl --context minikube -n priva-harness-dev logs deployment/agent-runner -c creativity-worker --tail=30
+```
+
+本次部署验证使用了隔离的 Debian 13 ARM64 虚拟机和临时 K3s 集群。按本节清单装载测试镜像，Runner 的 `COMPUTER_ALLOWED_ORIGINS` 设为 `http://127.0.0.1:18463`，将 Service 的 8001 端口转到本地 18461。在 2/2 Ready 后执行[前端流程](../front-end-desgin.md#creativity-3d-workbench)。分别在 Blender 和 FreeCAD 接管时从 Runner 运行 `xwininfo -root -tree`，核对原桌面没有两个应用的窗口。空 PVC 的 Git 状态应为 `root: null`。这项验证没有更新日用 minikube 或调用远程模型。
+
 ### 3D 预览与点云转换（2026-11-04）
 
 普通模型在浏览器加载；STEP/IGES 使用本地 OCCT WASM Worker。大点云使用

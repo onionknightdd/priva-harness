@@ -14,6 +14,7 @@ import {
   MenuTrigger,
 } from "@/components/animate-ui/components/base/menu"
 import { InputGroupButton } from "@/components/ui/input-group"
+import { CreativityIcon } from "@/features/creativity-3d/creativity-icon"
 import { cn } from "@/lib/utils"
 import { MotionProjectIcon } from "./motion-project-icon"
 
@@ -27,11 +28,15 @@ export function ComposerAttachMenu({
   pluginChangePending = false,
   onComputerUseEnabledChange,
   motionEnabled = false,
+  creativityEnabled = false,
   onMotionEnabledChange,
+  onCreativityEnabledChange,
 }: {
   onFilesSelected: (files: File[]) => void
   motionEnabled?: boolean
+  creativityEnabled?: boolean
   onMotionEnabledChange?: (active: boolean) => void
+  onCreativityEnabledChange?: (active: boolean) => void
   computerUseEnabled?: boolean
   /** The runner has not confirmed the last plugin change yet. */
   pluginChangePending?: boolean
@@ -112,6 +117,14 @@ export function ComposerAttachMenu({
                   <MonitorIcon />
                   {t("agentMessage.computerUsePlugin")}
                 </MenuCheckboxItem>
+                {onCreativityEnabledChange && <MenuCheckboxItem
+                  checked={creativityEnabled}
+                  disabled={pluginChangePending}
+                  onCheckedChange={onCreativityEnabledChange}
+                >
+                  <CreativityIcon />
+                  {t("creativity.title")}
+                </MenuCheckboxItem>}
                 {onMotionEnabledChange && <MenuCheckboxItem
                   checked={motionEnabled}
                   disabled={pluginChangePending}

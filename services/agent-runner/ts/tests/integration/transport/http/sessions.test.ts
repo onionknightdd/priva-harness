@@ -329,6 +329,42 @@ describe('/api/sandbox/agent/sessions', () => {
     expect(stored).toEqual({ recap: 'Did the thing', turns: 2 })
   })
 
+  it('links sent 3D selections to one session and only deletes its own 3D projects after an up-to-date review', async () => {
+    const session = { provider: 'claude', sessionId: 'claude-1', cwd: testRoot }
+    const home = { provider: 'standalone', cwd: testRoot }
+    const ref = { provider: 'claude', id: session.sessionId } as const
+    const call = (bound: object, name: string, args: object, mcp = false) => server.inject({
+      method: 'POST', url: '/api/sandbox/creativity-3d/call', payload: { session: bound, name, args, ...(mcp && { source: 'mcp' }) },
+    })
+    await writeFile(join(testRoot, 'unit.stl'), 'solid part\nendsolid part\n')
+    const input = { sourcePath: 'unit.stl', requestId: 'import', title: 'Model', target: 'viewer', unit: 'mm' }
+    const imported = await call(home, 'import_asset', input)
+    expect(imported.statusCode).toBe(200)
+    const { projectId, versionId } = imported.json<{ projectId: string; versionId: string }>()
+    const model = (await call(home, 'get_project', { projectId })).json<{
+      head: { sources: [{ id: string; preview: { digest: string } }] }
+    }>().head.sources[0]
+    const selection = { projectId, versionId, revision: 1, sourceId: model.id, previewDigest: model.preview.digest }
+    expect((await call(session, 'get_project', { projectId }, true)).statusCode).toBe(404)
+    const marker = '[3D Creativity] ' + JSON.stringify({ ...selection, title: 'Wrong title', label: 'Test', directory: testRoot })
+    await sessionService.recordCreativityReferences(ref, marker + '\n\n' + marker)
+    expect(await sessionService.creativityReferences(ref)).toEqual([{ projectId, title: 'Model', directory: await realpath(testRoot) }])
+    expect((await call(session, 'inspect_selection', selection, true)).json()).toMatchObject({ sourceId: model.id, unit: 'mm' })
+    expect((await call({ ...session, provider: 'pi' }, 'get_project', { projectId }, true)).statusCode).toBe(404)
+    expect((await call(session, 'import_asset', { ...input, title: 'Owned' })).statusCode).toBe(200)
+    const first = await sessionService.deletionPreview(ref.provider, ref.id)
+    expect(first).toMatchObject({ designs: [{ title: 'Owned' }], designReferences: ['Model'] })
+    await expect(sessionService.delete(ref.provider, ref.id)).rejects.toThrow()
+    await call(session, 'create_project', { title: 'Later', template: 'blank', requestId: 'second' })
+    await expect(sessionService.delete(ref.provider, ref.id, first.revision)).rejects.toThrow('changed')
+    const latest = await sessionService.deletionPreview(ref.provider, ref.id)
+    expect(latest.designs).toHaveLength(2)
+    await sessionService.delete(ref.provider, ref.id, latest.revision)
+    await expect(stat(join(testRoot, '.creativity-3d/claude/claude-1'))).rejects.toMatchObject({ code: 'ENOENT' })
+    expect((await call(home, 'inspect_selection', selection)).statusCode).toBe(200)
+    expect(await readFile(join(testRoot, 'unit.stl'), 'utf8')).toContain('solid part')
+  })
+
   it('confirms the server inventory, rejects stale reviews and deletes only session-owned resources', async () => {
     const url = '/api/sandbox/agent/sessions/claude-1'
     const video = join(testRoot, '.motion/claude/claude-1')
