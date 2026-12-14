@@ -13,7 +13,7 @@ import { EASE_OUT } from "@/lib/ease"
 import { cn } from "@/lib/utils"
 
 import { PreviewCursor } from "../preview/preview-cursor"
-import { OfficeChangeMark } from "../office-preview/office-feedback"
+import { OfficeChangeMarks } from "../office-preview/office-feedback"
 import type { OfficeChanges } from "../office-preview/office-view"
 import { useFileAssist } from "../element-assist/file-assist-provider"
 import type { OfficeAssistSurface, OfficeElementBox, OfficeElementTarget } from "./office-assist.types"
@@ -319,7 +319,7 @@ export function OfficeAssistOverlay({ fileId, containerRef, surface, changes }: 
     return pointer && pointer.x >= bounds.left && pointer.x <= bounds.right && pointer.y >= bounds.top && pointer.y <= bounds.bottom
   }) ?? targetBoxes[0]
   const anchor = enabled && anchorBox ? axisBounds(anchorBox.box) : null
-  const style = (box: ProjectedBox): React.CSSProperties => ({
+  const style = (box: ProjectedBox) => ({
     left: box.left - (host?.left ?? 0), top: box.top - (host?.top ?? 0), width: box.width, height: box.height,
     transform: box.rotation ? `rotate(${box.rotation}deg)` : undefined,
   })
@@ -332,12 +332,10 @@ export function OfficeAssistOverlay({ fileId, containerRef, surface, changes }: 
     <>
       <PreviewCursor targetRef={containerRef} enabled={enabled} />
       <div ref={hostRef} className="pointer-events-none absolute inset-0 overflow-hidden" data-office-assist-overlay data-projection={projection}>
-        <AnimatePresence>
-          {changes?.regions.map((mark, index) => {
-            const box = visible({ boxes: [mark.box] })[0]?.box
-            return box && <OfficeChangeMark key={index} mark={mark} style={style(box)} />
-          })}
-        </AnimatePresence>
+        <OfficeChangeMarks marks={changes?.regions.flatMap((mark, index) => {
+          const box = visible({ boxes: [mark.box] })[0]?.box
+          return box ? [{ id: index, mark, style: style(box) }] : []
+        })} />
         <AnimatePresence>
           {saved.flatMap(({ annotation }) => {
             return visible(annotation).map(({ box, index }) => (

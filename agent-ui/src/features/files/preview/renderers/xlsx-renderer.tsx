@@ -9,7 +9,7 @@ import { SelectionActionsPopover } from "@/components/primitives/selection-actio
 import { usePreviewSelection } from "@/features/files/selection"
 import { useOfficeSelection } from "../../office-preview/use-office-selection"
 import type { OfficeLayer } from "../../office-preview/office-view"
-import { OfficeChangeMark } from "../../office-preview/office-feedback"
+import { OfficeChangeMarks } from "../../office-preview/office-feedback"
 import { AnnotationPin } from "@/features/annotations/annotation-bar"
 import { createPinLayout } from "@/features/annotations/use-annotation-view"
 import { useFileAssist } from "../../element-assist/file-assist-provider"
@@ -522,17 +522,15 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source, layer }: {
           transition={{ duration: reduceMotion || layer?.staging ? 0 : 0.2, ease: EASE_OUT }}
         />
         <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-          <AnimatePresence key={sheetIndex}>
-            {layer?.changes?.cells.get(sheetNames[sheetIndex])?.flatMap((mark, index) => {
-              const viewer = viewerRef.current
-              const host = hoverHostRef.current
-              if (!viewer || !host || loading || error) return []
-              const target = xlsxHoverTarget(mark, worksheetRef.current, { width: host.clientWidth, height: host.clientHeight },
-                viewer.getViewportOffset(), address => viewer.getCellViewportRect(address))
-              return target?.rects.map((rect, fragment) => <OfficeChangeMark key={index + ":" + fragment} mark={mark}
-                style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }} />) ?? []
-            })}
-          </AnimatePresence>
+          <OfficeChangeMarks key={sheetIndex} marks={layer?.changes?.cells.get(sheetNames[sheetIndex])?.flatMap((mark, index) => {
+            const viewer = viewerRef.current
+            const host = hoverHostRef.current
+            if (!viewer || !host || loading || error) return []
+            const target = xlsxHoverTarget(mark, worksheetRef.current, { width: host.clientWidth, height: host.clientHeight },
+              viewer.getViewportOffset(), address => viewer.getCellViewportRect(address))
+            return target?.rects.map((rect, fragment) => ({ id: index + ":" + fragment, mark,
+              style: { left: rect.x, top: rect.y, width: rect.width, height: rect.height } })) ?? []
+          })} />
           <AnimatePresence>
             {!loading && !error && hoverTarget && !address.split(", ").includes(hoverTarget.address) && hoverTarget.rects.map((rect, index) => (
               <motion.div key={index}

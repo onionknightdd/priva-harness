@@ -47,6 +47,32 @@ const position = () => page.evaluate(() => {
     Array.from(root.querySelectorAll("div")).find(node => getComputedStyle(node).overflowY === "auto")
   return { x: viewport.scrollLeft, y: viewport.scrollTop, width: canvas.getBoundingClientRect().width }
 })
+// Seek the real animation so the checks and optional screenshots don't depend on frame rate.
+async function checkSweep(ext) {
+  const highlight = await page.waitForSelector("[data-office-change] .office-change-highlight")
+  const frames = await highlight.evaluate(element => {
+    const animations = element.getAnimations({ subtree: true })
+    const sweep = animations.find(animation => animation.animationName === "office-change-sweep")
+    if (sweep?.playState !== "running") throw new Error("Expected a running gradient sweep")
+    const gradient = getComputedStyle(element, "::before").backgroundImage
+    const sample = progress => {
+      for (const animation of animations) {
+        animation.pause()
+        animation.currentTime = animation.effect.getTiming().duration * progress
+      }
+      const transform = new DOMMatrix(getComputedStyle(element, "::before").transform)
+      return { x: transform.m41, y: transform.m42, clip: getComputedStyle(element).clipPath }
+    }
+    return { gradient, start: sample(0.15), middle: sample(0.5) }
+  })
+  assert.match(frames.gradient, /linear-gradient\(to (bottom right|right bottom)/)
+  assert.ok(frames.start.x < frames.middle.x && frames.middle.x < 0, "Sweep must advance to the right")
+  assert.ok(frames.start.y < frames.middle.y && frames.middle.y < 0, "Sweep must advance downwards")
+  assert.notEqual(frames.start.clip, frames.middle.clip, "The reveal must advance with the gradient")
+  if (process.env.OFFICE_SCREENSHOTS) await page.screenshot({ path: join(process.env.OFFICE_SCREENSHOTS, ext + "-sweep.png") })
+  await highlight.evaluate(element => element.getAnimations({ subtree: true }).forEach(animation => animation.finish()))
+  assert.equal(await highlight.evaluate(element => getComputedStyle(element).clipPath), "none")
+}
 try {
   process.env.AGENT_RUNNER_URL = await runner.listen({ host: "127.0.0.1", port: 0 })
   server = await createServer({ logLevel: "error", server: { host: "127.0.0.1", port },
@@ -59,6 +85,7 @@ try {
     if (message.type() === "error" && !message.text().includes("Failed to load resource")) console.error(message.text())
   })
   await page.setViewport({ width: 1200, height: 630 })
+  await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }])
   for (const [ext, fixture, part, oldText, newText] of [
     ["docx", docxFixture, "word/document.xml", "Hello Word preview", "Updated Word preview"],
     ["pptx", pptxFixture, "ppt/slides/slide1.xml", "Hello Office preview", "Updated slide"],
@@ -92,6 +119,7 @@ try {
     await rename(path + ".tmp", path)
     await until(version(after))
     await until("[data-office-change=updated]")
+    await checkSweep(ext)
     await pause(250)
     const restored = await position()
     console.log(ext, pos, restored, await page.$eval("[data-office-notice]", node => node.innerText))
@@ -131,7 +159,8 @@ try {
   const question = "[data-selection-action-input]"
   await until(question)
   await page.keyboard.type("Keep this draft")
-  const latest = revise("Updated title")
+  const latest = change(change(revise("Updated title"), "word/document.xml", "Table cell", "Updated cell"),
+    "word/document.xml", "中文表格", "更新表格")
   await writeFile(doc, revise("Intermediate title"))
   await until("[data-office-notice]")
   assert.match(await page.$eval("[data-office-notice]", node => node.textContent), /paused/)
@@ -145,6 +174,12 @@ try {
   await until(version(latest))
   await until("[data-office-change]")
   assert.match(await page.$eval("[data-office-change]", node => node.innerText), /#1/)
+  const delays = await page.$$eval(".office-change-highlight", elements => elements
+    .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+    .map(element => parseFloat(getComputedStyle(element, "::before").animationDelay)))
+  assert.equal(delays.length, 3)
+  assert.ok(delays[0] === 0 && delays[0] < delays[1] && delays[1] < delays[2] && delays[2] <= 0.3,
+    "Title and two table cells must reveal in reading order")
   console.log("DOCX protected draft and saved annotation, then matched the latest edit")
   await preview(doc)
   const previous = await page.$(version(latest))
@@ -225,6 +260,12 @@ try {
   await writeFile(book, newBook)
   await until(version(newBook))
   await until("[data-office-change]")
+  assert.deepEqual(await page.$eval(".office-change-highlight", element => ({
+    reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
+    reveal: getComputedStyle(element).animationName,
+    sweep: getComputedStyle(element, "::before").animationName,
+    clip: getComputedStyle(element).clipPath,
+  })), { reduced: true, reveal: "none", sweep: "none", clip: "none" })
   assert.equal(await page.$eval(".xlsx-preview input", node => node.value), "表格已更新")
   assert.match(await page.$eval("[data-office-notice]", node => node.textContent), /1 处变更/)
   if (process.env.OFFICE_SCREENSHOTS) await page.screenshot({ path: join(process.env.OFFICE_SCREENSHOTS, "mobile.png") })

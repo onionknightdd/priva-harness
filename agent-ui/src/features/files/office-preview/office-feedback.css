@@ -1,0 +1,34 @@
+@media (prefers-reduced-motion: no-preference) {
+  .office-change-highlight,
+  .office-change-label {
+    animation: office-change-reveal 500ms linear backwards;
+    animation-delay: inherit;
+  }
+
+  /* Move the gradient across the highlight without moving the annotation or
+     its rotated frame. The viewport spans 40% of the gradient on each axis. */
+  .office-change-highlight::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 250%;
+    height: 250%;
+    background: linear-gradient(to bottom right, transparent 40%, currentColor 49%,
+      color-mix(in srgb, var(--color-white) 40%, transparent) 54%, transparent 60%);
+    animation: office-change-sweep 500ms linear backwards;
+    animation-delay: inherit;
+  }
+}
+
+/* The leading edge travels 150% on both axes, reaching the far corner
+   two thirds of the way through the sweep. */
+@keyframes office-change-reveal {
+  from { clip-path: polygon(0 0, 0% 0, 0 0%); }
+  to { clip-path: polygon(0 0, 300% 0, 0 300%); }
+}
+
+@keyframes office-change-sweep {
+  from { transform: translate(-60%, -60%); }
+  to { transform: translate(0, 0); }
+}
