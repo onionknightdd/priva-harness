@@ -1,9 +1,7 @@
 import * as React from "react"
 import {
-  expandAllFeature,
   hotkeysCoreFeature,
   propMemoizationFeature,
-  searchFeature,
   selectionFeature,
   syncDataLoaderFeature,
   type ItemInstance,
@@ -27,6 +25,7 @@ import {
   isSameOrDescendantPath,
   type FileBrowserItem,
   type FileBrowserModel,
+  type FileTreeFilter,
 } from "../file-browser-data"
 import {
   FILE_TREE_ROW_HEIGHT,
@@ -41,6 +40,7 @@ import { FileTreeFolderIcon } from "./file-tree-folder-icon"
 import { FileTreeItemMenu } from "./file-tree-item-menu"
 import { FileTypeIcon } from "./file-type-icon"
 import { FileGitStatus } from "./file-git-status"
+import { EASE_OUT_CSS } from "@/lib/ease"
 import { TooltipHint } from "@/components/ui/tooltip"
 
 const FILE_TREE_INDENT = 20
@@ -271,18 +271,18 @@ const FileBrowserTreeRow = React.memo(function FileBrowserTreeRow({
           )}
         </span>
         {metadata !== undefined ? metadata : compact ? (
-          <span className="w-[clamp(2.25rem,15cqi,3rem)] shrink-0 overflow-hidden text-right text-[10px] leading-none whitespace-nowrap tabular-nums text-muted-foreground">
+          <span className="@max-[280px]/file-tree:hidden w-[clamp(2.25rem,15cqi,3rem)] shrink-0 overflow-hidden text-right text-[10px] leading-none whitespace-nowrap tabular-nums text-muted-foreground">
             {size}
           </span>
         ) : (
           <span className="flex min-w-0 shrink-0 items-center gap-[clamp(0.25rem,2cqi,0.75rem)] overflow-hidden">
-            <span className="w-[clamp(2.25rem,15cqi,3rem)] shrink-0 overflow-hidden text-right text-[10px] leading-none whitespace-nowrap tabular-nums text-muted-foreground">
+            <span className="@max-[280px]/file-tree:hidden w-[clamp(2.25rem,15cqi,3rem)] shrink-0 overflow-hidden text-right text-[10px] leading-none whitespace-nowrap tabular-nums text-muted-foreground">
               {size}
             </span>
             <TooltipHint content={fullModifiedAt}>
               <time
                 dateTime={modifiedDate?.toISOString()}
-                className="w-[clamp(3rem,22cqi,4rem)] shrink-0 overflow-hidden text-right text-[10px] leading-none whitespace-nowrap tabular-nums text-muted-foreground"
+                className="hidden @[360px]/file-tree:inline w-[clamp(3rem,22cqi,4rem)] shrink-0 overflow-hidden text-right text-[10px] leading-none whitespace-nowrap tabular-nums text-muted-foreground"
               >
                 {modifiedAt}
               </time>
@@ -320,7 +320,8 @@ export function FileBrowserTree({
   onUpload,
   onVisibleRowsChange,
   onFolderExpand,
-  query,
+  filter,
+  locateRequest,
   rootPath,
   selectedItemPath,
   rootIcon,
@@ -341,7 +342,8 @@ export function FileBrowserTree({
   onUpload?: (directory: string) => void
   onVisibleRowsChange?: () => void
   onFolderExpand?: (path: string) => void
-  query: string
+  filter?: FileTreeFilter | null
+  locateRequest?: { path: string; keyboard: boolean }
   rootPath: string
   selectedItemPath: string | null
   rootIcon?: React.ReactNode
@@ -349,20 +351,24 @@ export function FileBrowserTree({
   hideRootToggle?: boolean
 }) {
   const { t } = useTranslation()
-  const normalizedQuery = query.trim().toLocaleLowerCase()
-  const hasMatches = Object.values(model.items).some(
-    (item) =>
-      item.path !== FILE_BROWSER_ROOT_ID &&
-      isSameOrDescendantPath(item.path, rootPath) &&
-      item.name.toLocaleLowerCase().includes(normalizedQuery)
-  )
+  // A filter has its own expansion state. Leaving it restores the browsing
+  // tree even if the user expanded or collapsed folders in the results.
+  const [expanded, setExpanded] = React.useState(defaultExpanded ? [rootPath] : [])
+  const [filteredExpansion, setFilteredExpansion] = React.useState<{ filter: FileTreeFilter; paths: string[] }>()
+  const activeExpansion = filter
+    ? filteredExpansion?.filter === filter ? filteredExpansion.paths : filter.expanded
+    : expanded
   const containerRef = React.useRef<HTMLDivElement>(null)
   const revealRowRef = React.useRef<(itemId: string) => void>(() => undefined)
   const tree = useTree<FileBrowserItem>({
     // Keyboard focus can move to a row outside the rendered window.
     scrollToItem: (item) => revealRowRef.current(item.getId()),
+    state: { expandedItems: activeExpansion },
+    setExpandedItems: filter ? (update) => {
+      const paths = typeof update === "function" ? update(activeExpansion) : update
+      setFilteredExpansion({ filter, paths })
+    } : setExpanded,
     initialState: {
-      expandedItems: defaultExpanded ? [rootPath] : [],
       selectedItems: selectedItemPath ? [selectedItemPath] : [],
     },
     rootItemId: FILE_BROWSER_ROOT_ID,
@@ -373,7 +379,7 @@ export function FileBrowserTree({
       getChildren: (itemId) =>
         itemId === FILE_BROWSER_ROOT_ID
           ? [rootPath]
-          : model.childrenByPath[itemId] ?? [],
+          : (filter?.children ?? model.childrenByPath)[itemId] ?? [],
     },
     onPrimaryAction: (item) => {
       const shouldLoadDirectory = item.isFolder() && !item.isExpanded()
@@ -389,8 +395,6 @@ export function FileBrowserTree({
       syncDataLoaderFeature,
       selectionFeature,
       hotkeysCoreFeature,
-      searchFeature,
-      expandAllFeature,
       propMemoizationFeature,
     ],
   })
@@ -404,13 +408,14 @@ export function FileBrowserTree({
     () => {
       void expandedKey
       void model
+      void filter
       return flattenFileTree(tree.getRootItem().getChildren(), {
         isFolder: (item) => item.isFolder(),
         isExpanded: (item) => item.isExpanded(),
         getChildren: (item) => item.getChildren(),
       })
     },
-    [expandedKey, model, tree]
+    [expandedKey, filter, model, tree]
   )
   const rowIndexById = React.useMemo(
     () => new Map(rows.map((row, index) => [row.node.getId(), index])),
@@ -420,13 +425,19 @@ export function FileBrowserTree({
   // Opening or closing a folder inserts or removes one block of rows. Compare
   // the lists during render so the motion starts with the commit that changes
   // them; any other change (search, a refresh) is applied without motion.
-  const [previousRows, setPreviousRows] = React.useState(rows)
+  const [previous, setPrevious] = React.useState({ rows, model, filter, locateRequest })
   const [reveal, setReveal] = React.useState<FileTreeReveal | null>(null)
-  if (previousRows !== rows) {
-    const toggle = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  if (previous.rows !== rows) {
+    const previousRows = previous.rows
+    // A refresh can remove the data backing a row. Only a user collapse
+    // can keep those items mounted as the closing edge passes over them.
+    const removed = model !== previous.model && rows.length < previousRows.length
+    const toggle = removed || filter !== previous.filter || locateRequest !== previous.locateRequest ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      document.activeElement?.matches(":focus-visible")
       ? null
       : fileTreeToggle(previousRows, rows, (item) => item.getId())
-    setPreviousRows(rows)
+    setPrevious({ rows, model, filter, locateRequest })
     setReveal(
       toggle && {
         ...toggle,
@@ -468,6 +479,7 @@ export function FileBrowserTree({
 
   // The tree lives in a scroll surface owned by its host, possibly below other
   // content. `scrollMargin` is the list's offset inside that surface.
+  const noResults = filter && !filter.matches.size
   const [scrollElement, setScrollElement] = React.useState<HTMLElement | null>(
     null
   )
@@ -498,7 +510,7 @@ export function FileBrowserTree({
       observer.disconnect()
       scroller.removeEventListener("scroll", measure)
     }
-  }, [rows.length])
+  }, [noResults, rows.length])
 
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -609,11 +621,29 @@ export function FileBrowserTree({
 
   React.useLayoutEffect(() => {
     tree.rebuildTree()
-  }, [model, rootPath, tree])
+    const focused = tree.getState().focusedItem
+    if (focused && !rowIndexById.has(focused)) {
+      tree.getItemInstance(rootPath).setFocused()
+    }
+  }, [rootPath, rowIndexById, tree])
 
   React.useLayoutEffect(() => {
     onVisibleRowsChange?.()
-  }, [expandedKey, loadingDirectories, model, onVisibleRowsChange, query])
+  }, [expandedKey, filter, loadingDirectories, model, onVisibleRowsChange])
+
+  // A filter change alone must not reopen a branch the user had collapsed.
+  const revealSelection = React.useEffectEvent((path: string) => {
+    if (filter) return
+    expandAncestors(path)
+    const frame = requestAnimationFrame(() => revealRowRef.current(path))
+    return () => cancelAnimationFrame(frame)
+  })
+
+  function expandAncestors(path: string) {
+    const ancestors = getFileBrowserAncestorPaths(model.items, path, rootPath)
+    const missing = ancestors.filter((id) => model.items[id] && !tree.getItemInstance(id).isExpanded())
+    if (missing.length) tree.applySubStateUpdate("expandedItems", (paths) => [...paths, ...missing])
+  }
 
   React.useEffect(() => {
     if (
@@ -632,43 +662,46 @@ export function FileBrowserTree({
       tree.setSelectedItems([selectedItemPath])
     }
 
-    getFileBrowserAncestorPaths(
-      model.items,
-      selectedItemPath,
-      rootPath
-    )
-      .filter((path) => Boolean(model.items[path]))
-      .forEach((path) => {
-        const ancestor = tree.getItemInstance(path)
-        if (!ancestor.isExpanded()) {
-          ancestor.expand()
-        }
-      })
-
-    // The ancestors expanded above reach the flat list on the next render.
-    const frame = window.requestAnimationFrame(() => {
-      revealRowRef.current(selectedItemPath)
-    })
-    return () => window.cancelAnimationFrame(frame)
+    return revealSelection(selectedItemPath)
   }, [model, rootPath, selectedItemPath, tree])
 
-  React.useEffect(() => {
-    if (normalizedQuery) {
-      tree.setSearch(normalizedQuery)
-      void tree.expandAll()
-      return
+  const revealTarget = React.useEffectEvent(({ path, keyboard }: { path: string; keyboard: boolean }) => {
+    expandAncestors(path)
+    const item = tree.getItemInstance(path)
+    item.setFocused()
+    let highlight: Animation | undefined
+    const frame = requestAnimationFrame(() => {
+      revealRowRef.current(path)
+      const element = item.getElement()
+      if (!element) return
+      if (keyboard) element.focus({ preventScroll: true })
+      else if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        highlight = resolveFileTreeHighlightElement(element)?.animate(
+          [
+            { boxShadow: "inset 0 0 0 32px color-mix(in oklab, var(--primary) 18%, transparent)" },
+            { boxShadow: "inset 0 0 0 32px transparent" },
+          ],
+          { duration: 240, easing: EASE_OUT_CSS }
+        )
+      }
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      highlight?.cancel()
     }
+  })
 
-    tree.setSearch(null)
-  }, [normalizedQuery, tree])
+  React.useLayoutEffect(() => {
+    if (locateRequest) return revealTarget(locateRequest)
+  }, [locateRequest])
 
-  if (normalizedQuery && !hasMatches) {
+  if (noResults) {
     return (
       <div
         role="status"
         className="flex min-h-48 items-center justify-center px-6 text-center text-sm text-muted-foreground"
       >
-        {t("fileBrowser.noResults", { query: query.trim() })}
+        {t("fileBrowser.noResults", { query: filter.query })}
       </div>
     )
   }
@@ -729,7 +762,7 @@ export function FileBrowserTree({
               positionInSet={row.positionInSet}
               revealRole={revealRole}
               revealSeam={reveal?.seam ?? 0}
-              searchMatch={item.isMatchingSearch()}
+              searchMatch={filter?.matches.has(id) ?? false}
               selected={item.isSelected()}
               setSize={row.setSize}
               onActionFeedback={onActionFeedback}

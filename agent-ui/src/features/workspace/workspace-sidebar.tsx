@@ -18,13 +18,11 @@ import { WorkspaceToggle } from "./workspace-toggle"
 
 export function WorkspaceSidebar({
   className,
-  onContentMinimumWidthChange,
   onMinimumWidthChange,
   resizable = true,
   style,
 }: {
   className?: string
-  onContentMinimumWidthChange?: (width: number) => void
   onMinimumWidthChange?: (width: number) => void
   resizable?: boolean
   style?: React.CSSProperties
@@ -61,46 +59,6 @@ export function WorkspaceSidebar({
     },
     [onMinimumWidthChange]
   )
-  // Keep this callback identity stable across tab switches: the kept-mounted
-  // file browser re-measures whenever it changes. The hidden browser reports a
-  // zero-width box while another tab is active, which is ignored here.
-  const handleFileBrowserMinimumWidthChange = React.useCallback(
-    (fileBrowserWidth: number) => {
-      const content = contentRef.current
-      const fileBrowser = content?.querySelector<HTMLElement>(
-        "[data-file-browser-enter]"
-      )
-      const sidebar = content?.closest<HTMLElement>(
-        '[data-slot="sidebar-container"]'
-      )
-
-      if (!fileBrowser || !sidebar || !onContentMinimumWidthChange) {
-        return
-      }
-
-      const visibleWidth = fileBrowser.getBoundingClientRect().width
-
-      if (visibleWidth === 0) {
-        return
-      }
-
-      const horizontalChrome = Math.max(
-        0,
-        sidebar.getBoundingClientRect().width - visibleWidth
-      )
-
-      onContentMinimumWidthChange(
-        Math.ceil(fileBrowserWidth + horizontalChrome)
-      )
-    },
-    [onContentMinimumWidthChange]
-  )
-
-  React.useLayoutEffect(() => {
-    if (activeTabId !== "files") {
-      onContentMinimumWidthChange?.(0)
-    }
-  }, [activeTabId, onContentMinimumWidthChange])
 
   return (
     <Sidebar
@@ -143,9 +101,6 @@ export function WorkspaceSidebar({
               <WorkspaceTabs
                 activeId={activeTabId}
                 onActiveIdChange={setActiveTabId}
-                onFileBrowserMinimumWidthChange={
-                  handleFileBrowserMinimumWidthChange
-                }
                 onMinimumWidthChange={handleTabMinimumWidthChange}
               />
             </motion.div>

@@ -215,6 +215,34 @@ export function getFileBrowserChildFolders(
     )
 }
 
+export type FileTreeFilter = {
+  query: string
+  matches: Set<string>
+  children: Record<string, string[]>
+  expanded: string[]
+}
+
+/** Restrict the tree's actual data source, including keyboard traversal, to
+ * loaded matches and their ancestors. Never fetch directories while typing. */
+export function filterFileTree(model: FileBrowserModel, root: string | null, query: string): FileTreeFilter | null {
+  const normalized = query.trim().toLocaleLowerCase()
+  if (!normalized || !root) return null
+  const matches = new Set<string>()
+  const children: Record<string, string[]> = {}
+  function visit(path: string): boolean {
+    const item = model.items[path]
+    if (!item) return false
+    if (item.name.toLocaleLowerCase().includes(normalized)) matches.add(path)
+    if (item.type === "folder") {
+      const visible = model.childrenByPath[path]?.filter(visit)
+      if (visible?.length) children[path] = visible
+    }
+    return matches.has(path) || Boolean(children[path])
+  }
+  visit(root)
+  return { query: query.trim(), matches, children, expanded: Object.keys(children) }
+}
+
 export function countFileBrowserTreeItems(
   model: FileBrowserModel,
   rootPath: string | null

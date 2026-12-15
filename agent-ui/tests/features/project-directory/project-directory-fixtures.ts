@@ -36,6 +36,13 @@ export function installProjectDirectoryFixtures() {
     const url = new URL(input instanceof Request ? input.url : String(input), location.href)
     if (!url.pathname.startsWith("/api/")) return originalFetch(input, init)
     requests.push(`${init?.method ?? "GET"} ${url.pathname}${url.search}`)
+    if (url.pathname === "/api/sandbox/git/repository") {
+      return Response.json({
+        cwd: url.searchParams.get("cwd"), root: null, branch: null, commit: null,
+        upstream: null, remote: null, remotes: [], ahead: 0, behind: 0,
+        operation: null, changes: [], branches: [],
+      })
+    }
     if (url.pathname === "/api/sandbox/git/status") {
       const cwd = url.searchParams.get("cwd")
       const branch = new URLSearchParams(location.search).get("git-branch") ?? "main"

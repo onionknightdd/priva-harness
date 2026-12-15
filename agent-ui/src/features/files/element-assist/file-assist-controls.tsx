@@ -1,4 +1,4 @@
-import { MessageSquarePlusIcon } from "lucide-react"
+import { BotMessageSquareIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/button"
@@ -14,7 +14,7 @@ export function FileAssistToggle() {
   return <TooltipHint content={t("filePreview.edit")}>
     <Button type="button" variant={assist.enabled ? "secondary" : "ghost"} size="icon-sm"
       aria-label={t("filePreview.edit")} aria-pressed={assist.enabled} onClick={assist.enabled ? assist.stop : assist.start}>
-      <MessageSquarePlusIcon />
+      <BotMessageSquareIcon />
     </Button>
   </TooltipHint>
 }

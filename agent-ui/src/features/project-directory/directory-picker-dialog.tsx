@@ -130,7 +130,6 @@ export function DirectoryPickerDialog({
               rootPath={picker.rootPath}
               selectedItemPath={picker.selectedPath}
               loadingDirectories={picker.loadingDirectories}
-              query=""
               onItemSelect={(path) => {
                 setPathInput("")
                 return picker.selectDirectory(path)

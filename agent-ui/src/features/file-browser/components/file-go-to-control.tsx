@@ -1,213 +1,148 @@
 import * as React from "react"
-import {
-  AnimatePresence,
-  motion,
-  useReducedMotion,
-  type Transition,
-} from "motion/react"
 import { FolderSearchIcon, XIcon } from "lucide-react"
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react"
 import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
+import { TooltipHint } from "@/components/ui/tooltip"
+import { EASE_OUT } from "@/lib/ease"
 
-const goToTransition: Transition = {
-  type: "spring",
-  stiffness: 420,
-  damping: 34,
-  mass: 0.75,
+// Keep the outgoing view available for the crossfade, but never let its
+// controls compete with the new input or breadcrumbs for focus.
+function AddressLayer({ children, ...props }: React.ComponentProps<typeof motion.div>) {
+  const present = useIsPresent()
+  return (
+    <motion.div {...props} inert={!present} aria-hidden={!present}>
+      {children}
+    </motion.div>
+  )
 }
 
-// Memoized so that breadcrumb updates in the address bar do not re-render the
-// `layout` / `layoutId` elements here; each such render re-measures the page.
-export const FileGoToControl = React.memo(function FileGoToControl({
-  onAnnounce,
-  onGoTo,
+export function FileGoToControl({
+  children, currentDirectory, onGoTo,
 }: {
-  onAnnounce: (message: string) => void
+  children: React.ReactNode
+  currentDirectory: string | null
   onGoTo: (path: string) => Promise<boolean>
 }) {
   const { t } = useTranslation()
-  const goToInputRef = React.useRef<HTMLInputElement>(null)
-  const goToTriggerRef = React.useRef<HTMLButtonElement>(null)
-  const restoreGoToFocusRef = React.useRef(false)
-  const [goToPath, setGoToPath] = React.useState("")
-  const [goToInvalid, setGoToInvalid] = React.useState(false)
-  const [goToPending, setGoToPending] = React.useState(false)
-  const [isGoingTo, setIsGoingTo] = React.useState(false)
-  const goToIconLayoutId = React.useId()
-  const shouldReduceMotion = Boolean(useReducedMotion())
-  const transition: Transition = shouldReduceMotion
-    ? { duration: 0 }
-    : goToTransition
-
-  React.useEffect(() => {
-    if (isGoingTo) {
-      goToInputRef.current?.focus()
-      return
-    }
-
-    if (restoreGoToFocusRef.current) {
-      restoreGoToFocusRef.current = false
-      goToTriggerRef.current?.focus()
-    }
-  }, [isGoingTo])
-
-  const closeGoTo = (restoreFocus: boolean) => {
-    restoreGoToFocusRef.current = restoreFocus
-    setGoToPath("")
-    setGoToInvalid(false)
-    setGoToPending(false)
-    setIsGoingTo(false)
+  const trigger = React.useRef<HTMLButtonElement>(null)
+  const input = React.useRef<HTMLInputElement>(null)
+  const [draft, setDraft] = React.useState<string | null>(null)
+  const [invalid, setInvalid] = React.useState(false)
+  const [pending, setPending] = React.useState(false)
+  const editing = draft !== null
+  const restoreFocus = React.useRef(false)
+  const [keyboard, setKeyboard] = React.useState(false)
+  const reduced = useReducedMotion()
+  const skipMotion = Boolean(reduced || keyboard)
+  const fade = {
+    initial: skipMotion ? false as const : { opacity: 0 },
+    animate: { opacity: 1 },
+    exit: { opacity: 0 },
+    transition: { duration: skipMotion ? 0 : 0.16, ease: EASE_OUT },
   }
 
-  const navigateToDirectory = async () => {
-    const path = goToPath.trim()
-    if (!path || goToPending) {
-      setGoToInvalid(true)
+  React.useLayoutEffect(() => {
+    if (editing) {
+      input.current?.focus()
+      input.current?.select()
+    } else if (restoreFocus.current) {
+      restoreFocus.current = false
+      trigger.current?.focus()
+    }
+  }, [editing])
+
+  function close(restore = true) {
+    restoreFocus.current = restore
+    setDraft(null)
+    setInvalid(false)
+  }
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault()
+    if (pending || draft === null) return
+    const path = draft.trim()
+    if (!path) {
+      setInvalid(true)
       return
     }
-
-    setGoToPending(true)
+    setPending(true)
     const found = await onGoTo(path)
-    setGoToPending(false)
-
-    if (!found) {
-      setGoToInvalid(true)
-      onAnnounce(t("fileBrowser.goToInvalidPath", { path }))
-      return
-    }
-
-    closeGoTo(true)
+    setPending(false)
+    if (found) close()
+    else setInvalid(true)
   }
 
   return (
-    <AnimatePresence initial={false} mode="popLayout">
-      {isGoingTo ? (
-        <motion.form
-          key="go-to-input"
-          layout
-          className="relative h-8 w-1/2 min-w-0 shrink-0 origin-right"
-          initial={
-            shouldReduceMotion ? false : { opacity: 0, scaleX: 0.94, y: -2 }
-          }
-          animate={{ opacity: 1, scaleX: 1, y: 0 }}
-          exit={
-            shouldReduceMotion
-              ? { opacity: 0 }
-              : { opacity: 0, scaleX: 0.96, y: -1 }
-          }
-          transition={transition}
-          onSubmit={(event) => {
-            event.preventDefault()
-            void navigateToDirectory()
-          }}
-          onBlurCapture={(event) => {
-            const nextTarget = event.relatedTarget
-
-            if (
-              goToPath ||
-              (nextTarget instanceof Node &&
-                event.currentTarget.contains(nextTarget))
-            ) {
-              return
-            }
-
-            closeGoTo(false)
-          }}
-        >
-          <motion.span
-            layoutId={goToIconLayoutId}
-            className="pointer-events-none absolute top-1/2 left-2.5 z-10 flex -translate-y-1/2 text-muted-foreground"
-            transition={transition}
-          >
-            <FolderSearchIcon className="size-4" aria-hidden="true" />
-          </motion.span>
-          <Input
-            ref={goToInputRef}
-            value={goToPath}
-            disabled={goToPending}
-            onChange={(event) => {
-              setGoToPath(event.target.value)
-              setGoToInvalid(false)
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault()
-                void navigateToDirectory()
-                return
-              }
-
-              if (event.key === "Escape") {
-                event.preventDefault()
-                closeGoTo(true)
-              }
-            }}
-            aria-label={t("fileBrowser.goTo")}
-            aria-invalid={goToInvalid || undefined}
-            placeholder={t("fileBrowser.goToPlaceholder")}
-            className="h-8 border-0 bg-muted/60 pr-8 pl-8 text-xs shadow-none focus-visible:border-0 focus-visible:ring-0 aria-invalid:bg-destructive/10"
-          />
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  className="absolute top-1/2 right-1 z-10 -translate-y-1/2"
-                  aria-label={t("fileBrowser.closeGoTo")}
-                  onClick={() => closeGoTo(true)}
-                />
-              }
+    <div
+      className="relative h-8 min-w-0 flex-1"
+      onKeyDownCapture={() => setKeyboard(true)}
+      onPointerDownCapture={() => setKeyboard(false)}
+    >
+      <AnimatePresence initial={false}>
+        {editing ? (
+          <AddressLayer key="input" className="absolute inset-0 z-10" {...fade}>
+            <form
+              className="relative flex h-full min-w-0 items-center"
+              onSubmit={submit}
+              onBlur={(event) => {
+                if (!pending && !event.currentTarget.closest("[inert]") && !event.currentTarget.contains(event.relatedTarget)) close(false)
+              }}
             >
-              <XIcon aria-hidden="true" />
-            </TooltipTrigger>
-            <TooltipContent>{t("fileBrowser.closeGoTo")}</TooltipContent>
-          </Tooltip>
-        </motion.form>
-      ) : (
-        <motion.div
-          key="go-to-trigger"
-          layout
-          className="shrink-0"
-          initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.9 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={
-            shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.9 }
-          }
-          transition={transition}
-        >
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  ref={goToTriggerRef}
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={t("fileBrowser.goTo")}
-                  onClick={() => setIsGoingTo(true)}
-                />
-              }
-            >
-              <motion.span
-                layoutId={goToIconLayoutId}
-                className="flex"
-                transition={transition}
+              <FolderSearchIcon className="pointer-events-none absolute left-2 z-10 size-4 text-muted-foreground" aria-hidden="true" />
+              <Input
+                ref={input}
+                value={draft}
+                readOnly={pending}
+                aria-busy={pending}
+                aria-label={t("fileBrowser.goTo")}
+                aria-invalid={invalid || undefined}
+                placeholder={t("fileBrowser.goToPlaceholder")}
+                className="h-8 px-8 text-xs md:text-xs"
+                onChange={(event) => {
+                  setDraft(event.target.value)
+                  setInvalid(false)
+                }}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) return
+                  if (event.key === "Escape" && !pending) {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    close()
+                  }
+                  if (event.key === "Enter") void submit(event)
+                }}
+              />
+              <Button type="button" variant="ghost" size="icon-xs" className="absolute right-1"
+                aria-label={t("fileBrowser.closeGoTo")} disabled={pending} onClick={() => close()}>
+                <XIcon />
+              </Button>
+              {invalid && <span role="alert" className="absolute top-full z-30 mt-1 max-w-full rounded-md border bg-popover px-2 py-1 text-xs wrap-anywhere text-destructive shadow-md">
+                {t("fileBrowser.goToInvalidPath", { path: draft })}
+              </span>}
+            </form>
+          </AddressLayer>
+        ) : (
+          <AddressLayer key="path" className="absolute inset-0 flex items-center gap-0.5" {...fade}>
+            {children}
+            <TooltipHint content={t("fileBrowser.goTo")}>
+              <button
+                ref={trigger}
+                type="button"
+                aria-label={t("fileBrowser.goTo")}
+                className="group flex h-8 min-w-8 flex-1 cursor-text items-center justify-end rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => setDraft(currentDirectory ?? "")}
               >
-                <FolderSearchIcon aria-hidden="true" />
-              </motion.span>
-            </TooltipTrigger>
-            <TooltipContent>{t("fileBrowser.goTo")}</TooltipContent>
-          </Tooltip>
-        </motion.div>
-      )}
-    </AnimatePresence>
+                <span className="flex size-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors group-hover:bg-accent group-hover:text-foreground">
+                  <FolderSearchIcon className="size-4" aria-hidden="true" />
+                </span>
+              </button>
+            </TooltipHint>
+          </AddressLayer>
+        )}
+      </AnimatePresence>
+    </div>
   )
-})
+}

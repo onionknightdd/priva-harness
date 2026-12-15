@@ -1,7 +1,6 @@
 import * as React from "react"
 import { useTranslation } from "react-i18next"
 
-import { Tabs } from "@/components/motion/tabs"
 import {
   canEditOfficeFile,
   canRenderFile,
@@ -34,7 +33,6 @@ import { isCsvSource } from "./renderers/spreadsheet-source"
 import { SourcePreview } from "./source-preview"
 import { UnsupportedPreview } from "./unsupported-preview"
 import type { ModelViewState } from "./model/model-renderer"
-import { playEnter } from "@/lib/motion-effects"
 import type { OfficeLayer } from "../office-preview/office-view"
 
 const LiveOfficePreview = React.lazy(() => import("../office-preview/live-office-preview").then(module => ({ default: module.LiveOfficePreview })))
@@ -86,7 +84,13 @@ function getAvailableMode(
   return canRenderFile(file) ? "render" : null
 }
 
-function RenderedFile({ file, visible, modelViews, onBoardContentChange }: { file: PreviewFile; visible: boolean; modelViews: Map<string, ModelViewState>; onBoardContentChange: (file: PreviewFile, content: string) => void }) {
+function RenderedFile({ file, visible, modelViews, pdfToolbar, onBoardContentChange }: {
+  file: PreviewFile
+  visible: boolean
+  modelViews: Map<string, ModelViewState>
+  pdfToolbar: HTMLDivElement | null
+  onBoardContentChange: (file: PreviewFile, content: string) => void
+}) {
   const updateBoardContent = React.useCallback((content: string) => onBoardContentChange(file, content), [file, onBoardContentChange])
   if (!file.renderKind) {
     return <UnsupportedPreview hasFile />
@@ -130,7 +134,7 @@ function RenderedFile({ file, visible, modelViews, onBoardContentChange }: { fil
   }
 
   if (file.renderKind === "pdf" && file.renderSource) {
-    return <PdfRenderer fileId={file.id} source={file.renderSource} />
+    return <PdfRenderer fileId={file.id} source={file.renderSource} toolbarTarget={pdfToolbar} />
   }
 
   return <UnsupportedPreview hasFile />
@@ -140,6 +144,7 @@ function FilePreviewPanel({
   active,
   visible,
   modelViews,
+  pdfToolbar,
   onBoardContentChange,
   file,
   fileTabsId,
@@ -149,13 +154,13 @@ function FilePreviewPanel({
   active: boolean
   visible: boolean
   modelViews: Map<string, ModelViewState>
+  pdfToolbar: HTMLDivElement | null
   onBoardContentChange: (file: PreviewFile, content: string) => void
   file: PreviewFile
   fileTabsId: string
   mode: FilePreviewMode | null
   onFileSaved?: (file: PreviewFile) => void
 }) {
-  const contentRef = React.useRef<HTMLDivElement>(null)
   const showEditor = active && mode === "office"
   const showsSource = mode === "source" && file.content !== undefined
   // A DOCX is laid out on the main thread when its renderer mounts. Once shown,
@@ -182,16 +187,6 @@ function FilePreviewPanel({
           "whiteboard",
         ].includes(file.renderKind ?? ""))))
 
-  React.useLayoutEffect(() => {
-    // An entering iframe can receive the first click on its host while it
-    // is translating, before the document inside can pick the target.
-    if (!active || (mode === "edit" && file.renderKind === "html")) {
-      return
-    }
-
-    return playEnter(contentRef.current, { y: 5 })
-  }, [active, file.id, file.renderKind, mode])
-
   return (
     <div
       id={`${fileTabsId}-panel-${encodeURIComponent(file.id)}`}
@@ -206,7 +201,6 @@ function FilePreviewPanel({
       )}
     >
       <div
-        ref={contentRef}
         className={cn(
           "relative min-h-full bg-card",
           usesInternalScroller && "h-full"
@@ -231,7 +225,7 @@ function FilePreviewPanel({
             key={`${file.id}:${file.renderSource ?? "inline"}`}
           >
             <React.Suspense fallback={<PreviewRequestState loading />}>
-              <RenderedFile file={file} visible={visible} modelViews={modelViews} onBoardContentChange={onBoardContentChange} />
+              <RenderedFile file={file} visible={visible} modelViews={modelViews} pdfToolbar={pdfToolbar} onBoardContentChange={onBoardContentChange} />
             </React.Suspense>
           </PreviewRendererBoundary>
         )}
@@ -245,14 +239,15 @@ function FilePreviewContent({
   activeFileId,
   className,
   compact = false,
-  expanded = false,
+  narrow = false,
+  renderContent = (content) => content,
   files: incomingFiles,
   mode,
   onActiveFileChange,
   onCloseAll,
   onFileClose,
   onDownload,
-  onExpandedChange,
+  onLastFileClose,
   onModeChange,
   onSelectionChange,
   onFileSaved,
@@ -261,20 +256,22 @@ function FilePreviewContent({
   activeFileId: string | null
   className?: string
   compact?: boolean
-  expanded?: boolean
+  narrow?: boolean
+  renderContent?: (content: React.ReactNode) => React.ReactNode
   files: PreviewFile[]
   mode?: FilePreviewMode
   onActiveFileChange: (fileId: string) => void
   onCloseAll: () => void
   onFileClose: (fileId: string) => void
   onDownload?: (file: PreviewFile) => void
-  onExpandedChange?: (expanded: boolean) => void
+  onLastFileClose?: () => void
   onModeChange?: (mode: FilePreviewMode) => void
   onSelectionChange?: (selection: PreviewSelection | null) => void
   onFileSaved?: (file: PreviewFile) => void
 }) {
   const { t } = useTranslation()
   const fileTabsId = React.useId()
+  const [pdfToolbar, setPdfToolbar] = React.useState<HTMLDivElement | null>(null)
   const [boardContents, setBoardContents] = React.useState<Record<string, { revision?: string; generation?: number; content: string }>>({})
   const onBoardContentChange = React.useCallback((file: PreviewFile, content: string) => {
     setBoardContents((current) => current[file.path]?.content === content && current[file.path]?.revision === file.revision && current[file.path]?.generation === file.previewGeneration
@@ -328,7 +325,6 @@ function FilePreviewContent({
   }, [activeFile, activeMode, officeModes])
   const sourceAvailable = canShowFileSource(activeFile)
   const renderAvailable = canRenderFile(activeFile)
-  const agentAssistVisible = canShowAgentAssist(activeFile)
   const editAvailable = canUseAgentAssist(activeFile)
 
   const handleModeChange = (nextMode: FilePreviewMode) => {
@@ -368,64 +364,59 @@ function FilePreviewContent({
         onSelectionChange={onSelectionChange}
         scopeKey={`${activeFile?.id ?? "none"}:${activeMode ?? "none"}`}
       >
-        <Tabs
-          variant="underline"
-          value={activeFileId ?? ""}
-          onValueChange={(fileId) => {
-            if (files.some((file) => file.id === fileId)) {
-              onActiveFileChange(fileId)
-            }
+        <FilePreviewToolbar
+          activeFile={activeFile}
+          compact={compact}
+          editAvailable={editAvailable}
+          officeAvailable={canEditOfficeFile(activeFile) || Boolean(activeFile && dirtyPaths.has(activeFile.path))}
+          dirtyIds={dirtyIds}
+          narrow={narrow}
+          pdfToolbarRef={setPdfToolbar}
+          onActiveFileChange={onActiveFileChange}
+          fileTabsId={fileTabsId}
+          files={files}
+          mode={activeMode}
+          onCloseAll={() => {
+            discard(files.filter((file) => dirtyPaths.has(file.path)).map((file) => file.path))
+            onCloseAll()
           }}
-          className="flex min-h-0 flex-1 flex-col gap-0"
-        >
-          <FilePreviewToolbar
-            activeFile={activeFile}
-            agentAssistVisible={agentAssistVisible}
-            compact={compact}
-            editAvailable={editAvailable}
-            officeAvailable={canEditOfficeFile(activeFile) || Boolean(activeFile && dirtyPaths.has(activeFile.path))}
-            dirtyIds={dirtyIds}
-            expanded={expanded}
-            fileTabsId={fileTabsId}
-            files={files}
-            mode={activeMode}
-            onCloseAll={() => {
-              discard(files.filter((file) => dirtyPaths.has(file.path)).map((file) => file.path))
-              onCloseAll()
-            }}
-            onFileClose={(fileId) => {
-              const file = files.find((entry) => entry.id === fileId)
-              if (file && dirtyPaths.has(file.path)) discard([file.path])
-              onFileClose(fileId)
-            }}
-            onDownload={handleDownload}
-            onExpandedChange={onExpandedChange}
-            onModeChange={handleModeChange}
-            renderAvailable={renderAvailable}
-            sourceAvailable={sourceAvailable}
-          />
+          onFileClose={(fileId) => {
+            const file = files.find((entry) => entry.id === fileId)
+            if (file && dirtyPaths.has(file.path)) discard([file.path])
+            onFileClose(fileId)
+          }}
+          onDownload={handleDownload}
+          onLastFileClose={onLastFileClose}
+          onModeChange={handleModeChange}
+          renderAvailable={renderAvailable}
+          sourceAvailable={sourceAvailable}
+        />
 
-          {files.length > 0 ? (
-            files.map((file) => (
-              <FilePreviewPanel
-                key={file.id}
-                active={file.id === activeFileId}
-                visible={active && file.id === activeFileId}
-                modelViews={modelViews.current}
-                onBoardContentChange={onBoardContentChange}
-                file={file}
-                fileTabsId={fileTabsId}
-                mode={fileMode(file)}
-                onFileSaved={onFileSaved}
-              />
-            ))
-          ) : (
-            <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
-              <UnsupportedPreview hasFile={false} />
-            </div>
-          )}
-        </Tabs>
-        <FileAssistControls onExit={() => handleModeChange("render")} />
+        {renderContent(
+          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            {files.length > 0 ? (
+              files.map((file) => (
+                <FilePreviewPanel
+                  key={file.id}
+                  pdfToolbar={pdfToolbar}
+                  active={file.id === activeFileId}
+                  visible={active && file.id === activeFileId}
+                  modelViews={modelViews.current}
+                  onBoardContentChange={onBoardContentChange}
+                  file={file}
+                  fileTabsId={fileTabsId}
+                  mode={fileMode(file)}
+                  onFileSaved={onFileSaved}
+                />
+              ))
+            ) : (
+              <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
+                <UnsupportedPreview hasFile={false} />
+              </div>
+            )}
+            <FileAssistControls onExit={() => handleModeChange("render")} />
+          </div>
+        )}
       </PreviewSelectionBridgeProvider>
       </FileAssistProvider>
     </section>

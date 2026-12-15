@@ -40,7 +40,7 @@ async function mount(path = "/workspace/repo/src", condensed = false) {
   const render = () => root.render(<I18nextProvider i18n={i18n}><TooltipProvider>
     <FileAddressBar breadcrumb={getFileBrowserBreadcrumb(selectedPath, "/workspace")} condensed={condensed}
       currentDirectory={selectedPath} treeVisible model={emptyFileBrowserModel} git={git}
-      onNavigate={(next) => navigations.push(next)} onCreateFolder={() => {}} onUpload={() => {}} onGoTo={async () => false} />
+      onGoTo={async (next) => { navigations.push(next); return true }} onCreateFolder={() => {}} onUpload={() => {}} />
   </TooltipProvider></I18nextProvider>)
   const onChange = (value: string) => { git = { ...git!, active: value === "git" }; render() }
   await act(async () => render())

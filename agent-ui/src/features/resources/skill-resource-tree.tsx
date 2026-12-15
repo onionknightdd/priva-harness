@@ -71,7 +71,6 @@ export const SkillResourceTree = React.memo(function SkillResourceTree({ skill, 
         hideRootToggle
         defaultExpanded={false}
         model={model}
-        query=""
         rootPath={skill.path}
         selectedItemPath={selected ? (model.items[selectedPath] ? selectedPath : skill.path) : null}
         loadingDirectories={loadingDirectories}

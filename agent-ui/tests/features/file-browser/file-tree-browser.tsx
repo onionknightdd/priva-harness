@@ -6,6 +6,7 @@ import "../../../src/index.css"
 import { FileBrowserTree } from "../../../src/features/file-browser/components/file-browser-tree"
 import {
   emptyFileBrowserModel,
+  filterFileTree,
   type FileBrowserItem,
   type FileBrowserModel,
 } from "../../../src/features/file-browser/file-browser-data"
@@ -72,17 +73,19 @@ async function runChecks() {
     model = initialModel,
     query = "",
     loadingDirectories = noLoading,
-    selectedItemPath: string | null = null
+    selectedItemPath: string | null = null,
+    locateRequest?: { path: string; keyboard: boolean }
   ) => {
     await act(async () => {
       root.render(
         <FileBrowserTree
           compact
           model={model}
-          query={query}
+          filter={filterFileTree(model, "/workspace", query)}
           loadingDirectories={loadingDirectories}
           rootPath="/workspace"
           selectedItemPath={selectedItemPath}
+          locateRequest={locateRequest}
           onActionFeedback={noAction}
           onDeleteRequest={noAction}
           onDownload={noAction}
@@ -184,7 +187,7 @@ async function runChecks() {
     check("directory updates refresh sibling positions", alpha.getAttribute("aria-posinset") === "2" && alpha.getAttribute("aria-setsize") === "3")
     await render(updatedModel, "alpha")
     await settle()
-    check("search highlights refresh on memoized rows", alpha.dataset.searchMatch === "true" && row(extra.path).dataset.searchMatch === "false")
+    check("filter retains matches and ancestors, and removes unrelated rows", alpha.dataset.searchMatch === "true" && !missing("/workspace/src") && missing(extra.path) && missing("/workspace/docs"))
     await render(updatedModel, "", new Set(["/workspace/src"]))
     check("loading state reaches the memoized folder", src.getAttribute("aria-busy") === "true")
     await render(updatedModel)
@@ -233,12 +236,17 @@ async function runChecks() {
       items: { ...scrollingModel.items, ...Object.fromEntries(manyFiles.map((entry) => [entry.path, entry])) },
       childrenByPath: { ...scrollingModel.childrenByPath, "/workspace/docs": manyFiles.map((entry) => entry.path) },
     }
-    // The earlier search expanded every folder, `docs` included.
     await render(largeModel, "", noLoading, "/workspace/src/alpha.ts")
+    await settle()
+    const docsFolder = row("/workspace/docs")
+    check("filtering left other branches closed", docsFolder.getAttribute("aria-expanded") === "false")
+    await act(async () => { docsFolder.click() })
+    await settle()
+    await act(async () => { pressKey(docsFolder, "Home") })
     await settle()
     const mounted = () => host.querySelectorAll("[data-file-tree-item-id]").length
     const totalRows = 17 + 1 + 600 + 20
-    check("only the rows around the viewport are mounted", mounted() < 80 && docs.parentElement!.getBoundingClientRect().height === totalRows * 27 - 1)
+    check("only the rows around the viewport are mounted", mounted() < 80 && docsFolder.parentElement!.getBoundingClientRect().height === totalRows * 27 - 1)
     await act(async () => { host.scrollTop = host.scrollHeight })
     await settle()
     check("scrolling to the end mounts the last rows and releases the first", !missing("/workspace/following-19") && missing("/workspace/src/alpha.ts") && mounted() < 80)
@@ -259,6 +267,18 @@ async function runChecks() {
     check("keyboard navigation from an offscreen row scrolls its target into view", next !== middle && next.getBoundingClientRect().top >= hostTop + 52 && next.getBoundingClientRect().bottom <= hostTop + host.clientHeight && document.activeElement === next)
     await act(async () => { host.scrollTop = 0 })
     await settle()
+
+    const target = manyFiles[575].path
+    await render(largeModel, "", noLoading, target, { path: target, keyboard: true })
+    await settle()
+    const located = row(target)
+    check("locate focuses a virtualized file without mounting all siblings",
+      document.activeElement === located && mounted() < 80 &&
+      located.getBoundingClientRect().top >= hostTop + 52 && located.getBoundingClientRect().bottom <= hostTop + host.clientHeight)
+    const locatedScroll = host.scrollTop
+    await render(largeModel, "", noLoading, target, { path: target, keyboard: false })
+    await settle()
+    check("locating a visible file keeps the current scroll offset", host.scrollTop === locatedScroll)
 
     await document.fonts.ready
     const measurer = createFileTreeNameMeasurer(document)

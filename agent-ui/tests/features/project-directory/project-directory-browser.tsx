@@ -163,10 +163,13 @@ async function runChecks() {
     check("first send retains absolute paths from uploads before and after the directory change", String(init.text).includes("/workspace/work/new-project/.priva-attachments/ready.txt") && String(init.text).includes("/workspace/work/new-project/.priva-attachments/pending.txt") && String(init.text).includes("/workspace/work/other/.priva-attachments/later.txt"))
     check("the pasted image is sent through the existing attachment manifest", String(init.text).includes("/workspace/work/other/.priva-attachments/screenshot.png") && String(init.text).includes("MIME: image/png") && !String(init.text).includes("example.invalid"))
     check("cwd is locked as soon as the first message is sent", !host.querySelector('button[aria-label^="' + t("directoryPicker.change") + '"]'))
-    await act(async () => { socket.bindSession() })
+    let sessionId = ""
+    await act(async () => { sessionId = socket.bindSession() })
     await settle()
     check("the first session creates its project group in the sidebar", host.querySelector('[data-sidebar="sidebar"]')?.textContent?.includes("other") === true)
-    await act(async () => { socket.reply({ type: "run.completed" }); socket.close() })
+    await act(async () => {
+      socket.reply({ v: 2, type: "run.completed", sessionId, runId: init.runId, streamId: `stream-${sessionId}`, seq: 2 })
+    })
     await settle()
     const existingProject = [...host.querySelectorAll<HTMLElement>('[data-slot="collapsible"]')].find((item) => item.textContent?.includes("Existing conversation") && item.querySelector('button[aria-label="' + t("sidebar.projects.createSession") + '"]') && !item.textContent?.includes("New conversation"))
     if (!existingProject) throw new Error("Missing existing project group")
@@ -211,6 +214,7 @@ async function runChecks() {
     check("the main file browser starts at WORKSPACE_DIR", Boolean(row("/workspace")) && !row("/"))
     await click(button(t("fileBrowser.goTo"), host))
     const filePathInput = () => host.querySelector<HTMLInputElement>(`input[aria-label="${t("fileBrowser.goTo")}"]`)!
+    check("the address editor selects the current directory", filePathInput().value === "/workspace" && filePathInput().selectionStart === 0 && filePathInput().selectionEnd === "/workspace".length)
     await fill(filePathInput(), "/workspace/work/lazy/child")
     await act(async () => { filePathInput().closest("form")!.requestSubmit() })
     await settle()
@@ -224,11 +228,22 @@ async function runChecks() {
     await settle()
     check("file-browser path navigation cannot move above WORKSPACE_DIR", filePathInput().getAttribute("aria-invalid") === "true" && Boolean(row("/workspace")) && !row("/"))
     await click(button(t("sidebar.navigation.newAgentMessage"), host))
+    await click(button(t("workspace.open"), host))
     const workspaceFiles = host.querySelector<HTMLButtonElement>('[data-workspace-action="files"]')!
     await click(workspaceFiles)
     const workspace = host.querySelector("#workspace-sidebar")!
     for (let attempt = 0; attempt < 10 && !workspace.querySelector('[data-file-tree-item-id="/workspace"]'); attempt++) await settle()
     check("the Workspace file browser uses the same bounded root", Boolean(workspace.querySelector('[data-file-tree-item-id="/workspace"]')) && !workspace.querySelector('[data-file-tree-item-id="/"]'))
+    const workspaceTree = workspace.querySelector<HTMLElement>("[data-file-tree-pane]")!
+    const toggleTree = button(t("fileBrowser.hideTree"), workspace)
+    check("the Workspace folder toggle controls its own tree", toggleTree.getAttribute("aria-controls") === workspaceTree.id && !workspaceTree.inert)
+    await click(workspaceTree.querySelector<HTMLElement>('[data-file-tree-item-id="/workspace/notes.txt"]')!)
+    const filePreview = workspace.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')!
+    check("opening a file keeps the tree open and exposes annotations", !workspaceTree.inert && filePreview.textContent?.includes("Attachment fixture") === true && Boolean(workspace.querySelector(".lucide-bot-message-square")))
+    const origin = filePreview.getBoundingClientRect()
+    await click(toggleTree)
+    check("hiding the tree leaves the same preview at the same height", workspaceTree.inert && filePreview.isConnected && origin.top === filePreview.getBoundingClientRect().top)
+    await click(toggleTree)
     const beforeDeletion = fixtures.requests.length
     await act(async () => { workspace.querySelector('[data-file-tree-item-id="/workspace"]')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, button: 2 })) })
     await settle()

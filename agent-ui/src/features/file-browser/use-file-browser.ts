@@ -306,21 +306,6 @@ export function useFileBrowser() {
     [loadDirectory, updateModel]
   )
 
-  const navigateBreadcrumb = React.useCallback(
-    async (path: string, type: FileBrowserItem["type"]) => {
-      if (type === "file") {
-        const item = modelRef.current.items[path]
-        if (item) {
-          await openFile(item)
-        }
-        return
-      }
-
-      await goToDirectory(path)
-    },
-    [goToDirectory, openFile]
-  )
-
   const refreshDirectory = React.useCallback(
     async (path: string) => {
       await loadDirectory(path, path, { force: true })
@@ -401,14 +386,12 @@ export function useFileBrowser() {
       updateModel((currentModel) =>
         removeFileBrowserPath(currentModel, item.path)
       )
-      setOpenedFiles((currentFiles) =>
-        currentFiles.filter(
-          (file) => !isSameOrDescendantPath(file.path, item.path)
-        )
-      )
+      const survivesDeletion = (file: PreviewFile) => !isSameOrDescendantPath(file.path, item.path)
+      const remaining = openedFilesRef.current.filter(survivesDeletion)
+      setOpenedFiles((currentFiles) => currentFiles.filter(survivesDeletion))
       setActiveFileId((currentFileId) =>
         currentFileId && isSameOrDescendantPath(currentFileId, item.path)
-          ? null
+          ? remaining.at(-1)?.id ?? null
           : currentFileId
       )
 
@@ -445,47 +428,52 @@ export function useFileBrowser() {
     setSelectedItemPath(fileId)
   }, [])
 
-  const closeFile = React.useCallback(
-    (fileId: string) => {
-      setOpenedFiles((currentFiles) => {
-        const fileIndex = currentFiles.findIndex((file) => file.id === fileId)
-        if (fileIndex === -1) {
-          return currentFiles
-        }
+  const locateFile = React.useCallback(async (path: string) => {
+    const root = workspaceRootRef.current
+    if (!root || !isSameOrDescendantPath(path, root)) return false
+    const navigation = ++navigationGenerationRef.current
+    const chain = getFileBrowserBreadcrumb(path, root, "file")
+    if (chain.length < 2) return false
+    // Chat links can have a loaded parent with no connection to the root yet.
+    // Only list missing links. Locating never opens or refreshes the preview.
+    for (let index = 0; index < chain.length - 1; index++) {
+      const directory = chain[index].path
+      const child = chain[index + 1].path
+      if (modelRef.current.childrenByPath[directory]?.includes(child)) continue
+      const listing = await loadDirectory(directory)
+      if (navigation !== navigationGenerationRef.current ||
+          !listing.entries.some((entry) => entry.path === child)) return false
+    }
+    setSelectedItemPath(path)
+    return true
+  }, [loadDirectory])
 
-        const adjacentFile =
-          currentFiles[fileIndex + 1] ?? currentFiles[fileIndex - 1] ?? null
+  const selectedItem = selectedItemPath ? model.items[selectedItemPath] ?? null : null
+  const currentDirectory = selectedItem?.type === "folder"
+    ? selectedItem.path
+    : selectedItem?.parentPath ?? rootPath
+  const breadcrumb = rootPath
+    ? getFileBrowserBreadcrumb(currentDirectory ?? rootPath, rootPath)
+    : []
 
-        setActiveFileId((currentFileId) => {
-          if (currentFileId !== fileId) {
-            return currentFileId
-          }
-          setSelectedItemPath(adjacentFile?.id ?? rootPath)
-          return adjacentFile?.id ?? null
-        })
-
-        return currentFiles.filter((file) => file.id !== fileId)
-      })
-    },
-    [rootPath]
-  )
+  const closeFile = React.useCallback((fileId: string) => {
+    const index = openedFiles.findIndex((file) => file.id === fileId)
+    if (index < 0) return
+    setOpenedFiles((files) => files.filter((file) => file.id !== fileId))
+    if (activeFileId === fileId) {
+      navigationGenerationRef.current += 1
+      const adjacent = openedFiles[index + 1] ?? openedFiles[index - 1]
+      setActiveFileId(adjacent?.id ?? null)
+      setSelectedItemPath(adjacent?.id ?? currentDirectory)
+    }
+  }, [activeFileId, currentDirectory, openedFiles])
 
   const closeAllFiles = React.useCallback(() => {
+    navigationGenerationRef.current += 1
     setOpenedFiles([])
     setActiveFileId(null)
-    setSelectedItemPath(rootPath)
-  }, [rootPath])
-
-  const selectedItem = selectedItemPath
-    ? model.items[selectedItemPath] ?? null
-    : null
-  const currentDirectory =
-    selectedItem?.type === "folder"
-      ? selectedItem.path
-      : selectedItem?.parentPath ?? rootPath
-  const breadcrumb = rootPath
-    ? getFileBrowserBreadcrumb(selectedItem?.path ?? rootPath, rootPath, selectedItem?.type)
-    : []
+    setSelectedItemPath(currentDirectory)
+  }, [currentDirectory])
 
   return {
     activeFileId,
@@ -500,8 +488,8 @@ export function useFileBrowser() {
     loadInitialDirectory,
     loadingDirectories,
     makeDirectory,
+    locateFile,
     model,
-    navigateBreadcrumb,
     openedFiles,
     openFile,
     openPath,

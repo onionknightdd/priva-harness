@@ -19,7 +19,6 @@ import { cn } from "@/lib/utils"
 import {
   getFileBrowserChildFolders,
   type FileBrowserBreadcrumbEntry,
-  type FileBrowserItem,
   type FileBrowserModel,
 } from "../file-browser-data"
 import { SearchablePathMenuContent } from "./searchable-path-menu"
@@ -33,7 +32,7 @@ function getVisibleBreadcrumbEntries(
   path: FileBrowserBreadcrumbEntry[],
   condensed: boolean
 ): VisibleBreadcrumbEntry[] {
-  if (path.length <= (condensed ? 2 : 4)) {
+  if (path.length <= (condensed ? 1 : 4)) {
     return path.map((entry) => ({ entry, type: "item" }))
   }
 
@@ -57,7 +56,7 @@ function CollapsedPathMenu({
   onNavigate,
 }: {
   entries: FileBrowserBreadcrumbEntry[]
-  onNavigate: (path: string, type: FileBrowserItem["type"]) => void
+  onNavigate: (path: string) => void
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = React.useState(false)
@@ -96,7 +95,7 @@ function PathItem({
   current: boolean
   entry: FileBrowserBreadcrumbEntry
   model: FileBrowserModel
-  onNavigate: (path: string, type: FileBrowserItem["type"]) => void
+  onNavigate: (path: string) => void
 }) {
   const { t } = useTranslation()
   const [directoryMenuOpen, setDirectoryMenuOpen] = React.useState(false)
@@ -115,11 +114,13 @@ function PathItem({
           size="xs"
           aria-current={current ? "location" : undefined}
           className={cn(
-            "max-w-12 min-w-0 shrink rounded-r-none font-normal data-[current=true]:bg-muted data-[current=true]:text-foreground sm:max-w-36",
+            "min-w-0 shrink font-normal data-[current=true]:bg-muted data-[current=true]:text-foreground",
+            hasDirectoryOptions && "rounded-r-none",
+            current ? "max-w-64" : "max-w-28 text-muted-foreground",
             compact ? "px-0.5 text-xs" : "px-1.5 text-sm"
           )}
           data-current={current || undefined}
-          onClick={() => onNavigate(entry.path, entry.type)}
+          onClick={() => onNavigate(entry.path)}
         >
           <span className="truncate">{entry.name}</span>
         </Button>
@@ -166,7 +167,7 @@ export function FilePathBreadcrumb({
   compact?: boolean
   condensed?: boolean
   model: FileBrowserModel
-  onNavigate: (path: string, type: FileBrowserItem["type"]) => void
+  onNavigate: (path: string) => void
 }) {
   const entries = getVisibleBreadcrumbEntries(breadcrumb, condensed)
   const currentPath = breadcrumb.at(-1)?.path
@@ -192,7 +193,7 @@ export function FilePathBreadcrumb({
               />
             )}
             <BreadcrumbItem
-              className={cn("min-w-0", entry.type === "collapsed" ? "shrink-0" : "shrink", compact && "gap-0")}
+              className={cn("min-w-0", entry.type === "collapsed" ? "shrink-0" : entry.entry.path === currentPath ? "shrink" : "shrink-[4]", compact && "gap-0")}
             >
               {entry.type === "collapsed" ? (
                 <CollapsedPathMenu

@@ -159,7 +159,7 @@ export function TabsList({
     const right = frame.right - (fromLeft < max - 1 ? 36 : 0);
     const delta = item.left < left ? item.left - left : item.right > right ? item.right - right : 0;
     // Scroll only this viewport; scrollIntoView can also move the whole page.
-    if (delta) viewport.scrollBy({ left: delta, behavior: reduce ? "instant" : "smooth" });
+    if (delta) viewport.scrollBy({ left: delta, behavior: reduce || tab.matches(":focus-visible") ? "instant" : "smooth" });
   }, [reduce]);
 
   useLayoutEffect(() => {

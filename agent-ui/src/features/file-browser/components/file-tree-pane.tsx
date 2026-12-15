@@ -1,32 +1,30 @@
 import * as React from "react"
 import {
-  ArrowLeftToLineIcon,
-  ArrowRightToLineIcon,
+  LocateFixedIcon,
   RefreshCwIcon,
   SearchIcon,
+  XIcon,
 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
+import { TooltipHint } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
 import {
   countFileBrowserTreeItems,
+  filterFileTree,
+  isSameOrDescendantPath,
   type FileBrowserItem,
   type FileBrowserModel,
 } from "../file-browser-data"
 import { createFileTreeNameMeasurer } from "../file-tree-content-width"
 import { FileBrowserTree } from "./file-browser-tree"
-import { playMotion } from "@/lib/motion-effects"
 
 export function FileTreePane({
+  activeFilePath,
   compact = false,
   initialError,
   initialLoading,
@@ -35,17 +33,15 @@ export function FileTreePane({
   onDeleteRequest,
   onDownload,
   onItemSelect,
-  onPreviewVisibilityChange,
+  onLocate,
   onRefresh,
   onRetry,
-  onTreeStructureChange,
   onUpload,
   onVisibleContentOverflow,
-  previewPaneId,
-  previewVisible,
   rootPath,
   selectedItemPath,
 }: {
+  activeFilePath?: string
   compact?: boolean
   initialError: string | null
   initialLoading: boolean
@@ -57,22 +53,16 @@ export function FileTreePane({
     path: string,
     shouldLoadDirectory: boolean
   ) => Promise<void>
-  onPreviewVisibilityChange: (visible: boolean) => void
+  onLocate: (path: string) => Promise<boolean>
   onRefresh: () => Promise<void>
   onRetry: () => Promise<void>
-  onTreeStructureChange?: () => void
   onUpload: (directory: string) => void
   onVisibleContentOverflow?: (overflowPx: number) => void
-  previewPaneId: string
-  previewVisible: boolean
   rootPath: string | null
   selectedItemPath: string | null
 }) {
   const { t } = useTranslation()
-  const previewToggleLabel = t(
-    previewVisible ? "fileBrowser.hidePreview" : "fileBrowser.showPreview"
-  )
-  const refreshIconRef = React.useRef<SVGSVGElement>(null)
+  const searchRef = React.useRef<HTMLInputElement>(null)
   const treeScrollRef = React.useRef<HTMLDivElement>(null)
   const announcementTimerRef = React.useRef<number | null>(null)
   const reportVisibleOverflowRef = React.useRef<() => void>(
@@ -81,7 +71,41 @@ export function FileTreePane({
   const [query, setQuery] = React.useState("")
   const [refreshing, setRefreshing] = React.useState(false)
   const [announcement, setAnnouncement] = React.useState("")
-  const itemCount = countFileBrowserTreeItems(model, rootPath)
+  const [locating, setLocating] = React.useState(false)
+  const [locateRequest, setLocateRequest] = React.useState<{ path: string; keyboard: boolean }>()
+  const [locateError, setLocateError] = React.useState("")
+  const filter = React.useMemo(() => filterFileTree(model, rootPath, query), [model, rootPath, query])
+  const itemCount = React.useMemo(() => countFileBrowserTreeItems(model, rootPath), [model, rootPath])
+  const showingTarget = filter && locateRequest && !filter.matches.has(locateRequest.path)
+  const locateDisabled = !activeFilePath
+    ? t("fileBrowser.locateEmpty")
+    : !rootPath || !isSameOrDescendantPath(activeFilePath, rootPath)
+      ? t("fileBrowser.locateOutside")
+      : null
+  const locateLabel = t("fileBrowser.locate")
+
+  const changeQuery = (value: string) => {
+    setLocateRequest(undefined)
+    setLocateError("")
+    setQuery(value)
+  }
+
+  const handleLocate = async (keyboard: boolean) => {
+    if (!activeFilePath || locateDisabled || locating) return
+    setLocating(true)
+    setLocateError("")
+    try {
+      if (await onLocate(activeFilePath)) {
+        setLocateRequest({ path: activeFilePath, keyboard })
+      } else {
+        setLocateError(t("fileBrowser.locateMissing"))
+      }
+    } catch (error) {
+      setLocateError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setLocating(false)
+    }
+  }
 
   React.useEffect(
     () => () => {
@@ -93,9 +117,8 @@ export function FileTreePane({
   )
 
   const handleVisibleRowsChange = React.useCallback(() => {
-    onTreeStructureChange?.()
     reportVisibleOverflowRef.current()
-  }, [onTreeStructureChange])
+  }, [])
 
   React.useEffect(() => {
     const root = treeScrollRef.current
@@ -241,12 +264,6 @@ export function FileTreePane({
 
     setRefreshing(true)
 
-    playMotion(
-      refreshIconRef.current,
-      [{ rotate: "0deg" }, { rotate: "360deg" }],
-      { duration: 450 }
-    )
-
     try {
       await onRefresh()
       announceAction(t("fileBrowser.refreshed"))
@@ -261,65 +278,68 @@ export function FileTreePane({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-card">
-      <div className="flex h-11 shrink-0 items-center gap-1.5 border-b p-1.5">
+      <div className="flex h-11 shrink-0 items-center gap-1 border-b p-1.5">
         <div className="relative min-w-0 flex-1">
           <SearchIcon
             aria-hidden="true"
             className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
           />
           <Input
+            ref={searchRef}
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => changeQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && query && !event.nativeEvent.isComposing) {
+                event.stopPropagation()
+                changeQuery("")
+              }
+            }}
             aria-label={t("fileBrowser.searchLabel")}
             placeholder={t("fileBrowser.searchPlaceholder")}
-            className="h-8 border-0 bg-muted/40 pl-8 text-xs shadow-none focus-visible:ring-2"
+            className={cn("h-8 rounded-full border-0 bg-muted/50 pl-8 text-xs shadow-none focus-visible:ring-2", query && "pr-7")}
           />
+          {query && (
+            <Button
+              type="button" variant="ghost" size="icon-xs"
+              className="absolute top-1/2 right-1 -translate-y-1/2 rounded-full"
+              aria-label={t("fileBrowser.clearFilter")}
+              onClick={() => { changeQuery(""); searchRef.current?.focus() }}
+            >
+              <XIcon />
+            </Button>
+          )}
         </div>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                disabled={refreshing || !rootPath}
-                aria-label={t("fileBrowser.refresh")}
-                onClick={() => void handleRefresh()}
-              />
-            }
+        <TooltipHint content={locateDisabled ?? locateLabel}>
+          <Button
+            type="button" variant="ghost" size="icon-sm"
+            aria-label={locateLabel}
+            aria-description={locateDisabled ?? undefined}
+            aria-disabled={Boolean(locateDisabled) || locating}
+            aria-busy={locating}
+            className="rounded-full aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent"
+            onClick={(event) => void handleLocate(event.detail === 0)}
           >
-            <RefreshCwIcon ref={refreshIconRef} />
-          </TooltipTrigger>
-          <TooltipContent>{t("fileBrowser.refresh")}</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={previewToggleLabel}
-                aria-controls={previewPaneId}
-                aria-expanded={previewVisible}
-                onClick={() => onPreviewVisibilityChange(!previewVisible)}
-                className="focus-visible:transition-none focus-visible:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100"
-              />
-            }
+            <LocateFixedIcon />
+          </Button>
+        </TooltipHint>
+        <TooltipHint content={t("fileBrowser.refresh")}>
+          <Button
+            type="button" variant="ghost" size="icon-sm"
+            className="rounded-full"
+            disabled={refreshing || !rootPath}
+            aria-label={t("fileBrowser.refresh")}
+            aria-busy={refreshing}
+            onClick={() => void handleRefresh()}
           >
-            {previewVisible ? (
-              <ArrowRightToLineIcon aria-hidden="true" />
-            ) : (
-              <ArrowLeftToLineIcon aria-hidden="true" />
-            )}
-          </TooltipTrigger>
-          <TooltipContent>{previewToggleLabel}</TooltipContent>
-        </Tooltip>
+            <RefreshCwIcon className={cn(refreshing && "motion-safe:animate-spin")} />
+          </Button>
+        </TooltipHint>
       </div>
+      {locateError && <p role="alert" className="px-2 py-1 text-xs text-destructive">{locateError}</p>}
       <div
         ref={treeScrollRef}
         data-file-tree-scroll
-        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain pb-2 [scrollbar-gutter:stable] [container-type:inline-size]"
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain pb-2 [scrollbar-gutter:stable] @container/file-tree"
       >
         {initialLoading ? (
           <div
@@ -361,7 +381,8 @@ export function FileTreePane({
             compact={compact}
             loadingDirectories={loadingDirectories}
             model={model}
-            query={query}
+            filter={showingTarget ? null : filter}
+            locateRequest={locateRequest}
             rootPath={rootPath}
             selectedItemPath={selectedItemPath}
             onActionFeedback={announceAction}
@@ -379,7 +400,16 @@ export function FileTreePane({
           compact ? "h-7 px-2" : "h-9 px-3"
         )}
       >
-        {t("fileBrowser.itemCount", { count: itemCount })}
+        {showingTarget ? (
+          <Button type="button" variant="link" size="xs" className="px-0"
+            onClick={() => { setLocateRequest(undefined); searchRef.current?.focus() }}>
+            {t("fileBrowser.backToFilter")}
+          </Button>
+        ) : (
+          <span role="status">{filter
+            ? t("fileBrowser.matchCount", { count: filter.matches.size })
+            : t("fileBrowser.itemCount", { count: itemCount })}</span>
+        )}
       </div>
       <p className="sr-only" role="status" aria-live="polite">
         {announcement}

@@ -176,7 +176,7 @@ prefers-reduced-motion -> 规则不生效，行保持静态 accent 底色
 曾尝试纯 CSS anchor positioning（`anchor-name` 跟随高亮行）：位置能解析，但锚点换到
 另一个元素时 Chrome 不会为 `anchor()` 的结果启动过渡，因此没有采用。
 
-**视图切换。** 用量、文件浏览器、Skills、MCP 在主列里互相替换时，外层按视图加 key 的
+**视图切换。** 用量、Skills、MCP 在主列里互相替换时，外层按视图加 key 的
 容器播放一次 `view-enter`（上移 6px + 淡入，260ms）。Chat 有自己的 composer 停靠动画，
 不参与。
 
@@ -238,19 +238,18 @@ Tailwind 的 hover / group 状态类。四个文件里各自复制的 `animateCo
 侧栏页脚淡入 / Harness logo            playEnter / playMotion
 Harness 菜单项逐个入场                 playEnter（stagger 45ms）
 语言按钮文字回弹                       playMotion
-文件浏览器分区入场 / 移动端面板        playEnter（stagger 50ms）
+文件浏览器地址栏切换                   Motion opacity（160ms）
+文件树显隐                             分栏联动 240ms / 浮层平移 200ms
 路径菜单、模型菜单搜索结果             playEnter（stagger 15ms）
-文件预览内容切换 / 表单错误提示        playEnter
-复制、下载、展开等按钮的图标回弹 ×4    playControlPop
-刷新图标旋转一圈                       playMotion
-文件标签关闭时淡出                     element.animate + onfinish
+表单错误提示                           playEnter
+文件树刷新                             请求期间旋转，减少动态效果时静止
 侧栏拖动指示线加粗                     CSS transition（scale）
 ```
 
 主题按钮改用 `ui/button` 的 `buttonVariants`（`icon-sm`，32px），与旁边的语言按钮同一套
 尺寸、焦点环和按压反馈。Animate UI 的 `components/buttons/icon.tsx`、
 `primitives/buttons/button.tsx`、`primitives/effects/particles.tsx` 不再有引用，已删除。
-文件浏览器整页有自己的分区入场，不再叠加 `view-enter`。
+文件浏览器整页、预览正文及文件标签关闭时直接切换，保持阅读位置稳定。
 
 回归（仓库根目录）：
 
@@ -1540,8 +1539,8 @@ Tab bar / chat -> live UI outside the snapshots
 2026-09-12：「任务和活动」与「文件」互切时，保留挂载的文件浏览器不得随
 tab 切换或 Shell 重渲染而重新执行。`WorkspaceTabs` 用 `useMemo` 固定
 `ExpandableTabs` 的 `items`，让 `keepMounted` 面板的 content element 保持引用；
-`WorkspaceSidebar` 上报文件浏览器最小宽度的回调不依赖当前 tab，改为跳过隐藏
-（宽度为 0）的浏览器，避免 `FileBrowserWorkspace` 每次切换都重新测量；
+`WorkspaceSidebar` 只根据顶栏模块切换器确定最小宽度。文件浏览器根据自身内容宽度
+选择分栏或浮层，忽略隐藏时的零宽度，工具栏不再推宽 Workspace。
 `workspace-files-context.tsx` 拆成 `useWorkspaceTab`（activeTabId，仅 Workspace
 内部使用）和 `useOptionalWorkspaceFiles`（打开文件请求，供聊天与文件浏览器使用），
 切 tab 不再重渲染聊天区的文件链接和任务卡。
@@ -1693,54 +1692,54 @@ DirectoryPicker / Workspace / FileBrowserPage
 此范围适用于 `files/list` 驱动的文件浏览；Skills 使用独立的资源接口，继续按技能
 自身路径展示资源树。文件预览、上传、新建、删除及 Agent 执行的路径规则保持原有职责。
 
-### 文件树中的预览显隐按钮
+### 文件浏览器布局与文件树
 
-2026-09-12：Workspace 与“数据与用量 → 文件浏览器”共用的 FileTreePane，在刷新
-按钮右侧增加预览显隐按钮。预览显示时使用 Lucide `ArrowRightToLine`，提示“隐藏文件
-预览”；预览隐藏时使用 `ArrowLeftToLine`，提示“显示文件预览”。按钮沿用共享
-Button / Tooltip、32px 点击区域与 16px 图标，并提供对应的 `aria-controls` 和
-`aria-expanded`。
+2026-12-15，Agent Workspace 的「文件」与「数据与用量 → 文件浏览器」使用相同的两行布局。
+第一行管理目录，第二行高 44px，横跨整个文件区。树、分隔线和正文从第二行下沿开始。
 
 ```text
-Desktop: preview visible
-+------------------------+----------------------+
-| Search  Refresh [->|]   | FilePreview          |
-| FileTree               |                      |
-+------------------------+----------------------+
-Desktop: preview hidden
-+-----------------------------------------------+
-| Search                              Refresh [|<-] |
-| FileTree                                      |
-+-----------------------------------------------+
+Wide
++------------------------------------------------------------------+
+| [Folder] workspace > repo > src      [Go] [Files|Git] [New] [Up] |
+| [README.md x] [app.ts x]                  [Mode] [Bot] [Copy] ... |
++-----------------------------+------------------------------------+
+| [Filter...] [Locate] [Sync] | Preview                            |
+| v src                       |                                    |
+|   app.ts                    |                                    |
++-----------------------------+------------------------------------+
 
-Mobile
-Tree [Refresh] [|<-] -> Preview
-                   <- Existing file-tree toggle
+Narrow / mobile
++----------------------------------------+
+| [Folder] ... > src [Go] [Files|Git] ... |
+| [app.ts v] [x]      [Mode v] [Bot] ... |
++-----------------------------+----------+
+| [Filter...] [Locate] [Sync] |          |
+| v src      floating tree    | Preview  |
+|   app.ts                    |          |
++-----------------------------+----------+
 ```
 
-桌面隐藏预览时文件树占满分栏，显示时恢复之前的树宽；隐藏预览不卸载组件，保留
-文件标签、预览模式和编辑内容。预览隐藏期间不再使用预览工具栏限制 Workspace 的
-最小宽度，也不自动扩宽文件树。收起文件树会显示预览，避免两个面板同时隐藏。
-从消息等外部入口打开 Workspace 文件时会显示预览；手动显隐不会重新触发该文件请求。
-窄屏沿用文件树 / 预览的单栏切换，两个组件保持挂载，隐藏部分使用 `inert` 和
-`aria-hidden`，不参与键盘焦点。
-
-显隐由 Motion 以 240ms 和共享 `EASE_IN_OUT` 驱动真实分栏尺寸，文件树、分隔线及
-预览位置同步移动。收起中的内容保持挂载和可见，直到边界移动结束；正在切换的面板
-固定阅读宽度，由外层裁剪逐渐显隐，避免文字被挤成窄列。文件树内容的右边缘和预览
-内容的左边缘分别锚定到分隔线，使两侧内容随边界平滑移动，不缩放文字。
-动画完成后恢复自适应宽度。连续切换从当前尺寸反向开始，不重置到 0；仅稳定的
-双栏尺寸用于下次恢复，并按预览工具栏的最小宽度限制目标，避免末尾跳动。
-键盘和减少动态效果立即切换。用户要求内容跟随分栏，因此这项过渡通过面板 API
-更新布局尺寸；不在每帧重建 React 内容或额外动画正文位移。
+- 面包屑只显示目录。点击空白或「前往目录」会原位编辑并选中当前路径。Enter 提交，
+  Esc 取消并还原焦点。面包屑和输入框以 160ms 交叉淡入淡出，两侧图标各自原地显隐。
+  退出中的控件标记为 `inert`，右侧仓库和目录操作保持原位。
+- 面包屑的文件夹按钮是唯一的树开关，使用实例独立的 `aria-controls` 和 `aria-expanded`。
+  收树后内容保留挂载，树退出焦点顺序。Workspace 顶栏的整体最大化仍然可用。
+- 桌面文件区内容宽度达到 603px 时，树和预览各保留至少 240px 和 360px，分隔线占 1px，
+  外框两侧各占 1px。拖动过分隔线后，长文件名不再触发自动扩宽。树变窄时先隐藏时间，
+  再隐藏大小。分栏开合通过面板尺寸联动 240ms，可从中途反向，树中文字保持原有宽度。
+- 在手机或不足 603px 的文件区，树覆盖在预览左侧，宽度最多 280px，右侧至少留 64px。
+  200ms 过渡只平移树。选文件、切 Tab 或点击预览都保留树，正文宽度和顶部位置保持不变。
+  键盘和减少动态效果模式直接切换。窄栏的文件列表、查看模式和次要操作使用下拉菜单。
+- 「筛选文件」只匹配已加载的文件名和目录名，显示匹配数、命中项和祖先路径。
+  输入时不发请求。清除或 Esc 恢复浏览时的展开状态，刷新图标跟随实际请求。
+- 筛选框右侧的「在文件树中定位当前文件」取活动 Tab 的路径。仅补载缺失的父级目录，
+  只在目标被遮挡或位于视口外时滚动，指针触发时短暂高亮，键盘触发时聚焦该行。
+  定位保留预览和批注，不重新请求文件内容。无文件或文件在工作区外时，提示不可用原因。
 
 ```text
-Tree | Preview -> Tree      | Preview -> Tree fills the pane
-     +---------- shared divider / content progress ----------+
+Active tab -> Locate -> load missing ancestors -> reveal row
+                     -> excluded by filter -> keep query -> Back to filter results
 ```
-
-按用户要求不进行浏览器验证，运行下文文件树 / 预览和 Agent message 相关测试、
-`npm run lint` 和 `npm run build`。
 
 ### 文件预览模式 Tabs
 
@@ -1749,18 +1748,16 @@ Tree | Preview -> Tree      | Preview -> Tree fills the pane
 以 `source / render / edit` 切换模式；外层文件标签继续按文件 ID 管理。
 Agent UI 文件浏览器与 Agent Workspace 文件浏览器共用此实现。
 文件标签在文件名前复用 `FileTypeIcon`，按文件名、扩展名与路径匹配文件树同款图标，
-并跟随浅色 / 深色主题。16px 图标固定不收缩，100px 标签宽度、名称滚动与关闭按钮保持原样；
-图标作为装饰从可访问性树隐藏。
+并跟随浅色 / 深色主题。图标固定 16px，标签按名称分配宽度，长文件名静态截断并保留扩展名，
+同名文件附带父目录。悬停或聚焦可查看完整路径。关闭普通标签立即生效，未保存的 Office
+文件保留确认。关闭最后一个文件后保留当前目录，焦点回到文件夹按钮。关闭全部放在更多菜单内。
 文件标签也使用 BeUI `underline`，底部轨道与选中下划线均为 2px。
 轨道仅覆盖实际文件标签的宽度，不延伸到空白区域；无文件时不渲染轨道。
 使用 BeUI 内置横向滚动、选中项定位与键盘操作；文件 Tab 和内容面板通过独立实例 ID
-关联 `aria-controls` / `aria-labelledby`，内容保留现有挂载、选区及切换动效。
+关联 `aria-controls` / `aria-labelledby`。正文切换不重播入场动效，指针操作保留下划线滑动。
 “批注”（英文 `Annotate`）沿用内部 `edit` 模式；HTML、DOCX 和 PPTX 均使用元素选取与批量提问。
-仅活动文件的扩展名为 `.pptx`、`.docx`、`.html`、`.htm`、`.xhtml` 或 `.pdf` 时
-挂载此 Tab，扩展名判断不区分大小写；其他文件和未选文件时不显示。
-2026-11-04：HTML 系列加载成功后使用 finder 元素选取，移除 GrapesJS 编辑器与另存编辑稿入口。2026-10-15：DOCX / PPTX 加载成功后开放
-元素批注，继续使用 Office 预览器；PDF 保留禁用状态及
-“此文件暂不支持批注”提示。
+工具栏只在有多个可用模式时显示模式切换。源码和表格的批注按钮使用 Lucide
+`BotMessageSquare`，PDF 的批注入口保持禁用并提示不可用原因。
 
 ```text
 FileBrowserPage (full / compact)
@@ -1769,20 +1766,20 @@ FileBrowserPage (full / compact)
         +-- BeUI file tabs: file ID / underline / 2px track
         +-- BeUI mode tabs: source / render / office / edit
              office: edit and save a workspace DOCX / XLSX / PPTX
-             edit visibility: selected .pptx/.docx/.html/.htm/.xhtml/.pdf
              edit enabled: loaded HTML / DOCX / PPTX
              edit renderer: HTML finder picker / Office element picker
              PDF: disabled
 ```
 
-模式使用 BeUI `segment` 样式，列表高 32px，标签高 28px，文字使用 12px 正常字重；
-选中背景通过 `indicatorClassName="inset-0.5"` 四周再内缩各 2px，高度为 24px，
-与列表外框的上下左右留白统一为 4px，文字和点击区域保持原尺寸。
-底色读取 `tabs-background`，圆角分段选中指示器读取 `primary`。保留禁用模式及其 Tooltip，
-方向键 / Home / End 切换时跳过禁用项，列表仅保留一个 Tab 焦点入口，焦点框在内部。
+模式使用 BeUI `segment` 样式，列表高 28px，标签高 24px，水平内边距各 6px，文字使用 11px 正常字重、16px 行高。
+工具栏底部分隔线用内阴影绘制，让模式列表在 44px 的工具栏中上下各留 8px。
+选中背景通过 `indicatorClassName="inset-0.5"` 四周再内缩各 2px，高度为 20px，
+与列表外框的上下左右留白统一为 4px。文件标签、工具栏和窄栏模式菜单保持原尺寸。
+底色读取 `tabs-background`，圆角分段选中指示器读取 `primary`。
+支持方向键 / Home / End 切换，列表仅保留一个 Tab 焦点入口，焦点框在内部。
 模式指示器移动使用共享 `SPRING_LAYOUT`（stiffness 360、damping 32、mass 0.6），
 比 BeUI 默认弹簧更快收敛；通过 Tabs 的 `transition` 属性仅覆盖此模式列表，
-工作表标签保留原有默认速度。减少动态效果时立即切换。窄栏沿用已有两行工具栏。
+工作表标签保留原有默认速度。键盘操作和减少动态效果时立即切换。
 
 XLSX / CSV 底部工作表标签也使用同一 BeUI Tabs，选择 `underline` 样式。
 列表与标签高 32px，文字使用 12px 正常字重；保留受控工作表切换与底部固定位置，
@@ -1802,6 +1799,46 @@ npx shadcn add @beui/tabs
 
 安装时保留现有 `lib/ease.ts` 和 `lib/utils.ts`，避免覆盖项目共享配置；
 本地 Tabs 补充键盘导航、禁用外观和可见焦点，升级时保留这些行为。
+
+### PDF 阅读与页面索引
+
+Agent Workspace 与数据与用量的文件浏览器共用 PDF 阅读工具。宽屏时把工具放入
+44px 文件标签栏，窄栏时在正文上方另留 40px。Skill 保留原文件栏，阅读工具独占一行。
+缩放、查找和页码来自同一份 EmbedPDF 文档。换栏和切换主题不重新打开 PDF。
+
+```text
+Wide
+[Address / Tree]                                      [Files | Git]
+[report.pdf x] [other]    [< 1 / 4 >] [- 100% v +] [Find] [Tools] [Bot] [Download]
++--------------+---------------------------------------------------------------+
+| File tree    | --  +--------------------------+                              |
+|              | -   | PDF                      |                              |
+|              | -   +--------------------------+                              |
++--------------+---------------------------------------------------------------+
+
+Narrow / mobile
+[Address / Tree]                  [Files | Git]
+[report.pdf v] [x]                   [Bot] [...]
+[< 1 / 4 >]     [- 60% v +]      [Find] [Tools]
+| --  | PDF                                   |
+| -   |                                       |
+| [Page previews                           x] |
+| [1]     [2]     [3]     [4]                 |
+
+Tick -> preview at requested page -> choose thumbnail -> jump and close
+                                  -> Esc / outside   -> keep reading position
+Find -> [query  1 / 3] [Previous] [Next] [x] -> restore controls
+```
+
+默认按宽度阅读，纸张宽度上限约 960px。缩放菜单提供整页和固定比例。
+输入页码后按 Enter 跳转。阅读区内的 Ctrl / Cmd + F 原位打开查找，Enter 和
+Shift + Enter 在匹配项之间移动。更多阅读工具保留缩略图、目录、旋转、页面排列、
+滚动方向、拖动和框选放大。批注保持禁用，文本选择仍保留 PDF 页号、字形范围和矩形。
+
+多页文档在左侧使用 BeUI Preview Rail。短文档每页一格，长文档按可用高度抽样，
+保留首尾和当前页。点击只打开缩略图。PDF 阅读区宽度不足 600px 时底部横向浏览，
+其余宽度使用左侧浮层。方向键及 Home / End 可切换焦点。缩略图列表使用
+TanStack Virtual，仅挂载可见项及两端各 2 项，行卸载时释放图片对象 URL。
 
 ### 文件树虚拟化（2026-11-11）
 
@@ -3731,7 +3768,7 @@ App TooltipProvider -> 首次悬浮 1s -> 连续切换 0ms
 | --- | --- | --- | --- |
 | Tabs | [assistant-ui/tabs](../agent-ui/src/components/assistant-ui/tabs.tsx)，Base UI + Motion | default / line / ghost / pills / outline 共享选中/悬浮滑块；`text` 变体列表无底色、无悬浮滑块，仅选中项带浅色滑块；属于本地通用封装 | 侧栏模式、工作流详情、用量面板与热力图模式切换 |
 | 资源 Tabs | [animate-ui/components/radix/tabs](../agent-ui/src/components/animate-ui/components/radix/tabs.tsx)，Radix + Motion | 24px 标签栏、共享底色和滑块；键盘及减少动态效果时立即切换 | Skill 文件预览、MCP 工具 / 提示词 / 资源 / 配置 |
-| 文件预览 Tabs | [motion/tabs](../agent-ui/src/components/motion/tabs.tsx)，BeUI + Motion | 文件标签使用 underline，轨道与选中下划线均为 2px；模式使用 32px segment，工作表使用 underline；键盘导航、禁用提示与减少动态效果 | 文件浏览器 / Agent Workspace 的文件、源码、预览、批注模式及 XLSX / CSV 工作表切换 |
+| 文件预览 Tabs | [motion/tabs](../agent-ui/src/components/motion/tabs.tsx)，BeUI + Motion | 文件标签使用 underline，轨道与选中下划线均为 2px。模式使用 28px segment，工作表使用 underline。支持键盘导航、禁用提示与减少动态效果 | 文件浏览器 / Agent Workspace 的文件、源码、预览、批注模式及 XLSX / CSV 工作表切换 |
 | ExpandableTabs | [motion/expandable-tabs](../agent-ui/src/components/motion/expandable-tabs.tsx)，BE UI 衍生 | 胶囊图标展开标签；固定 26px 外框 / 18px 内容圆角、本地 tab 语义和动画 | Workspace 模块切换 |
 | Sidebar | [ui/sidebar](../agent-ui/src/components/ui/sidebar.tsx)，shadcn 衍生组合 | `sidebar-*` token；Base UI Sheet 处理移动端，拖动指示线用 CSS transition，Motion 处理行高亮 | 主侧栏、工作区侧栏 |
 | Breadcrumb | [ui/breadcrumb](../agent-ui/src/components/ui/breadcrumb.tsx) | shadcn 风格路径层级，Lucide 分隔图标 | 顶栏、设置导航、文件路径 |
@@ -3746,7 +3783,7 @@ App TooltipProvider -> 首次悬浮 1s -> 连续切换 0ms
 | CalendarHeatmap | [heatmap/calendar-heatmap](../agent-ui/src/components/heatmap/calendar-heatmap.tsx)，`@heatmap` registry（SVG + date-fns）+ 本地 `ring-inset` / `monthLabelPosition` / `splitYears` | 网格热力图；基础默认读 chart token，用量页读取共享 `heatmap` token，Profile 调用点仍传固定蓝色 | 用量页 Token 活动、Profile Token 日历 |
 | Table / 数据网格 | [spreadsheet-renderer](../agent-ui/src/features/files/preview/renderers/spreadsheet-renderer.tsx)，XLSX / CSV 共用 @silurus/ooxml | 工作簿 / CSV 解析、按视口渲染、选区与公式栏 | 表格文件预览；尚无通用 `ui/table` 或 DataTable 入口 |
 | ScrollArea / 消息滚动 | [agents/code-block](../agent-ui/src/components/agents/code-block.tsx) 直接使用 Base UI ScrollArea；[ui/message-scroller](../agent-ui/src/components/ui/message-scroller.tsx) 包装 `@shadcn/react/message-scroller` | 代码滚动区与聊天跟随滚动；其余区域多用原生 overflow | 代码块、聊天历史 |
-| Preview Rail | [motion/preview-rail](../agent-ui/src/components/motion/preview-rail.tsx)，BeUI + Motion | 左侧刻度，悬停金字塔和右侧摘要；当前刻度高亮；减少动态效果时无位移动画 | 消息区的用户气泡索引 |
+| Preview Rail | [motion/preview-rail](../agent-ui/src/components/motion/preview-rail.tsx)，BeUI + Motion | 左侧刻度和当前项高亮，消息悬停显示摘要，PDF 点击打开页面预览。减少动态效果时无位移动画 | 消息区的用户气泡索引、PDF 页面索引 |
 | Direction | [ui/direction](../agent-ui/src/components/ui/direction.tsx)，Base UI DirectionProvider | 无独立视觉，仅方向上下文 | FileUpload 的内部依赖 |
 
 ### Agent 内容与文件预览
@@ -3760,7 +3797,7 @@ App TooltipProvider -> 首次悬浮 1s -> 连续切换 0ms
 | ToolResult / FileRead / FileDiff / CodeBlock | [components/agents](../agent-ui/src/components/agents) | 本地领域封装 + Shiki + Motion/CSS；工具背景、状态图标、代码和 Diff 配色。CodeBlock 类型标题栏上下内边距各为 `4rem / 9`（约 7.11px），比原值减少 1/3 |
 | Plan / Workflow | [elements/agent-plan](../agent-ui/src/components/elements/agent-plan.tsx)、[workflow-overview](../agent-ui/src/features/agent-message/components/workflow-overview.tsx)、[workflow-pipeline](../agent-ui/src/features/agent-message/components/workflow-pipeline.tsx) | 本地步骤/进度，组合 Card、Badge、Button 和 Disclosure |
 | Image / Lightbox | [image-renderer](../agent-ui/src/features/files/preview/renderers/image-renderer.tsx)、[interior/lightbox](../agent-ui/src/components/interior/lightbox.tsx) | 图片预览；Lightbox 为本地 Motion 手势/缩放和覆盖层实现 |
-| PDF | [pdf-renderer](../agent-ui/src/features/files/preview/renderers/pdf-renderer.tsx)，EmbedPDF | 库内查看器 UI，接入应用浅/深色与 Inter 配置；不是 shadcn 基础组件 |
+| PDF | [pdf-renderer](../agent-ui/src/features/files/preview/renderers/pdf-renderer.tsx)，EmbedPDF | 应用内阅读工具栏、查找、Preview Rail 和虚拟缩略图，EmbedPDF 负责文档渲染、文字选择与目录 |
 | DOCX / PPTX | [document-renderer](../agent-ui/src/features/files/preview/renderers/document-renderer.tsx)、[presentation-renderer](../agent-ui/src/features/files/preview/renderers/presentation-renderer.tsx) | @silurus/ooxml 渲染文档内容，应用外框使用项目 token |
 | 预览批注 | [AnnotationBar、AnnotationPin](../agent-ui/src/features/annotations/annotation-bar.tsx)、[SelectionActionsPopover](../agent-ui/src/components/primitives/selection-actions-popover.tsx) | 视频、文本、HTML、Office 和 CSV 共用评论胶囊、编号、列表和底栏 |
 | HTML 元素批注 | [html-assist](../agent-ui/src/features/files/html-assist/)，原生 DOM + `@medv/finder@4.0.2` | iframe 内拾取元素，父页面显示选框和批注 |
@@ -4754,6 +4791,15 @@ node --test agent-ui/tests/features/agent-message/composer-attachments.test.ts a
 node --test agent-ui/tests/features/file-browser/file-tree-content-width.test.ts
 ```
 
+文件浏览器布局回归使用本地 Vite 和内存 Git 样例。安装 Runner 的 npm 依赖后，在
+`agent-ui/` 启动 `npm run dev`，另在仓库根目录运行下列命令。可通过 `VITE_URL`
+设置本地服务地址，通过 `CHROME_PATH` 指定 Chrome 或 Chromium。覆盖浅色、深色、
+减少动态效果、地址栏原位淡入淡出、窄栏浮层、键盘焦点、筛选与定位、切换模式及关闭文件。
+
+```sh
+node agent-ui/tests/features/file-browser/file-browser-layout.mjs
+```
+
 文本预览响应映射、超限提示的中英文渲染，以及消息文件链接存在性批量查询回归：
 
 ```sh
@@ -4918,7 +4964,12 @@ iframe 中的移动端列表 / 文件 / 返回操作，不修改真实 Skill。
 右栏按钮及图标的透明度，覆盖保存成功、失败与重复点击；临时保存仍阻止重复操作，
 仅真正不可用的操作采用禁用淡化样式。
 
-PDF 预览回归：打开 `/tests/features/resources/skill-pdf-browser.html`，点击
+PDF 阅读器回归使用本地 Vite 的 `/tests/features/files/preview/pdf-browser.html?auto`，
+追加 `&dark` 检查深色。120 页内存文档覆盖宽窄工具栏、默认适宽、页面索引、
+虚拟缩略图、取消与跳页、查找及跨宽度保持命中。检查结果显示 `Done` 即通过。
+PDF 引擎首次加载需要能访问 jsDelivr 上的 PDFium WASM。
+
+Skill PDF 预览回归：打开 `/tests/features/resources/skill-pdf-browser.html`，点击
 **Run PDF preview checks**。在内存生成有效单页 PDF，通过实际的 SkillContent 和
 共享 PDF 查看器渲染，并检查二进制读取与源文件 Tab 禁用。
 

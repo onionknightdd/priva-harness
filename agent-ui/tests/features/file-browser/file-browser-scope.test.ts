@@ -3,7 +3,9 @@ import { test } from "node:test"
 
 import {
   emptyFileBrowserModel,
+  filterFileTree,
   getFileBrowserBreadcrumb,
+  mergeDirectoryListing,
   revealFileBrowserDirectory,
 } from "../../../src/features/file-browser/file-browser-data.ts"
 
@@ -29,4 +31,26 @@ test("revealing a deep directory creates ancestors only inside the workspace", (
   assert.deepEqual(model.childrenByPath["/work/project"], ["/work/project/src"])
   assert.equal(model.items["/"], undefined)
   assert.deepEqual(revealFileBrowserDirectory(model, "/outside", "/work"), model)
+})
+
+test("filters retain matching loaded entries and their ancestors without changing the tree", () => {
+  const branch = revealFileBrowserDirectory(emptyFileBrowserModel, "/work/project/src", "/work")
+  const model = mergeDirectoryListing(branch, {
+    root: "/work", path: "/work/project/src", parent: "/work/project",
+    entries: ["App.ts", "other.ts"].map((name) => ({
+      path: `/work/project/src/${name}`, name, type: "file", size: 32, modified: null, permissions: null,
+    })),
+  })
+  assert.equal(filterFileTree(model, "/work", "  "), null)
+  assert.equal(filterFileTree(model, null, "app"), null)
+  const results = filterFileTree(model, "/work", " APP ")
+  assert.deepEqual([...results!.matches], ["/work/project/src/App.ts"])
+  assert.deepEqual(results!.children, {
+    "/work": ["/work/project"], "/work/project": ["/work/project/src"],
+    "/work/project/src": ["/work/project/src/App.ts"],
+  })
+  assert.deepEqual(new Set(results!.expanded), new Set(Object.keys(results!.children)))
+  assert.deepEqual([...filterFileTree(model, "/work", "src")!.matches], ["/work/project/src"])
+  assert.equal(filterFileTree(model, "/work", "absent")!.matches.size, 0)
+  assert.equal(model.childrenByPath["/work/project/src"].length, 2)
 })

@@ -50,8 +50,6 @@ export function WorkspaceShell({
   const [workspaceTabMinimumWidth, setWorkspaceTabMinimumWidth] = React.useState(
     WORKSPACE_DEFAULT_WIDTH
   )
-  const [workspaceContentMinimumWidth, setWorkspaceContentMinimumWidth] =
-    React.useState(0)
 
   React.useLayoutEffect(() => {
     if (!workspaceEnabled) {
@@ -112,10 +110,6 @@ export function WorkspaceShell({
       )
     )
   )
-  const workspaceMinimumWidth = Math.max(
-    workspaceTabMinimumWidth,
-    workspaceContentMinimumWidth
-  )
 
   return (
     <SidebarProvider
@@ -124,7 +118,7 @@ export function WorkspaceShell({
       keyboardShortcut={false}
       defaultOpen={false}
       defaultWidth={WORKSPACE_DEFAULT_WIDTH}
-      minWidth={workspaceMinimumWidth}
+      minWidth={workspaceTabMinimumWidth}
       maxWidth={workspaceMaxWidth}
       widthCookieName="workspace_width"
       stateCookieName="workspace_state"
@@ -150,7 +144,6 @@ export function WorkspaceShell({
               />
               <WorkspaceSidebar
                 resizable={!maximized}
-                onContentMinimumWidthChange={setWorkspaceContentMinimumWidth}
                 onMinimumWidthChange={setWorkspaceTabMinimumWidth}
                 className={maximized ? "z-30" : undefined}
                 style={

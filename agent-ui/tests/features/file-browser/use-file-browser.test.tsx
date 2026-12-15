@@ -155,3 +155,75 @@ test("refresh updates open working-tree content without changing the active tab"
     assert.equal(view.browser.openedFiles.find((entry) => entry.path === "/workspace/note.txt")?.content, "after checkout")
   } finally { await view.close() }
 })
+
+test("locating a chat file loads only missing ancestors and leaves the preview intact", async () => {
+  const view = await mount()
+  const path = "/workspace/a/src/app.ts"
+  try {
+    await act(async () => { void view.browser.openPath(path) })
+    await respond(pending("/list", "/workspace/a/src"), {
+      ...directory("/workspace/a/src"), parent: "/workspace/a",
+      entries: [{ ...directory().entries[2], name: "app.ts", path }],
+    })
+    await respond(pending("/preview", path), preview(path))
+    const opened = view.browser.openedFiles[0]
+    await act(async () => { await view.browser.selectItem("/workspace/b", false) })
+    const before = requests.length
+    let locating!: Promise<boolean>
+    await act(async () => { locating = view.browser.locateFile(path) })
+    await respond(pending("/list", "/workspace/a"), {
+      ...directory("/workspace/a"),
+      entries: [{ ...directory().entries[0], name: "src", path: "/workspace/a/src" }],
+    })
+    assert.equal(await locating, true)
+    assert.equal(view.browser.selectedItemPath, path)
+    assert.equal(view.browser.activeFileId, path)
+    assert.equal(view.browser.openedFiles[0], opened)
+    assert.equal(view.browser.breadcrumb.at(-1)?.path, "/workspace/a/src")
+    await act(async () => { assert.equal(await view.browser.locateFile(path), true) })
+    assert.equal(await view.browser.locateFile("/workspace-other/note.txt"), false)
+    assert.equal(requests.length, before + 1)
+    await act(async () => { view.browser.closeFile(path) })
+    assert.equal(view.browser.activeFileId, null)
+    assert.equal(view.browser.currentDirectory, "/workspace/a/src")
+    assert.equal(view.browser.selectedItemPath, "/workspace/a/src")
+  } finally { await view.close() }
+})
+
+test("a missing or superseded locate cannot steal selection from newer navigation", async () => {
+  const view = await mount()
+  try {
+    let locating!: Promise<boolean>
+    await act(async () => { locating = view.browser.locateFile("/workspace/a/missing.ts") })
+    await respond(pending("/list", "/workspace/a"), directory("/workspace/a"))
+    assert.equal(await locating, false)
+    assert.equal(view.browser.selectedItemPath, "/workspace")
+    await act(async () => { locating = view.browser.locateFile("/workspace/b/file.txt") })
+    await act(async () => { await view.browser.selectItem("/workspace/a", false) })
+    await respond(pending("/list", "/workspace/b"), {
+      ...directory("/workspace/b"),
+      entries: [{ ...directory().entries[2], name: "file.txt", path: "/workspace/b/file.txt" }],
+    })
+    assert.equal(await locating, false)
+    assert.equal(view.browser.selectedItemPath, "/workspace/a")
+  } finally { await view.close() }
+})
+
+test("closing the active tab picks its neighbor and closing all preserves the directory", async () => {
+  const view = await mount()
+  try {
+    for (const path of ["/workspace/note.txt", "/workspace/two.txt", "/workspace/three.txt"]) {
+      await act(async () => { void view.browser.openFile(file(path)) })
+      await respond(pending("/preview", path), preview(path))
+    }
+    await act(async () => view.browser.setActiveFile("/workspace/two.txt"))
+    await act(async () => view.browser.closeFile("/workspace/two.txt"))
+    assert.equal(view.browser.activeFileId, "/workspace/three.txt")
+    await act(async () => view.browser.closeFile("/workspace/three.txt"))
+    assert.equal(view.browser.activeFileId, "/workspace/note.txt")
+    await act(async () => { await view.browser.selectItem("/workspace/a", false) })
+    await act(async () => view.browser.closeAllFiles())
+    assert.equal(view.browser.openedFiles.length, 0)
+    assert.equal(view.browser.selectedItemPath, "/workspace/a")
+  } finally { await view.close() }
+})

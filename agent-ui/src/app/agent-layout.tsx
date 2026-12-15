@@ -157,9 +157,7 @@ export function AgentLayout({
           <AgentMessagePage key={agentMessageSessionKey} />
         </React.Suspense>
       ) : (
-        // Keyed per view so each switch replays the shared enter motion. The
-        // chat keeps its own composer choreography, and the file browser
-        // staggers its own regions in, so both are left out.
+        // Keep file and directory content stationary when switching views.
         <div
           key={activeView}
           className={cn(

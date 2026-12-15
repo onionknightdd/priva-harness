@@ -1,34 +1,26 @@
 import * as React from "react"
 import {
+  BotMessageSquareIcon,
   CheckIcon,
   CopyIcon,
+  ChevronDownIcon,
   DownloadIcon,
-  MaximizeIcon,
-  MinimizeIcon,
+  EllipsisIcon,
   XIcon,
 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
-import { OverflowMarquee } from "@/components/motion/overflow-marquee"
+import { Tabs, TabsList, TabsTrigger } from "@/components/motion/tabs"
 import {
-  TabsList,
-  TabsTrigger,
-  Tabs as PreviewModeTabs,
-  TabsList as PreviewModeTabsList,
-  TabsTrigger as PreviewModeTabsTrigger,
-} from "@/components/motion/tabs"
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup,
+  DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button"
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Separator } from "@/components/ui/separator"
-import {
-  TooltipHint,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
+import { TooltipHint } from "@/components/ui/tooltip"
 import { FileTypeIcon } from "@/features/file-browser/components/file-type-icon"
 import type {
   FilePreviewMode,
@@ -38,20 +30,37 @@ import { writeClipboardText } from "@/lib/clipboard"
 import { SPRING_LAYOUT } from "@/lib/ease"
 import { cn } from "@/lib/utils"
 import { FileAssistToggle } from "../element-assist/file-assist-controls"
-import { playControlPop } from "@/lib/motion-effects"
+
+function FileLabel({ file, dirty, parent }: { file: PreviewFile; dirty: boolean; parent?: string }) {
+  const { t } = useTranslation()
+  const dot = file.name.lastIndexOf(".")
+  const split = dot > 0 && file.name.length - dot <= 12 ? dot : file.name.length
+  return (
+    <>
+      <FileTypeIcon name={file.name} path={file.path} />
+      {dirty && <span aria-label={t("filePreview.officeEditor.unsaved")} role="img" className="size-1.5 shrink-0 rounded-full bg-primary" />}
+      <span className="flex min-w-0">
+        <span className="truncate">{file.name.slice(0, split)}</span>
+        <span className="shrink-0">{file.name.slice(split)}</span>
+      </span>
+      {parent && <span className="max-w-20 truncate text-muted-foreground">{parent}</span>}
+    </>
+  )
+}
 
 export function FilePreviewToolbar({
   activeFile,
-  agentAssistVisible,
   compact = false,
-  expanded,
+  narrow,
+  pdfToolbarRef,
   fileTabsId,
   files,
   mode,
   onCloseAll,
   onFileClose,
   onDownload,
-  onExpandedChange,
+  onActiveFileChange,
+  onLastFileClose,
   onModeChange,
   renderAvailable,
   sourceAvailable,
@@ -60,16 +69,17 @@ export function FilePreviewToolbar({
   dirtyIds,
 }: {
   activeFile: PreviewFile | null
-  agentAssistVisible: boolean
   compact?: boolean
-  expanded: boolean
+  narrow: boolean
+  pdfToolbarRef?: React.Ref<HTMLDivElement>
   fileTabsId: string
   files: PreviewFile[]
   mode: FilePreviewMode | null
   onCloseAll: () => void
   onFileClose: (fileId: string) => void
-  onDownload?: (file: PreviewFile) => void
-  onExpandedChange?: (expanded: boolean) => void
+  onDownload: (file: PreviewFile) => void
+  onActiveFileChange: (fileId: string) => void
+  onLastFileClose?: () => void
   onModeChange: (mode: FilePreviewMode) => void
   renderAvailable: boolean
   sourceAvailable: boolean
@@ -79,25 +89,31 @@ export function FilePreviewToolbar({
 }) {
   const { t } = useTranslation()
   const feedbackTimerRef = React.useRef<number | null>(null)
-  const closeAnimationsRef = React.useRef(new Map<string, Animation>())
+  const tabArea = React.useRef<HTMLDivElement>(null)
+  const [keyboard, setKeyboard] = React.useState(false)
   const [announcement, setAnnouncement] = React.useState("")
-  const [marqueeFileId, setMarqueeFileId] = React.useState<
-    string | null
-  >(null)
-  const [copied, setCopied] = React.useState(false)
+  const [copiedId, setCopiedId] = React.useState<string | null>(null)
+  const copied = copiedId === activeFile?.id
   const [pendingClose, setPendingClose] = React.useState<{ all: true } | { file: PreviewFile } | null>(null)
-  const expandLabel = expanded
-    ? t("filePreview.restore")
-    : t("filePreview.maximize")
+  const modes: { value: FilePreviewMode; label: string; hint?: string }[] = []
+  if (sourceAvailable) modes.push({ value: "source", label: t("filePreview.source") })
+  if (renderAvailable) modes.push({ value: "render", label: t("filePreview.preview") })
+  if (officeAvailable) modes.push({ value: "office", label: t("filePreview.officeEditor.mode") })
+  if (editAvailable) modes.push({
+    value: "edit", label: t("filePreview.edit"),
+    hint: activeFile?.renderKind === "html" ? t("filePreview.htmlAssist.modeHint") : t("filePreview.officeAssist.modeHint"),
+  })
+  const currentMode = modes.find((option) => option.value === mode)
+  const chooseMode = (value: string) => {
+    const option = modes.find((item) => item.value === value)
+    if (option) onModeChange(option.value)
+  }
 
   React.useEffect(
     () => () => {
       if (feedbackTimerRef.current !== null) {
         window.clearTimeout(feedbackTimerRef.current)
       }
-
-      closeAnimationsRef.current.forEach((animation) => animation.cancel())
-      closeAnimationsRef.current.clear()
     },
     []
   )
@@ -111,363 +127,207 @@ export function FilePreviewToolbar({
 
     feedbackTimerRef.current = window.setTimeout(() => {
       setAnnouncement("")
-      setCopied(false)
+      setCopiedId(null)
     }, 1600)
   }, [])
 
-  const handleCopy = async (event: React.MouseEvent<HTMLButtonElement>) => {
+  const handleCopy = async () => {
     if (activeFile?.content === undefined) {
       return
     }
 
-    playControlPop(event.currentTarget)
-
     try {
       await writeClipboardText(activeFile.content)
-      setCopied(true)
+      setCopiedId(activeFile.id)
       announce(t("filePreview.copied"))
     } catch {
       announce(t("filePreview.copyFailed"))
     }
   }
 
-  const handleDownload = (event: React.MouseEvent<HTMLButtonElement>) => {
-    playControlPop(event.currentTarget)
-    if (!activeFile || !onDownload) {
-      announce(t("filePreview.downloadUnavailable"))
-      return
-    }
-
+  const handleDownload = () => {
+    if (!activeFile) return
     onDownload(activeFile)
     announce(t("filePreview.downloadStarted"))
   }
 
-  const handleFileClose = (
-    event: React.MouseEvent<HTMLButtonElement>,
-    fileId: string
-  ) => {
-    event.stopPropagation()
-
-    if (dirtyIds.includes(fileId)) {
-      const file = files.find((entry) => entry.id === fileId)
-      if (file) setPendingClose({ file })
-      return
-    }
-
-    if (closeAnimationsRef.current.has(fileId)) {
-      return
-    }
-
-    const tab = event.currentTarget.closest<HTMLElement>(
-      "[data-file-preview-tab]"
-    )
-    const reducedMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)"
-    ).matches
-
-    if (!tab || reducedMotion) {
-      onFileClose(fileId)
-      return
-    }
-
-    // The tab stays faded until its removal commits, so it never flashes back.
-    const animation = tab.animate([{ opacity: 0, scale: 0.96 }], {
-      duration: 160,
-      easing: "ease-in",
-      fill: "forwards",
+  const close = (file?: PreviewFile) => {
+    if (file) onFileClose(file.id)
+    else onCloseAll()
+    requestAnimationFrame(() => {
+      const current = tabArea.current?.querySelector<HTMLElement>('[aria-selected="true"], [data-file-switcher]')
+      if (current) current.focus({ preventScroll: true })
+      else onLastFileClose?.()
     })
-    animation.onfinish = () => {
-      closeAnimationsRef.current.delete(fileId)
-      onFileClose(fileId)
-    }
-
-    closeAnimationsRef.current.set(fileId, animation)
   }
 
-  const handleCloseAll = () => {
-    closeAnimationsRef.current.forEach((animation) => animation.cancel())
-    closeAnimationsRef.current.clear()
-    if (dirtyIds.length) setPendingClose({ all: true })
-    else onCloseAll()
+  const closeButton = (file: PreviewFile) => {
+    const label = t("filePreview.closeFile", { fileName: fileName(file) })
+    return (
+      <TooltipHint content={label}>
+        <Button
+          type="button" variant="ghost" size="icon-xs" aria-label={label}
+          className={cn(
+            "rounded-sm border-0 shadow-none",
+            narrow ? "size-7" : "absolute top-1/2 right-1 z-10 size-5 -translate-y-1/2",
+            !narrow && file !== activeFile && "pointer-fine:opacity-0 group-hover/file-tab:opacity-100 group-focus-within/file-tab:opacity-100"
+          )}
+          onClick={() => dirtyIds.includes(file.id) ? setPendingClose({ file }) : close(file)}
+        >
+          <XIcon aria-hidden="true" />
+        </Button>
+      </TooltipHint>
+    )
+  }
+
+  const canCopy = activeFile?.content !== undefined
+  const canDownload = activeFile && activeFile.status !== "loading"
+  const copyLabel = copied ? t("filePreview.copied") : t("filePreview.copy")
+  const copyIcon = copied ? <CheckIcon /> : <CopyIcon />
+  const moreActions = narrow && (canCopy || canDownload)
+  const tabId = (file: PreviewFile) => `${fileTabsId}-tab-${encodeURIComponent(file.id)}`
+  const names = new Set<string>()
+  const duplicates = new Set<string>()
+  for (const file of files) {
+    if (names.has(file.name)) duplicates.add(file.name)
+    names.add(file.name)
+  }
+
+  function fileName(file: PreviewFile) {
+    return duplicates.has(file.name) ? file.path : file.name
+  }
+
+  function labelFor(file: PreviewFile) {
+    return dirtyIds.includes(file.id) ? `${fileName(file)} · ${t("filePreview.officeEditor.unsaved")}` : fileName(file)
   }
 
   return (
     <div
       className={cn(
-        "file-preview-toolbar flex shrink-0 items-center border-b",
-        compact ? "h-11 gap-1 px-1.5" : "h-11 gap-2 px-2 sm:px-3"
+        "file-preview-toolbar flex h-11 shrink-0 items-center shadow-[inset_0_-1px_0_var(--border)]",
+        compact || narrow ? "gap-1 px-1.5" : "gap-2 px-3"
       )}
+      onKeyDownCapture={() => setKeyboard(true)}
+      onPointerDownCapture={() => setKeyboard(false)}
     >
-      <div
-        className="file-preview-toolbar__tabs min-w-0 flex-1"
-      >
-        {files.length > 0 ? (
-          <TabsList
-            aria-label={t("filePreview.openFiles")}
-            className={cn(
-              "gap-1 border-b-2",
-              compact ? "h-8" : "h-10"
-            )}
-          >
-            {files.map((file) => (
-              <div
-                key={file.id}
-                data-file-preview-tab
-                className="relative inline-flex h-full w-[100px] min-w-[100px] max-w-[100px] shrink-0 items-center"
-                onPointerEnter={() => setMarqueeFileId(file.id)}
-                onPointerLeave={() => setMarqueeFileId(null)}
-                onFocusCapture={() => setMarqueeFileId(file.id)}
-                onBlurCapture={(event) => {
-                  if (!event.currentTarget.contains(event.relatedTarget)) {
-                    setMarqueeFileId(null)
-                  }
-                }}
+      <div ref={tabArea} className="file-preview-toolbar__tabs min-w-0 flex-1">
+        {!activeFile ? (
+          <span className="block truncate px-1 text-xs text-muted-foreground">{t("filePreview.noOpenFiles")}</span>
+        ) : narrow ? (
+          <div className="flex min-w-0 items-center">
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<Button data-file-switcher="" id={tabId(activeFile)} aria-label={labelFor(activeFile)} variant="ghost" size="sm"
+                  className="min-w-0 shrink gap-1.5 px-1.5 text-xs font-normal" />}
               >
-                <TooltipHint content={file.path}>
-                  <TabsTrigger
-                    id={`${fileTabsId}-tab-${encodeURIComponent(file.id)}`}
-                    aria-controls={`${fileTabsId}-panel-${encodeURIComponent(file.id)}`}
-                    value={file.id}
-                    className="mb-0 h-full min-h-0 w-full min-w-0 flex-none justify-start gap-1.5 px-2 py-0 pr-7 text-xs font-normal"
-                    indicatorClassName="-bottom-0.5 h-0.5"
-                  >
-                    <FileTypeIcon name={file.name} path={file.path} />
-                    {dirtyIds.includes(file.id) && (
-                      <span aria-label={t("filePreview.officeEditor.unsaved")} role="img" className="size-1.5 shrink-0 rounded-full bg-primary" />
-                    )}
-                    <OverflowMarquee
-                      active={marqueeFileId === file.id}
-                      className="flex-1"
-                    >
-                      {file.name}
-                    </OverflowMarquee>
-                  </TabsTrigger>
-                </TooltipHint>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        className="absolute top-1/2 right-0.5 z-20 size-5 -translate-y-1/2 rounded-sm border-0 shadow-none"
-                        aria-label={t("filePreview.closeFile", {
-                          fileName: file.name,
-                        })}
-                        onClick={(event) =>
-                          handleFileClose(event, file.id)
-                        }
-                      />
-                    }
-                  >
-                    <XIcon aria-hidden="true" />
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {t("filePreview.closeFile", {
-                      fileName: file.name,
-                    })}
-                  </TooltipContent>
-                </Tooltip>
-              </div>
-            ))}
-          </TabsList>
+                <FileLabel file={activeFile} dirty={dirtyIds.includes(activeFile.id)} />
+                <ChevronDownIcon />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-72 max-w-[calc(100vw-2rem)]">
+                <DropdownMenuRadioGroup aria-label={t("filePreview.openFiles")} value={activeFile.id} onValueChange={onActiveFileChange}>
+                  {files.map((file) => (
+                    <DropdownMenuRadioItem closeOnClick key={file.id} value={file.id} className="text-xs">
+                      <span className="flex min-w-0 flex-col gap-0.5">
+                        <span className="flex items-center gap-1.5">
+                          <FileLabel file={file} dirty={dirtyIds.includes(file.id)} />
+                        </span>
+                        <span className="wrap-anywhere text-muted-foreground">{file.path}</span>
+                      </span>
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {closeButton(activeFile)}
+          </div>
         ) : (
-          <span
-            className={cn(
-              "text-xs text-muted-foreground",
-              compact ? "px-1" : "px-2"
-            )}
-          >
-            {t("filePreview.noOpenFiles")}
-          </span>
+          <Tabs variant="underline" value={activeFile.id} onValueChange={onActiveFileChange}
+            transition={keyboard ? { duration: 0 } : undefined}>
+            <TabsList aria-label={t("filePreview.openFiles")} className="h-10 gap-1 border-b-2">
+              {files.map((file) => (
+                <div key={file.id} data-file-preview-tab className="group/file-tab relative inline-flex h-full shrink-0 items-center">
+                  <TooltipHint content={file.path}>
+                    <TabsTrigger
+                      id={tabId(file)}
+                      aria-label={labelFor(file)}
+                      aria-controls={`${fileTabsId}-panel-${encodeURIComponent(file.id)}`}
+                      value={file.id}
+                      className="mb-0 h-full max-w-52 min-h-0 min-w-0 justify-start gap-1.5 px-2 py-0 pr-7 text-xs font-normal aria-selected:max-w-64"
+                      indicatorClassName="-bottom-0.5 h-0.5"
+                    >
+                      <FileLabel file={file} dirty={dirtyIds.includes(file.id)}
+                        parent={duplicates.has(file.name) ? file.path.split("/").at(-2) : undefined} />
+                    </TabsTrigger>
+                  </TooltipHint>
+                  {closeButton(file)}
+                </div>
+              ))}
+            </TabsList>
+          </Tabs>
         )}
       </div>
 
-      <div className="file-preview-toolbar__actions flex shrink-0 items-center">
-        {files.length > 2 && (
-          <>
-            <Button
-              type="button"
-              variant="secondary"
-              size="xs"
-              className="file-preview-toolbar__close rounded-full font-normal"
-              onClick={handleCloseAll}
-            >
-              <XIcon aria-hidden="true" />
-              {t("filePreview.closeAll")}
-            </Button>
-
-            <Separator
-              orientation="vertical"
-              className="file-preview-toolbar__separator mx-2 h-5 data-vertical:self-center"
-            />
-          </>
-        )}
-
-        <div
-          data-file-preview-controls
-          className="file-preview-toolbar__controls flex shrink-0 items-center gap-1"
-        >
-          <PreviewModeTabs
-            variant="segment"
-            transition={SPRING_LAYOUT}
-            value={mode ?? ""}
-            onValueChange={(nextMode) => {
-              if (
-                nextMode === "source" ||
-                nextMode === "render" ||
-                nextMode === "edit" ||
-                nextMode === "office"
-              ) {
-                onModeChange(nextMode)
-              }
-            }}
-            className="shrink-0"
-          >
-            <PreviewModeTabsList
-              aria-label={t("filePreview.modeLabel")}
-              className="h-8 bg-tabs-background"
-            >
-              <TooltipHint
-                content={
-                  sourceAvailable
-                    ? t("filePreview.source")
-                    : t("filePreview.sourceUnavailable")
-                }
-              >
-                <PreviewModeTabsTrigger
-                  value="source"
-                  disabled={!sourceAvailable}
-                  aria-label={t("filePreview.source")}
-                  className="h-7 px-2 py-0 text-xs font-normal"
-                  indicatorClassName="inset-0.5"
-                >
-                  {t("filePreview.source")}
-                </PreviewModeTabsTrigger>
-              </TooltipHint>
-              <TooltipHint
-                content={
-                  renderAvailable
-                    ? t("filePreview.preview")
-                    : t("filePreview.previewUnavailable")
-                }
-              >
-                <PreviewModeTabsTrigger
-                  value="render"
-                  disabled={!renderAvailable}
-                  aria-label={t("filePreview.preview")}
-                  className="h-7 px-2 py-0 text-xs font-normal"
-                  indicatorClassName="inset-0.5"
-                >
-                  {t("filePreview.preview")}
-                </PreviewModeTabsTrigger>
-              </TooltipHint>
-              {officeAvailable && (
-                <PreviewModeTabsTrigger
-                  value="office"
-                  className="h-7 px-2 py-0 text-xs font-normal"
-                  indicatorClassName="inset-0.5"
-                >
-                  {t("filePreview.officeEditor.mode")}
-                </PreviewModeTabsTrigger>
-              )}
-              {agentAssistVisible && (
-                <TooltipHint
-                  content={
-                    editAvailable
-                      ? activeFile?.renderKind === "html"
-                        ? t("filePreview.htmlAssist.modeHint")
-                        : t("filePreview.officeAssist.modeHint")
-                      : t("filePreview.editUnavailable")
-                  }
-                >
-                  <PreviewModeTabsTrigger
-                    value="edit"
-                    disabled={!editAvailable}
-                    aria-label={t("filePreview.edit")}
-                    className="h-7 px-2 py-0 text-xs font-normal"
-                    indicatorClassName="inset-0.5"
-                  >
-                    {t("filePreview.edit")}
-                  </PreviewModeTabsTrigger>
-                </TooltipHint>
-              )}
-            </PreviewModeTabsList>
-          </PreviewModeTabs>
-
+      {activeFile && (
+        <div data-file-preview-controls className="flex shrink-0 items-center gap-1">
+          {!narrow && activeFile.renderKind === "pdf" && mode === "render" && (
+            <div ref={pdfToolbarRef} className="empty:hidden" />
+          )}
+          {modes.length > 1 && currentMode && (narrow ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button variant="secondary" size="sm" className="gap-1 px-2 text-xs font-normal" />}>
+                {currentMode.label}<ChevronDownIcon />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-auto">
+                <DropdownMenuRadioGroup aria-label={t("filePreview.modeLabel")} value={currentMode.value} onValueChange={chooseMode}>
+                  {modes.map(({ value, label }) => <DropdownMenuRadioItem closeOnClick key={value} value={value} className="text-xs">{label}</DropdownMenuRadioItem>)}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <Tabs variant="segment" value={currentMode.value} transition={keyboard ? { duration: 0 } : SPRING_LAYOUT}
+              onValueChange={chooseMode}>
+              <TabsList aria-label={t("filePreview.modeLabel")} className="flex h-7 bg-tabs-background">
+                {modes.map(({ value, label, hint }) => (
+                  <TooltipHint key={value} content={hint}>
+                    <TabsTrigger value={value} aria-label={label} className="flex h-6 px-1.5 py-0 text-[11px] leading-4 font-normal" indicatorClassName="inset-0.5">
+                      {label}
+                    </TabsTrigger>
+                  </TooltipHint>
+                ))}
+              </TabsList>
+            </Tabs>
+          ))}
           <FileAssistToggle />
-
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  disabled={activeFile?.content === undefined}
-                  aria-label={
-                    copied
-                      ? t("filePreview.copied")
-                      : t("filePreview.copy")
-                  }
-                  onClick={handleCopy}
-                />
-              }
-            >
-              {copied ? (
-                <CheckIcon aria-hidden="true" />
-              ) : (
-                <CopyIcon aria-hidden="true" />
-              )}
-            </TooltipTrigger>
-            <TooltipContent>
-              {copied
-                ? t("filePreview.copied")
-                : t("filePreview.copy")}
-            </TooltipContent>
-          </Tooltip>
-
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  disabled={!activeFile || activeFile.status === "loading"}
-                  aria-label={t("filePreview.download")}
-                  onClick={handleDownload}
-                />
-              }
-            >
-              <DownloadIcon aria-hidden="true" />
-            </TooltipTrigger>
-            <TooltipContent>
-              {t("filePreview.download")}
-            </TooltipContent>
-          </Tooltip>
-
-          {onExpandedChange && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={expandLabel}
-                    aria-pressed={expanded}
-                    onClick={() => onExpandedChange(!expanded)}
-                  />
-                }
-              >
-                {expanded ? <MinimizeIcon /> : <MaximizeIcon />}
-              </TooltipTrigger>
-              <TooltipContent>{expandLabel}</TooltipContent>
-            </Tooltip>
+          {activeFile.renderKind === "pdf" && (
+            <TooltipHint content={t("filePreview.editUnavailable")}>
+              <Button variant="ghost" size="icon-sm" disabled aria-label={t("filePreview.edit")}>
+                <BotMessageSquareIcon />
+              </Button>
+            </TooltipHint>
+          )}
+          {!narrow && canCopy && <TooltipHint content={copyLabel}>
+            <Button variant="ghost" size="icon-sm" aria-label={copyLabel} onClick={handleCopy}>{copyIcon}</Button>
+          </TooltipHint>}
+          {!narrow && canDownload && <TooltipHint content={t("filePreview.download")}>
+            <Button variant="ghost" size="icon-sm" aria-label={t("filePreview.download")} onClick={handleDownload}><DownloadIcon /></Button>
+          </TooltipHint>}
+          {(moreActions || files.length > 1) && (
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={t("filePreview.moreActions")} />}>
+                <EllipsisIcon />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-auto">
+                {narrow && canCopy && <DropdownMenuItem onClick={handleCopy}>{copyIcon}{copyLabel}</DropdownMenuItem>}
+                {narrow && canDownload && <DropdownMenuItem onClick={handleDownload}><DownloadIcon />{t("filePreview.download")}</DropdownMenuItem>}
+                {moreActions && files.length > 1 && <DropdownMenuSeparator />}
+                {files.length > 1 && <DropdownMenuItem onClick={() => dirtyIds.length ? setPendingClose({ all: true }) : close()}>
+                  <XIcon />{t("filePreview.closeAll")}
+                </DropdownMenuItem>}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
         </div>
-      </div>
+      )}
 
       <p className="sr-only" role="status" aria-live="polite">
         {announcement}
@@ -485,8 +345,7 @@ export function FilePreviewToolbar({
           <AlertDialogFooter>
             <AlertDialogCancel>{t("filePreview.officeEditor.keepEditing")}</AlertDialogCancel>
             <AlertDialogAction variant="destructive" onClick={() => {
-              if (pendingClose && "file" in pendingClose) onFileClose(pendingClose.file.id)
-              else if (pendingClose) onCloseAll()
+              if (pendingClose) close("file" in pendingClose ? pendingClose.file : undefined)
               setPendingClose(null)
             }}>
               {t("filePreview.officeEditor.discard")}

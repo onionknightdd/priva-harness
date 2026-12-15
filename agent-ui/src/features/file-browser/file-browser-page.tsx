@@ -17,27 +17,24 @@ import { FileTreePane } from "./components/file-tree-pane"
 import { getFileBrowserParentPath, type FileBrowserItem } from "./file-browser-data"
 import { useFileBrowser } from "./use-file-browser"
 import { watchOfficeFile } from "./office-file-watch"
-import { useTreePanelVisibility } from "./use-tree-panel-visibility"
+import { FILE_SPLIT_MIN_WIDTH, useTreePanelVisibility } from "./use-tree-panel-visibility"
 import { useOptionalWorkspaceFiles } from "@/features/workspace"
 import { createGitDecorations } from "@/features/git/git-data"
 import { useGitRepository } from "@/features/git/use-git-repository"
 import { dispatchGitUpdated, GIT_UPDATED_EVENT, type GitUpdatedDetail } from "@/lib/api/git-repository"
 import { FileGitStatusProvider } from "./components/file-git-status"
 import { FileGitWorkspace } from "./components/file-git-workspace"
-import { playEnter } from "@/lib/motion-effects"
 
 export function FileBrowserPage({
   active = true,
   className,
   compact = false,
   initialDirectory,
-  onMinimumWidthChange,
 }: {
   active?: boolean
   className?: string
   compact?: boolean
   initialDirectory?: string
-  onMinimumWidthChange?: (width: number) => void
 }) {
   const { t } = useTranslation()
   const browser = useFileBrowser()
@@ -46,7 +43,8 @@ export function FileBrowserPage({
   const [requestedMode, setPreviewMode] = React.useState<{ path: string; mode: FilePreviewMode }>()
   const isMobile = useIsMobile()
   const pageRef = React.useRef<HTMLDivElement>(null)
-  const previewPaneId = React.useId()
+  const treePaneId = React.useId()
+  const treeToggleRef = React.useRef<HTMLButtonElement>(null)
   const gitWorkspaceId = React.useId()
   const filesWorkspaceId = React.useId()
   const uploadInputRef = React.useRef<HTMLInputElement>(null)
@@ -61,7 +59,8 @@ export function FileBrowserPage({
   const [announcement, setAnnouncement] = React.useState("")
   const [view, setView] = React.useState("files")
   const [gitViewRoot, setGitViewRoot] = React.useState<string | null>(null)
-  const [containerWidth, setContainerWidth] = React.useState(0)
+  const [narrowContainer, setNarrowContainer] = React.useState(true)
+  const narrow = isMobile || narrowContainer
   const [initializedDirectory, setInitializedDirectory] = React.useState<string | undefined>()
   const filesNeedRefresh = React.useRef(false)
   const { goToDirectory, refreshLoadedDirectories, refreshOpenedFiles } = browser
@@ -72,7 +71,6 @@ export function FileBrowserPage({
   }, [refreshLoadedDirectories, refreshOpenedFiles])
   const git = useGitRepository({ cwd: gitCwd, active })
   const gitDecorations = React.useMemo(() => createGitDecorations(git.repository), [git.repository])
-  const narrowGit = isMobile || (containerWidth > 0 && containerWidth < 600)
   // Keep the return control available during a refresh failure in an open repository.
   const gitRoot = git.repository ? git.repository.root : view === "git" ? gitViewRoot : null
   const changeView = (next: string) => {
@@ -104,15 +102,11 @@ export function FileBrowserPage({
   React.useLayoutEffect(() => {
     if (!pageRef.current) return
     const observer = new ResizeObserver(([entry]) => {
-      if (entry && entry.contentRect.width > 0) setContainerWidth(entry.contentRect.width)
+      if (entry && entry.contentRect.width > 0) setNarrowContainer(entry.contentRect.width < FILE_SPLIT_MIN_WIDTH)
     })
     observer.observe(pageRef.current)
     return () => observer.disconnect()
   }, [])
-
-  React.useEffect(() => {
-    if (view === "git") onMinimumWidthChange?.(0)
-  }, [view, onMinimumWidthChange])
 
   React.useEffect(() => {
     if (!gitCwd) return
@@ -131,27 +125,8 @@ export function FileBrowserPage({
     window.addEventListener(GIT_UPDATED_EVENT, onGitUpdated)
     return () => window.removeEventListener(GIT_UPDATED_EVENT, onGitUpdated)
   }, [active, gitCwd, handleGitMutation])
-  const {
-    TREE_DEFAULT_SIZE,
-    TREE_MAX_SIZE,
-    TREE_MIN_SIZE,
-    panelTransitioning,
-    fitAnimating,
-    fitTreeToNameOverflow,
-    markUserResizedTree,
-    onTreeStructureChange,
-    previewPaneContentRef,
-    previewVisible,
-    rememberTreeSize,
-    setDesktopPreviewVisibility,
-    setDesktopTreeVisibility,
-    setTreeVisible,
-    treePaneContentRef,
-    treePanelRef,
-    treeVisible,
-  } = useTreePanelVisibility()
-
-  const previewActive = active && view === "files" && (isMobile ? !treeVisible : previewVisible)
+  const panels = useTreePanelVisibility(narrow)
+  const previewActive = active && view === "files"
   const currentFile = browser.openedFiles.find(file => file.id === browser.activeFileId)
   const watchPath = previewActive && currentFile && canEditOfficeFile(currentFile) ? currentFile.path : null
   const { updateOfficeRevision } = browser
@@ -162,26 +137,7 @@ export function FileBrowserPage({
   const revealWorkspaceFile = React.useEffectEvent((path: string, mode: FilePreviewMode | undefined) => {
     setView("files")
     setPreviewMode(mode ? { path, mode } : undefined)
-    if (isMobile) {
-      setTreeVisible(false)
-    } else {
-      setDesktopPreviewVisibility(true)
-    }
   })
-
-  React.useLayoutEffect(() => {
-    const page = pageRef.current
-
-    if (compact || !page) {
-      return
-    }
-
-    return playEnter(page.querySelectorAll("[data-file-browser-enter]"), {
-      y: 8,
-      duration: 320,
-      stagger: 50,
-    })
-  }, [compact])
 
   React.useEffect(() => {
     if (!compact) {
@@ -199,7 +155,6 @@ export function FileBrowserPage({
     })
   }, [
     compact,
-    isMobile,
     openPath,
     workspaceFiles?.fileOpenNonce,
     workspaceFiles?.pendingFilePath,
@@ -226,49 +181,9 @@ export function FileBrowserPage({
     )
   }, [])
 
-  const handleTreeVisibilityChange = (visible: boolean) => {
-    if (visible === treeVisible && !panelTransitioning) {
-      return
-    }
-
-    if (isMobile) {
-      setTreeVisible(visible)
-      return
-    }
-
-    setDesktopTreeVisibility(visible)
-  }
-
-  const handleItemSelect = async (
-    path: string,
-    shouldLoadDirectory: boolean
-  ) => {
-    setPreviewMode(undefined)
-    const item = browser.model.items[path]
+  const handleItemSelect = async (path: string, shouldLoadDirectory: boolean) => {
+    if (browser.model.items[path]?.type === "file") setPreviewMode(undefined)
     await browser.selectItem(path, shouldLoadDirectory)
-
-    if (isMobile && item?.type === "file") {
-      setTreeVisible(false)
-    }
-  }
-
-  const handlePreviewVisibilityChange = (visible: boolean) => {
-    if (isMobile) {
-      setTreeVisible(!visible)
-    } else {
-      setDesktopPreviewVisibility(visible)
-    }
-  }
-
-  const handleBreadcrumbNavigate = (
-    path: string,
-    type: FileBrowserItem["type"]
-  ) => {
-    setPreviewMode(undefined)
-    void browser.navigateBreadcrumb(path, type)
-    if (isMobile && type === "file") {
-      setTreeVisible(false)
-    }
   }
 
   const handleUploadRequest = React.useCallback((directory: string) => {
@@ -311,28 +226,24 @@ export function FileBrowserPage({
 
   const treePane = (
     <FileGitStatusProvider decorations={gitDecorations}>
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-    <FileTreePane
-      compact={compact}
-      initialError={browser.initialError}
-      initialLoading={browser.initialLoading}
-      loadingDirectories={browser.loadingDirectories}
-      model={browser.model}
-      rootPath={browser.rootPath}
-      selectedItemPath={browser.selectedItemPath}
-      onDeleteRequest={setDeleteTarget}
-      onDownload={handleDownload}
-      onItemSelect={handleItemSelect}
-      onPreviewVisibilityChange={handlePreviewVisibilityChange}
-      onRefresh={async () => { await browser.refreshLoadedDirectories(); git.refresh() }}
-      onRetry={browser.loadInitialDirectory}
-      onTreeStructureChange={onTreeStructureChange}
-      onUpload={handleUploadRequest}
-      onVisibleContentOverflow={view === "files" ? fitTreeToNameOverflow : undefined}
-      previewPaneId={previewPaneId}
-      previewVisible={isMobile ? !treeVisible : previewVisible}
-    />
-    </div>
+      <FileTreePane
+        compact={compact}
+        activeFilePath={currentFile?.path}
+        initialError={browser.initialError}
+        initialLoading={browser.initialLoading}
+        loadingDirectories={browser.loadingDirectories}
+        model={browser.model}
+        rootPath={browser.rootPath}
+        selectedItemPath={browser.selectedItemPath}
+        onDeleteRequest={setDeleteTarget}
+        onDownload={handleDownload}
+        onItemSelect={handleItemSelect}
+        onLocate={browser.locateFile}
+        onRefresh={async () => { await browser.refreshLoadedDirectories(); git.refresh() }}
+        onRetry={browser.loadInitialDirectory}
+        onUpload={handleUploadRequest}
+        onVisibleContentOverflow={view === "files" ? panels.fitTreeToNameOverflow : undefined}
+      />
     </FileGitStatusProvider>
   )
 
@@ -341,7 +252,13 @@ export function FileBrowserPage({
       active={previewActive}
       activeFileId={browser.activeFileId}
       compact={compact}
-      expanded={!treeVisible}
+      narrow={narrow}
+      onLastFileClose={() => treeToggleRef.current?.focus()}
+      renderContent={(content) => (
+        <FileBrowserWorkspace narrow={narrow} treePaneId={treePaneId} treePane={treePane} panels={panels}>
+          {content}
+        </FileBrowserWorkspace>
+      )}
       files={browser.openedFiles}
       mode={requestedMode && browser.activeFileId === requestedMode.path ? requestedMode.mode : undefined}
       onActiveFileChange={(fileId) => {
@@ -358,9 +275,6 @@ export function FileBrowserPage({
         if (cwd) dispatchGitUpdated({ cwd, root: git.repository?.root ?? null })
       }}
       onFileClose={browser.closeFile}
-      onExpandedChange={(expanded) =>
-        handleTreeVisibilityChange(!expanded)
-      }
     />
   )
 
@@ -376,46 +290,38 @@ export function FileBrowserPage({
       <FileAddressBar
         breadcrumb={browser.breadcrumb}
         compact={compact}
-        condensed={narrowGit}
+        condensed={narrow}
         currentDirectory={browser.currentDirectory}
         git={gitRoot ? { root: gitRoot, active: view === "git", controls: { files: filesWorkspaceId, git: gitWorkspaceId }, onChange: changeView } : undefined}
         model={browser.model}
-        treeVisible={treeVisible}
+        treeVisible={panels.treeVisible}
+        treePaneId={treePaneId}
+        treeToggleRef={treeToggleRef}
         onCreateFolder={setCreateFolderDirectory}
         onGoTo={browser.goToDirectory}
-        onNavigate={handleBreadcrumbNavigate}
-        onTreeVisibilityChange={view === "files" ? handleTreeVisibilityChange : undefined}
+        onTreeVisibilityChange={view === "files" ? panels.setVisibility : undefined}
         onUpload={handleUploadRequest}
       />
 
-      <div id={filesWorkspaceId} className={view === "files" ? "flex min-h-0 flex-1 flex-col" : "hidden"} inert={view !== "files"} aria-hidden={view !== "files"}>
-      <FileBrowserWorkspace
-        compact={compact}
-        filePreview={filePreview}
-        fitAnimating={fitAnimating}
-        onMinimumWidthChange={view === "files" ? onMinimumWidthChange : undefined}
-        onResizeTree={rememberTreeSize}
-        onUserResizeTree={markUserResizedTree}
-        panelTransitioning={panelTransitioning}
-        previewPaneContentRef={previewPaneContentRef}
-        previewPaneId={previewPaneId}
-        previewVisible={previewVisible}
-        treeDefaultSize={TREE_DEFAULT_SIZE}
-        treeMaxSize={TREE_MAX_SIZE}
-        treeMinSize={TREE_MIN_SIZE}
-        treePane={treePane}
-        treePaneContentRef={treePaneContentRef}
-        treePanelRef={treePanelRef}
-        treeVisible={treeVisible}
-      />
-      </div>
+      <section
+        id={filesWorkspaceId}
+        data-file-browser-enter
+        aria-label={t("fileBrowser.contentLabel")}
+        className={cn(
+          "min-h-0 min-w-0 flex-1 flex-col overflow-hidden border bg-card text-card-foreground",
+          compact ? "rounded-lg" : "rounded-xl",
+          view === "files" ? "flex" : "hidden"
+        )}
+        inert={view !== "files"}
+        aria-hidden={view !== "files"}
+      >
+        {filePreview}
+      </section>
       <div id={gitWorkspaceId} className={view === "git" ? "flex min-h-0 flex-1 flex-col" : "hidden"} inert={view !== "git"} aria-hidden={view !== "git"}>
-        <FileGitWorkspace key={gitCwd} compact={compact} narrow={narrowGit} active={active && view === "git"} controller={git}
+        <FileGitWorkspace key={gitCwd} compact={compact} narrow={narrow} active={active && view === "git"} controller={git}
           onOpenFile={(path) => { void openPath(path).then(() => {
             setView("files")
             setPreviewMode(undefined)
-            if (isMobile) setTreeVisible(false)
-            else setDesktopPreviewVisibility(true)
           }) }}
         />
       </div>

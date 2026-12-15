@@ -18,13 +18,11 @@ export function UnsupportedPreview({ hasFile }: { hasFile: boolean }) {
               : "filePreview.emptyTitle"
           )}
         </p>
-        <p className="max-w-sm text-xs leading-5 text-muted-foreground">
-          {t(
-            hasFile
-              ? "filePreview.unsupportedDescription"
-              : "filePreview.emptyDescription"
-          )}
-        </p>
+        {hasFile && (
+          <p className="max-w-sm text-xs leading-5 text-muted-foreground">
+            {t("filePreview.unsupportedDescription")}
+          </p>
+        )}
       </div>
     </div>
   )

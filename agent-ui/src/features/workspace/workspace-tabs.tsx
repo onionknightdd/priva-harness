@@ -21,23 +21,15 @@ const WorkspaceCreativityView = lazy(() => import("./views/workspace-creativity-
 
 function WorkspaceModuleContent({
   moduleId,
-  onFileBrowserMinimumWidthChange,
 }: {
   moduleId: WorkspaceModuleId
-  onFileBrowserMinimumWidthChange?: (width: number) => void
 }) {
   if (moduleId === "tasks") return <WorkspaceWorkflowView />
   if (moduleId === "whiteboard") return <WorkspaceWhiteboardView />
   if (moduleId === "creativity-3d") return <Suspense fallback={<div className="h-full animate-pulse bg-muted/40 motion-reduce:animate-none" />}><WorkspaceCreativityView /></Suspense>
   if (moduleId === "motion") return <WorkspaceMotionView />
   if (moduleId === "computer") return <WorkspaceComputerView />
-  if (moduleId === "files") {
-    return (
-      <WorkspaceFileView
-        onMinimumWidthChange={onFileBrowserMinimumWidthChange}
-      />
-    )
-  }
+  if (moduleId === "files") return <WorkspaceFileView />
 
   return <WorkspacePlaceholderView moduleId={moduleId} />
 }
@@ -45,12 +37,10 @@ function WorkspaceModuleContent({
 export function WorkspaceTabs({
   activeId,
   onActiveIdChange,
-  onFileBrowserMinimumWidthChange,
   onMinimumWidthChange,
 }: {
   activeId: WorkspaceModuleId
   onActiveIdChange: (id: WorkspaceModuleId) => void
-  onFileBrowserMinimumWidthChange?: (width: number) => void
   onMinimumWidthChange?: (width: number) => void
 }) {
   const { t } = useTranslation()
@@ -71,17 +61,12 @@ export function WorkspaceTabs({
           icon: <Icon aria-hidden="true" />,
           content: (
             <div className="flex h-full min-h-0 flex-col overflow-hidden">
-              <WorkspaceModuleContent
-                moduleId={module.id}
-                onFileBrowserMinimumWidthChange={
-                  onFileBrowserMinimumWidthChange
-                }
-              />
+              <WorkspaceModuleContent moduleId={module.id} />
             </div>
           ),
         }
       }),
-    [onFileBrowserMinimumWidthChange, t]
+    [t]
   )
 
   return (

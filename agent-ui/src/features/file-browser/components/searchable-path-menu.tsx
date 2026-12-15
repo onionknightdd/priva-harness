@@ -11,14 +11,13 @@ import { Input } from "@/components/ui/input"
 
 import type {
   FileBrowserBreadcrumbEntry,
-  FileBrowserItem,
 } from "../file-browser-data"
 import { TooltipHint } from "@/components/ui/tooltip"
 import { playEnter } from "@/lib/motion-effects"
 
 type PathMenuEntry = Pick<
   FileBrowserBreadcrumbEntry,
-  "name" | "path" | "type"
+  "name" | "path"
 >
 
 function SearchablePathMenuItem({
@@ -26,7 +25,7 @@ function SearchablePathMenuItem({
   onNavigate,
 }: {
   entry: PathMenuEntry
-  onNavigate: (path: string, type: FileBrowserItem["type"]) => void
+  onNavigate: (path: string) => void
 }) {
   const [marqueeActive, setMarqueeActive] = React.useState(false)
 
@@ -39,7 +38,7 @@ function SearchablePathMenuItem({
         onPointerLeave={() => setMarqueeActive(false)}
         onFocus={() => setMarqueeActive(true)}
         onBlur={() => setMarqueeActive(false)}
-        onClick={() => onNavigate(entry.path, entry.type)}
+        onClick={() => onNavigate(entry.path)}
       >
         <FolderIcon aria-hidden="true" />
         <OverflowMarquee
@@ -61,7 +60,7 @@ export function SearchablePathMenuContent({
 }: {
   entries: PathMenuEntry[]
   open: boolean
-  onNavigate: (path: string, type: FileBrowserItem["type"]) => void
+  onNavigate: (path: string) => void
 }) {
   const { t } = useTranslation()
   const inputRef = React.useRef<HTMLInputElement>(null)

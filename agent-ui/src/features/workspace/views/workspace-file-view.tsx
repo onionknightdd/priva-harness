@@ -11,11 +11,7 @@ const FileBrowserPage = React.lazy(async () => {
   return { default: module.FileBrowserPage }
 })
 
-export function WorkspaceFileView({
-  onMinimumWidthChange,
-}: {
-  onMinimumWidthChange?: (width: number) => void
-}) {
+export function WorkspaceFileView() {
   const { t } = useTranslation()
   const { activeTabId } = useWorkspaceTab()
   const { runCwd } = useActiveSession()
@@ -33,7 +29,6 @@ export function WorkspaceFileView({
         className="h-full p-0"
         compact
         initialDirectory={runCwd || undefined}
-        onMinimumWidthChange={onMinimumWidthChange}
       />
     </React.Suspense>
   )
