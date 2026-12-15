@@ -22,6 +22,31 @@ const current = '[data-file-preview-tab] [aria-selected="true"]'
 const toggle = '[data-file-browser-enter] button[aria-pressed][aria-controls]'
 const locate = button("在文件树中定位当前文件")
 
+function paneFrame(page, fraction, resume = false) {
+  return page.$eval("[data-file-panes]", (group, fraction, resume) => {
+    const pane = group.querySelector("[data-file-tree-pane]")
+    const viewport = group.querySelector(".file-preview-viewport")
+    const shadow = group.querySelector("[data-file-tree-shadow]")
+    const animations = [pane, viewport, shadow].flatMap(el => el.getAnimations())
+    for (const animation of animations) {
+      animation.pause()
+      animation.currentTime = animation.effect.getTiming().duration * fraction
+    }
+    const tree = pane.getBoundingClientRect()
+    const preview = viewport.getBoundingClientRect()
+    const bounds = group.getBoundingClientRect()
+    const opacity = Number(getComputedStyle(shadow).opacity)
+    if (resume) animations.forEach(animation => animation.play())
+    return {
+      moving: animations.length > 0,
+      width: tree.width,
+      inset: preview.left - bounds.left,
+      aligned: tree.left === bounds.left && preview.right === bounds.right,
+      opacity,
+    }
+  }, fraction, resume)
+}
+
 try {
   for (const compact of [false, true]) {
     const page = await browser.newPage()
@@ -34,6 +59,7 @@ try {
     const visible = selector => page.waitForSelector(selector, { visible: true })
     const click = async selector => { await visible(selector); await page.click(selector) }
     const focused = selector => page.waitForFunction(s => document.activeElement?.matches(s), {}, selector)
+    const settled = () => page.waitForFunction(s => !document.querySelector(s).getAnimations().length, {}, tree)
     const rect = selector => page.$eval(selector, el => el.getBoundingClientRect().toJSON())
     const open = async path => {
       await click(row(path))
@@ -121,6 +147,14 @@ try {
     }
     await page.waitForFunction(() => document.querySelector("[data-file-tree-panel]").offsetWidth === 0)
     assert.equal((await rect(preview)).top, top)
+    // A collapsed tree stays offscreen across both breakpoints.
+    await page.$eval("#page", el => { el.style.width = "436px" })
+    await visible('[data-file-panes="overlay"]')
+    assert.equal(await page.$eval(tree, el => el.getAnimations().length), 0)
+    assert.ok((await rect(tree)).right <= (await rect(preview)).left)
+    await page.$eval("#page", el => { el.style.width = "1300px" })
+    await visible('[data-file-panes="split"]')
+    await focused(toggle)
     await page.keyboard.press("Enter")
     await page.waitForFunction(() => document.querySelector("[data-file-tree-pane]").offsetWidth >= 240)
     await page.focus(current)
@@ -130,15 +164,47 @@ try {
     await focused(current + '[data-tabs-value="/workspace/repo/src/app.ts"]')
     assert.equal((await rect(preview)).top, top)
 
+    // Reverse a resize at the midpoint. Both panes must pick up where they were
+    // interrupted, with the filter focus and mounted editor intact.
+    await visible(filter)
+    await page.focus(filter)
+    await focused(filter)
+    await page.$eval("#page", el => { el.style.width = "640px" })
+    await page.waitForFunction(() => document.querySelector("[data-file-tree-pane]").offsetWidth === 240)
+    await page.$eval("#page", el => { el.style.width = "630px" })
+    await visible('[data-file-panes="overlay"]')
+    const midpoint = await paneFrame(page, 0.5)
+    assert.ok(midpoint.aligned)
+    assert.equal(midpoint.moving, !compact)
+    if (compact) {
+      assert.deepEqual([midpoint.width, midpoint.inset, midpoint.opacity], [280, 0, 1])
+    } else {
+      assert.ok(midpoint.width > 240 && midpoint.width < 280)
+      assert.ok(midpoint.inset > 0 && midpoint.inset < 241)
+      assert.ok(midpoint.opacity > 0 && midpoint.opacity < 1)
+    }
+    await page.$eval("#page", el => { el.style.width = "640px" })
+    await visible('[data-file-panes="split"]')
+    if (!compact) {
+      assert.deepEqual(await paneFrame(page, 0), midpoint)
+      const returning = await paneFrame(page, 0.5, true)
+      assert.ok(returning.aligned && returning.width < midpoint.width && returning.inset > midpoint.inset)
+    }
+    await settled()
+    await focused(filter)
+    assert.equal(await panel.evaluate(el => el.isConnected && !el.hidden), true)
+
     // The default Workspace sidebar is narrow even on a wide desktop.
     await page.$eval("#page", el => { el.style.width = "436px" })
     await visible('[data-file-panes="overlay"]')
+    await settled()
     assert.equal((await rect(tree)).width, 280)
     assert.equal((await rect(preview)).top, top)
     await page.$eval("#page", el => { el.style.width = "1300px" })
     for (const width of [390, 320]) {
       await page.setViewport({ width, height: 844 })
       await visible('[data-file-panes="overlay"]')
+      await settled()
       await visible("[data-file-switcher]")
       const floating = await rect(tree)
       const body = await rect(preview)
@@ -173,6 +239,7 @@ try {
     await visible('[data-file-panes="split"]')
     await visible(current)
     assert.equal(await page.$eval(tree, el => el.inert), true)
+    assert.equal(await page.$eval(tree, el => el.getAnimations().length), 0)
     await page.focus(button("关闭 README.md"))
     await page.keyboard.press("Enter")
     await focused(current + '[data-tabs-value="/workspace/repo/src/app.ts"]')

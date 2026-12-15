@@ -60,8 +60,8 @@ export function FileBrowserPage({
   const [view, setView] = React.useState("files")
   const [gitViewRoot, setGitViewRoot] = React.useState<string | null>(null)
   const [changesRequest, setChangesRequest] = React.useState(0)
-  const [narrowContainer, setNarrowContainer] = React.useState(true)
-  const narrow = isMobile || narrowContainer
+  const [narrowContainer, setNarrowContainer] = React.useState<boolean>()
+  const narrow = isMobile || (narrowContainer ?? true)
   const [initializedDirectory, setInitializedDirectory] = React.useState<string | undefined>()
   const filesNeedRefresh = React.useRef(false)
   const { goToDirectory, refreshLoadedDirectories, refreshOpenedFiles } = browser
@@ -277,7 +277,13 @@ export function FileBrowserPage({
       narrow={narrow}
       onLastFileClose={() => treeToggleRef.current?.focus()}
       renderContent={(content) => (
-        <FileBrowserWorkspace narrow={narrow} treePaneId={treePaneId} treePane={treePane} panels={panels}>
+        <FileBrowserWorkspace
+          narrow={narrow}
+          active={previewActive && narrowContainer !== undefined}
+          treePaneId={treePaneId}
+          treePane={treePane}
+          panels={panels}
+        >
           {content}
         </FileBrowserWorkspace>
       )}
