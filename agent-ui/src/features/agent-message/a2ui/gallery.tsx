@@ -13,7 +13,7 @@ import "./gallery.css"
 export type GalleryImage = { url: string; description: string; title?: string }
 type Props = { images: GalleryImage[]; title?: string }
 type Pan = { origin: number; index: number; stride: number; axis?: "x" | "y" }
-type WheelGesture = { origin: number; index: number; stride: number; offset: number }
+type WheelGesture = { origin: number; index: number; stride: number; offset: number; peak: number; last: number }
 type WheelTail = { delta: number; time: number }
 const TAIL_GAP_MS = 300
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
@@ -116,6 +116,14 @@ function Gallery({ images, title }: Props) {
     const delta = Math.abs(deltaX)
     const time = state.event.timeStamp
     let gesture = wheel.current
+    // Some trackpads report a whole pair of swipes as one non-momentum stream.
+    // A second acceleration after a long decay starts from the committed slide.
+    if (gesture && !state.isMomentum && !state.isEnding && delta > Math.abs(deltaY) &&
+      gesture.last < gesture.peak / 4 && delta > gesture.last * 2 &&
+      Math.abs(gesture.offset) > gesture.stride / 2) {
+      select(gesture.index + Math.sign(gesture.offset))
+      gesture = null
+    }
     if (!gesture) {
       if (state.isEnding) return
       const tail = wheelTail.current
@@ -132,11 +140,13 @@ function Gallery({ images, title }: Props) {
       const slide = stageRef.current?.querySelector<HTMLElement>(".a2ui-gallery-slide")
       // Continue from the drawn position toward the committed image, so a swipe
       // that resumes over an in-flight snap never reselects the image it left.
-      gesture = { origin: position.get(), index: selected.current, stride: Math.max(1, (slide?.offsetWidth ?? 1) * 0.72), offset: 0 }
+      gesture = { origin: position.get(), index: selected.current, stride: Math.max(1, (slide?.offsetWidth ?? 1) * 0.72), offset: 0, peak: 0, last: 0 }
       preserveFocus(gesture.index)
       position.stop()
       wheel.current = gesture
     }
+    gesture.peak = Math.max(gesture.peak, delta)
+    gesture.last = delta
     gesture.offset = clamp(gesture.offset + deltaX, -gesture.stride, gesture.stride)
     if (!state.isMomentum && !state.isEnding) {
       if (!reduce) position.set(wheelLanding(gesture))

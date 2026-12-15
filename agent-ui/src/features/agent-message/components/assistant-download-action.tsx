@@ -1,5 +1,5 @@
 import * as React from "react"
-import { DownloadIcon, FileCodeIcon, FileTextIcon, ImageIcon } from "lucide-react"
+import { DownloadIcon, FileCodeIcon, FileTextIcon, ImageIcon, LoaderCircle, TriangleAlert } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/button"
@@ -20,19 +20,19 @@ import {
   type ReplyDownloadFormat,
 } from "../reply-download"
 
-const ACTION_CLASS = "text-muted-foreground/70 hover:text-muted-foreground"
+const ACTION_CLASS = "text-muted-foreground hover:text-foreground"
 
 export function AgentMessageDownloadAction({ message }: { message: AgentThreadMessage }) {
   const { t } = useTranslation()
   const armed = React.useContext(PopupsArmedContext)
   const [failed, setFailed] = React.useState(false)
   const resetTimerRef = React.useRef<number | null>(null)
-  const pendingRef = React.useRef(false)
+  const [pending, setPending] = React.useState(false)
   const triggerRef = React.useRef<HTMLButtonElement | null>(null)
   const restoreFocusRef = React.useRef(false)
   const markdown = assistantReplyMarkdown(message)
   const canImage = assistantReplyHasImage(message)
-  const label = failed ? t("agentMessage.downloadFailed") : t("agentMessage.download")
+  const label = pending ? t("richReply.downloading") : failed ? t("agentMessage.downloadFailed") : t("richReply.downloadAnswer")
 
   React.useEffect(() => {
     return () => {
@@ -56,17 +56,20 @@ export function AgentMessageDownloadAction({ message }: { message: AgentThreadMe
   }
 
   const run = (format: ReplyDownloadFormat) => {
-    if (pendingRef.current) return
-    pendingRef.current = true
+    if (pending) return
+    setFailed(false)
+    setPending(true)
     const scope = triggerRef.current?.closest<HTMLElement>("[data-reply-scope]") ?? null
     void downloadAssistantReply(format, message, scope)
       .catch(() => fail())
       .finally(() => {
-        pendingRef.current = false
+        setPending(false)
       })
   }
 
-  const icon = <DownloadIcon className="size-3.5" aria-hidden="true" />
+  const icon = pending ? <LoaderCircle className="size-3.5 motion-safe:animate-spin" aria-hidden="true" />
+    : failed ? <TriangleAlert className="size-3.5 text-destructive" aria-hidden="true" />
+    : <DownloadIcon className="size-3.5" aria-hidden="true" />
 
   if (!armed) {
     return (
@@ -99,6 +102,8 @@ export function AgentMessageDownloadAction({ message }: { message: AgentThreadMe
               variant="ghost"
               size="icon-xs"
               className={ACTION_CLASS}
+              disabled={pending}
+              aria-busy={pending}
               aria-label={label}
             />
           }

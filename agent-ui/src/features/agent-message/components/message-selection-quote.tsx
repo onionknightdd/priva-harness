@@ -17,7 +17,7 @@ export function MessageSelectionQuote({ selection, onRemove, removeLabel }: {
 }) {
   return (
     <TooltipHint content={<span className="whitespace-pre-wrap">{selection.selectedText}</span>}>
-      <span data-message-selection-quote data-message-role={selection.messageRole} className="group/selection-quote inline cursor-pointer whitespace-pre-wrap break-words text-sky-600 dark:text-sky-400">
+      <span data-message-selection-quote data-message-role={selection.messageRole} className="group/selection-quote inline cursor-pointer whitespace-pre-wrap break-words text-sky-700 dark:text-sky-400">
         {onRemove ? (
           <button
             type="button"
@@ -45,7 +45,7 @@ export function MessageReferenceView({ part, onRemove, removeLabel }: {
 }) {
   switch (part.type) {
     case "design_selection": return <TooltipHint content={part.project.title + " · v" + part.project.revision + " / " + part.project.label}>
-      <Badge variant="outline" className="mx-0.5 h-7 max-w-full gap-1.5 rounded-lg bg-muted/50 text-sm" data-design-selection="">
+      <Badge variant="outline" className={cn("mx-0.5 max-w-full gap-1.5 rounded-lg bg-muted/50 align-middle text-sm leading-5", onRemove ? "h-7" : "h-6")} data-design-selection="">
         <CreativityIcon className="size-4 shrink-0" /><span className="min-w-0 truncate">{part.project.label}</span>
         {onRemove && <button type="button" aria-label={removeLabel} className={cn(focusRing, "-mr-1 grid size-6 place-items-center rounded-md text-muted-foreground hover:text-foreground")}
           onMouseDown={event => event.preventDefault()} onClick={event => { event.stopPropagation(); onRemove() }}><XIcon className="size-3.5" /></button>}

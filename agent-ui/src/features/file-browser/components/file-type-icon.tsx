@@ -17,7 +17,7 @@ const baseFileNameIcons = normalizeAssociations(fileNames)
 const baseFileExtensionIcons = normalizeAssociations(fileExtensions)
 const lightFileNameIcons = normalizeAssociations(light.fileNames)
 const lightFileExtensionIcons = normalizeAssociations(light.fileExtensions)
-const materialIconAssetDirectory = import.meta.env.DEV
+const materialIconAssetDirectory = import.meta.env?.DEV
   ? "node_modules/material-icon-theme/icons"
   : "material-icon-theme"
 
@@ -92,7 +92,7 @@ function getMaterialIconUrl(iconId: string) {
   const iconPath = definitions[iconId]?.iconPath
   const iconFileName = iconPath?.split("/").at(-1) ?? "file.svg"
 
-  return `${import.meta.env.BASE_URL}${materialIconAssetDirectory}/${encodeURIComponent(iconFileName)}`
+  return `${import.meta.env?.BASE_URL ?? "/"}${materialIconAssetDirectory}/${encodeURIComponent(iconFileName)}`
 }
 
 function getMaterialFileIcon(

@@ -25,7 +25,8 @@ import {
 } from "@/components/agents/tool-result"
 import { MessageResponse } from "@/components/ai-elements/message"
 import { Badge } from "@/components/ui/badge"
-import { writeClipboardText } from "@/lib/clipboard"
+import { ToolOutputSection } from "./tool-output-section"
+import { ImageToolPreview } from "./image-tool-preview"
 import { FilePathLink } from "@/features/files/file-path-link"
 import { useActiveSession } from "@/features/chat-session"
 import { fileNameFromPath, resolveAgainstCwd } from "@/lib/file-path"
@@ -325,11 +326,7 @@ export function ImageItem({
       title={block.alt || t("agentMessage.generatedImage")}
       defaultOpen={defaultOpen}
     >
-      <img
-        alt={block.alt ?? ""}
-        src={src}
-        className="max-h-72 max-w-full rounded-lg border border-border/60"
-      />
+      <ImageToolPreview src={src} alt={block.alt || t("agentMessage.generatedImage")} variant="message" className="[&_img]:max-h-72" />
     </ProcessRow>
   )
 }
@@ -455,16 +452,9 @@ function GenericToolItem({ block, onOpenChange }: ToolRowProps) {
     >
       {output ? (
         <QuoteSelectable>
-          <pre
-            className={cn(
-              "max-h-40 max-w-full overflow-y-auto whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]",
-              TEXT_LINE_GAP_CLASS,
-              tool?.ok === false ? "text-destructive" : "text-muted-foreground"
-            )}
-            role={tool?.ok === false ? "alert" : undefined}
-          >
-            {output}
-          </pre>
+          <div className="max-h-40 overflow-y-auto [scrollbar-width:thin]">
+            <ToolOutputSection type="output" text={output} failed={status === "error"} />
+          </div>
         </QuoteSelectable>
       ) : null}
     </ProcessRow>
@@ -490,18 +480,24 @@ function BashToolItem({ block, onOpenChange }: ToolRowProps) {
   )
   const awaitingOutput =
     !block.tool?.backgroundTask && status === "running" && !inputStreaming && !commandCaret
+  const exitMessage = status === "error"
+    ? output.match(/^.*?\bexit(?:ed)?(?: with)? (?:status|code)\s*[:=]?\s*-?\d+.*$/im)?.[0]
+    : undefined
   const showPrompt =
-    inputStreaming || Boolean(command || output) || awaitingOutput
+    status === "error" || inputStreaming || Boolean(command || output) || awaitingOutput
   const showOutput = Boolean(output) || (awaitingOutput && !shouldReduceMotion)
   const body = showPrompt ? (
     <div className="group/bash">
+      {status === "error" && <p role="alert" className="mb-1 text-sm text-destructive wrap-anywhere">
+        {exitMessage || t("richReply.commandError")}
+      </p>}
       <BashSection text={command} label={t("toolCard.copyCommand")}>
         <BashCommandLine text={typedCommand} caret={commandCaret} />
       </BashSection>
       {showOutput ? (
         <BashSection text={output && rawOutput} label={t("toolCard.copyOutput")}>
           <pre className="m-0 whitespace-pre-wrap break-words font-mono text-sm leading-5 text-muted-foreground">
-            {output}
+            {exitMessage ? output.replace(exitMessage, "").trim() : output}
             {awaitingOutput && !shouldReduceMotion ? (
               <CommandCaret className="bg-muted-foreground" />
             ) : null}
@@ -678,7 +674,7 @@ function ToolFileName({
       label={fileNameFromPath(path)}
       marquee
       recheckKey={status}
-      className="text-muted-foreground/70"
+      className="text-muted-foreground"
     />
   )
 }
@@ -711,15 +707,8 @@ function WriteToolItem({ block, onOpenChange }: ToolRowProps) {
       lines={lines}
       status={running ? "streaming" : status === "error" ? "error" : "complete"}
       language={languageFromPath(filePath)}
-      icon={<ToolIcon kind="write" className="text-muted-foreground/70" />}
+      icon={<ToolIcon kind="write" className="text-muted-foreground" />}
       copyText={copyText || undefined}
-      onCopy={
-        copyText
-          ? () => {
-              void writeClipboardText(copyText)
-            }
-          : undefined
-      }
       defaultOpen={false}
       collapseOnComplete
     />
@@ -747,15 +736,8 @@ function EditToolItem({ block, onOpenChange }: ToolRowProps) {
       lines={lines}
       status={running ? "streaming" : status === "error" ? "error" : "complete"}
       language={languageFromPath(filePath)}
-      icon={<ToolIcon kind="edit" className="text-muted-foreground/70" />}
+      icon={<ToolIcon kind="edit" className="text-muted-foreground" />}
       copyText={copyText || undefined}
-      onCopy={
-        copyText
-          ? () => {
-              void writeClipboardText(copyText)
-            }
-          : undefined
-      }
       defaultOpen={false}
       collapseOnComplete
     />
@@ -783,7 +765,7 @@ function ReadToolItem({ block, onOpenChange }: ToolRowProps) {
       onOpenChange={onOpenChange}
       tool={toolItemStatusLabel(block.name, running, t)}
       file={<ToolFileName path={filePath} status={status} />}
-      icon={<ToolIcon kind={image ? "imageRead" : "read"} className="me-[0.25em] text-muted-foreground/70" />}
+      icon={<ToolIcon kind={image ? "imageRead" : "read"} className="me-[0.25em] text-muted-foreground" />}
       view={kind === "image"
         ? { kind: "image", preview: <TraceImageStrip tools={[block]} /> }
         : kind === "text" ? readText : undefined}

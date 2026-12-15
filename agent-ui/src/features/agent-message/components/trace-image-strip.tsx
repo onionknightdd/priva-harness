@@ -122,13 +122,15 @@ export function ImageReadPreviews({ tools, cwd }: { tools: TraceTool[]; cwd: str
         {model && <ModelInput block={active} />}
       </AgentDisclosure>
       <div ref={viewport} data-trace-images="" data-layout-scroll-anchor className="overflow-x-auto overscroll-x-contain [scrollbar-width:none]">
-        <div className="flex w-max gap-1">
+        <div className="flex w-max gap-2">
           {tools.map((block, index) => {
             const name = fileNameFromPath(imagePath(block)) || t("agentMessage.imageTools.sourceNumber", { number: index + 1 })
             const expanded = open && active.id === block.id
             return (
               <div key={block.id} className="group/thumb relative shrink-0">
                 <Thumbnail block={block} cwd={cwd} name={name} />
+                <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-background/90 px-1 text-[11px] tabular-nums text-foreground"
+                  aria-label={t("richReply.position", { index: index + 1, count: tools.length })}>{index + 1} / {tools.length}</span>
                 <button type="button" aria-label={t("agentMessage.trace.imageDetails", { name })}
                   aria-expanded={expanded} aria-controls={expanded ? (model ? `${inputId} ${outputId}` : outputId) : undefined}
                   onClick={() => setDetail({ id: block.id, open: !expanded })}

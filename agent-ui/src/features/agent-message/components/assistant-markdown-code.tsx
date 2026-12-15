@@ -2,18 +2,20 @@
 
 import {
   isValidElement,
+  useContext,
   type ComponentProps,
   type ReactNode,
 } from "react"
 
 import { StreamdownMarkdownCode } from "@/components/ai-elements/streamdown-markdown-code"
 import { useActiveSession } from "@/features/chat-session"
-import { fileNameFromPath, looksLikeFilePath, resolveAgainstCwd } from "@/lib/file-path"
+import { fileNameFromPath, looksLikeFilePath, normalizeFilePath, resolveAgainstCwd } from "@/lib/file-path"
 import { cn } from "@/lib/utils"
 
+import { ReplyFileLabels } from "../reply-file-labels"
 import { AssistantFileReference } from "./assistant-file-reference"
 
-const assistantInlineCodeClassName = "bg-[rgb(236,236,236)] dark:bg-muted"
+const assistantInlineCodeClassName = "bg-muted/70 px-1 py-0.5 text-[0.92em]"
 
 function collectText(node: ReactNode): string {
   if (node == null || typeof node === "boolean") {
@@ -46,6 +48,7 @@ export function AssistantMarkdownCode({
 }: AssistantMarkdownCodeProps) {
   const isBlock = "data-block" in props
   const { runCwd } = useActiveSession()
+  const labels = useContext(ReplyFileLabels)
 
   if (!isBlock) {
     const text = collectText(children).trim()
@@ -53,7 +56,7 @@ export function AssistantMarkdownCode({
       return (
         <AssistantFileReference
           path={resolveAgainstCwd(text, runCwd)}
-          label={fileNameFromPath(text)}
+          label={labels.get(normalizeFilePath(text)) ?? fileNameFromPath(text)}
           className={cn(assistantInlineCodeClassName, className)}
         />
       )

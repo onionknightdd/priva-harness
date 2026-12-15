@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next"
 import { useId, type ReactNode } from "react"
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart,
@@ -31,6 +32,7 @@ function numberLabel(value: number, format?: ChartProps["format"], unit = "") {
 function ChartCard({ title, description, legend, children }: {
   title: string; description?: string; legend: { name: string; color: string }[]; children: ReactNode
 }) {
+  const { t } = useTranslation()
   return (
     <Card className="a2ui-card a2ui-chart-card">
       <CardHeader className="a2ui-chart-header">
@@ -38,7 +40,7 @@ function ChartCard({ title, description, legend, children }: {
           <CardTitle>{title}</CardTitle>
           {description ? <CardDescription>{description}</CardDescription> : null}
         </div>
-        <ul className="a2ui-chart-legend" aria-label="Legend">
+        <ul className="a2ui-chart-legend" aria-label={t("richReply.legend")}>
           {legend.map((item, index) => <li key={`${index}-${item.name}`}><span style={{ background: item.color }} />{item.name}</li>)}
         </ul>
       </CardHeader>
@@ -48,10 +50,11 @@ function ChartCard({ title, description, legend, children }: {
 }
 
 function DataTable({ labels, series, format, unit }: Pick<ChartProps, "labels" | "series" | "format" | "unit">) {
+  const { t } = useTranslation()
   return (
     <table className="sr-only">
-      <caption>Chart data</caption>
-      <thead><tr><th scope="col">Category</th>{series.map((item, index) => <th scope="col" key={index}>{item.name}</th>)}</tr></thead>
+      <caption>{t("richReply.chartData")}</caption>
+      <thead><tr><th scope="col">{t("richReply.category")}</th>{series.map((item, index) => <th scope="col" key={index}>{item.name}</th>)}</tr></thead>
       <tbody>{labels.map((label, index) => <tr key={index}><th scope="row">{label}</th>{series.map((item, s) => <td key={s}>{numberLabel(item.values[index], format, unit)}</td>)}</tr>)}</tbody>
     </table>
   )
@@ -66,10 +69,15 @@ export function CartesianChart({ kind, ...props }: ChartProps & { kind: "bar" | 
   const config: ChartConfig = Object.fromEntries(series.map((item, index) => [`s${index}`, { label: item.name, color: colors[index % colors.length] }]))
   const formatValue = (value: number) => numberLabel(value, format, unit)
   const axes = <>
-    <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="2 6" strokeOpacity={0.65} />
-    <XAxis dataKey="label" tickLine={false} axisLine={false} tick={axisTick} tickMargin={12} minTickGap={14} height={45} />
-    <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={formatValue} tickMargin={10} width={66} />
-    <ChartTooltip content={<ChartTooltipContent formatter={(value, name) => <><span className="text-muted-foreground">{name}</span><span className="ml-auto font-medium tabular-nums">{formatValue(Number(value))}</span></>} />} />
+    <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="2 6" strokeOpacity={0.48} />
+    <XAxis dataKey="label" tickLine={false} axisLine={false} tick={axisTick} tickMargin={10} minTickGap={18} height={40}
+      tickFormatter={value => {
+        const text = Array.from(String(value))
+        const limit = labels.length > 6 ? 8 : 14
+        return text.length > limit ? text.slice(0, limit).join("") + "…" : String(value)
+      }} />
+    <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={formatValue} tickMargin={10} width="auto" />
+    <ChartTooltip isAnimationActive={false} content={<ChartTooltipContent formatter={(value, name) => <><span className="text-muted-foreground">{name}</span><span className="ml-auto font-medium tabular-nums">{formatValue(Number(value))}</span></>} />} />
   </>
   const common = { data, margin: { top: 14, right: 14, bottom: 2, left: 0 }, accessibilityLayer: true }
   let chart: ReactNode
@@ -99,7 +107,7 @@ export function DonutChartView({ title, description, labels, values, format, uni
           <Pie data={data} dataKey="value" nameKey="name" innerRadius="58%" outerRadius="83%" stroke="var(--card)" strokeWidth={4} isAnimationActive={false}>
             {data.map((item, index) => <Cell key={index} fill={item.fill} />)}
           </Pie>
-          <ChartTooltip content={<ChartTooltipContent formatter={(value, name) => <><span className="text-muted-foreground">{name}</span><span className="ml-auto font-medium tabular-nums">{numberLabel(Number(value), format, unit)}</span></>} />} />
+          <ChartTooltip isAnimationActive={false} content={<ChartTooltipContent formatter={(value, name) => <><span className="text-muted-foreground">{name}</span><span className="ml-auto font-medium tabular-nums">{numberLabel(Number(value), format, unit)}</span></>} />} />
         </PieChart>
       </ViewportChartContainer>
       <DataTable labels={labels} series={[{ name: title, values }]} format={format} unit={unit} />

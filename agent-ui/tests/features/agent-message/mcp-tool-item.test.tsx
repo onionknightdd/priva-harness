@@ -148,6 +148,12 @@ test("copy includes the displayed input and output, and absent input creates no 
     const copy = view.host.querySelector<HTMLButtonElement>('button[aria-label="Copy result"]')!
     await act(async () => copy.click())
     assert.equal(clipboard, `${JSON.stringify(completed.input, null, 2)}\n\n${completed.tool!.output}`)
+    const copyInput = view.host.querySelector<HTMLButtonElement>('button[aria-label="Copy input"]')!
+    const copyOutput = view.host.querySelector<HTMLButtonElement>('button[aria-label="Copy output"]')!
+    await act(async () => copyInput.click())
+    assert.equal(clipboard, JSON.stringify(completed.input, null, 2))
+    await act(async () => copyOutput.click())
+    assert.equal(clipboard, completed.tool!.output)
     await view.update({ ...completed, input: undefined })
     assert.deepEqual([...view.host.querySelectorAll("dt")].map((item) => item.textContent), ["Output"])
   } finally { await view.close() }

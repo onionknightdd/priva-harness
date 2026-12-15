@@ -60,6 +60,12 @@ async function run() {
     await until(() => messages.some((message) => message.kind === "status" && Number(message.calls) > 0), "WebGL did not draw")
     await until(() => messages.some((message) => message.kind === "asset") && messages.some((message) => message.kind === "denied"), "Asset bridge did not settle")
     const frame = host.querySelector("iframe")!
+    const toggle = host.querySelector<HTMLButtonElement>("button[aria-pressed]")!
+    if (!frame.inert || toggle.getAttribute("aria-pressed") !== "false") throw new Error("The inline scene captured gestures before activation")
+    toggle.click()
+    await until(() => !frame.inert, "Scene did not accept input after activation")
+    toggle.click()
+    await until(() => frame.inert, "Leaving the scene did not restore chat scrolling")
     const initialMounts = Number(messages.find((message) => message.kind === "status")!.mounts)
     const initialFrame = messages.filter((message) => message.kind === "status").at(-1)!.frames
     await wait(180)

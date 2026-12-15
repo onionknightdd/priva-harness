@@ -1,4 +1,6 @@
 /* oxlint-disable react/only-export-components -- component catalog consumed by the A2UI renderer */
+import { useTranslation } from "react-i18next"
+import { LoaderCircle, Send } from "lucide-react"
 import { Fragment, useId, useState } from "react"
 import { createComponentImplementation } from "@a2ui/react"
 import { Catalog, type ResolvedChildRef } from "@a2ui/web_core/v1_0"
@@ -71,13 +73,28 @@ const ContentCard = createComponentImplementation(definitions.Card, ({ props, bu
 const StatusBadge = createComponentImplementation(definitions.Badge, ({ props }) => <Badge variant="outline" data-tone={props.tone}>{props.text}</Badge>)
 const Table = createComponentImplementation(definitions.Table, ({ props }) => {
   if (props.rows.some((row) => row.length !== props.columns.length)) throw new Error("Table rows must have one cell for every column.")
-  return <Card className="a2ui-card a2ui-table-card"><div className="a2ui-table-scroll"><table>
-    {props.title ? <caption>{props.title}</caption> : null}
-    <thead><tr>{props.columns.map((label, index) => <th scope="col" key={index}>{displayText(label)}</th>)}</tr></thead>
-    <tbody>{props.rows.map((row, index) => <tr key={index}>{row.map((cell, column) => <td key={column}>{cell}</td>)}</tr>)}</tbody>
-  </table></div></Card>
+  const columns = props.columns.map((label, index) => {
+    const values = props.rows.map(row => String(row[index]).trim()).filter(Boolean)
+    return {
+      label: displayText(label),
+      numeric: values.length > 0 && values.every(value => /^[-+−]?[$¥€£]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?$/.test(value)),
+      wide: values.some(value => value.length > 32),
+    }
+  })
+  return <Card className="a2ui-card a2ui-table-card">
+    <div className="a2ui-table-scroll reading-scroll" tabIndex={0}>
+      <table>
+        {props.title ? <caption>{props.title}</caption> : null}
+        <thead><tr>{columns.map(({ label, numeric, wide }, index) =>
+          <th scope="col" key={index} data-wide={wide || undefined} data-numeric={numeric || undefined}>{label}</th>)}</tr></thead>
+        <tbody>{props.rows.map((row, index) => <tr key={index}>{row.map((cell, column) =>
+          <td key={column} data-numeric={columns[column].numeric || undefined}>{cell}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
+  </Card>
 })
 const ActionButton = createComponentImplementation(definitions.Button, ({ props }) => {
+  const { t } = useTranslation()
   const interactive = useA2uiInteraction()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string>()
@@ -90,7 +107,10 @@ const ActionButton = createComponentImplementation(definitions.Button, ({ props 
     } finally { setPending(false) }
   }
   return <div className="a2ui-action">
-    <Button variant={props.variant ?? "outline"} disabled={pending || !interactive} aria-busy={pending} onClick={onClick}>{props.label}</Button>
+    <Button variant={props.variant ?? "outline"} disabled={pending || !interactive} aria-busy={pending} onClick={onClick}>
+      {pending ? <LoaderCircle className="motion-safe:animate-spin" /> : <Send />}{props.label}
+    </Button>
+    <span className="text-xs text-muted-foreground">{t("richReply.continue")}</span>
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
   </div>
 })

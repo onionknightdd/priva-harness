@@ -1076,19 +1076,52 @@ BeUI `Switch`（`size="sm"`，受控不提前翻转）、`@animate-ui/components
 ./services/agent-runner/ts/node_modules/.bin/tsx --tsconfig agent-ui/tsconfig.app.json --test agent-ui/tests/features/resources/memory-api.test.ts agent-ui/tests/features/resources/memory-page.test.tsx
 ```
 
-### Mermaid 模块加载失败
+### Agent 回复中的图表与阅读操作
 
-2026-09-11：Markdown 图表使用局部 `MermaidRenderBoundary`。异步模块加载或图表
-渲染抛错时，仅该图表切换为带错误提示的源代码块，保留复制与换行操作；其他消息继续
-显示并可交互。错误提示支持中英文，刷新页面后重新加载图表。
+回复保留原有阅读列、上下留白、运行文字扫光和工具折叠规则。正文为 15/24 px，
+二级、三级和四级标题依次为 18/26、16/24 和 15/24 px。任务项只展示勾选状态。
+普通引用用细竖线，单独占首行的 `[!NOTE]`、`[!TIP]`、`[!IMPORTANT]`、`[!WARNING]`
+和 `[!CAUTION]` 使用本地化标题。行内文件引用保留类型图标和完整路径操作。
 
 ```text
-Markdown Mermaid block -> MermaidRenderBoundary -> rendered diagram
-                                  |
-                             load/render error
-                                  v
-                         notice + original source
++------------------  回复阅读列  ------------------+
+| 图名或图种           [图形 | 源码] [复制] [放大] [更多] |
+|    A -> B -> C                                        |
++-------------------------------------------------------+
+| 文件名或语言          行数 [换行] [复制] [展开]        |
+|  1   const result = ...                               |
++-------------------------------------------------------+
+  窄栏图表    [图名]                  [放大] [更多]
+  更多        -> 源码 / 复制源码 / SVG / PNG / MMD
+  放大        -> 拖动 / 双指缩放 / 适合窗口 / 100%
+  Esc         -> 原图位置与焦点
 ```
+
+Mermaid 使用严格模式，生成的 SVG 作为图片显示。内嵌图按原尺寸居中，超宽时
+只在图内横滚。纵向触摸留给聊天。容器小于 430 px 时，将源码切换和复制收到更多菜单。
+鼠标可拖动八个边角，键盘只进入一个调整点。方向键每次调整 8 px，按住 Shift
+每次调整 32 px，Home 和更多菜单可恢复自动尺寸。
+
+未闭合的流式围栏保留上一次成功的图，尚无结果时显示绘图占位。语法错误在生成结束后
+显示简短提示、可展开的原始错误和源码操作。模块加载失败由局部错误边界显示源码和重试。
+
+代码块默认保留原始行号和换行设置，发生溢出时提供行数和展开操作。Markdown 表格保留
+显式列对齐、格式复制和下载，局部横滚时提示列数。长表固定表头，独立公式支持横滚和复制
+LaTeX。图片和消息中的图片附件复用 Lightbox，加载失败可单独重试。
+
+整条回复的 Markdown 下载保留原文。PNG 和 PDF 使用独立的导出副本，去掉操作控件、
+展开长代码和滚动区域，并按表格、公式及图形需要的宽度布局。PDF 在副本上按内容分页。
+导出期间保留聊天中的换行、滚动位置与工具状态。
+
+```text
+回答 -> Markdown 原文
+     -> 离屏副本 -> 展开并测量 -> PNG
+                             -> 按内容分页 -> PDF
+```
+
+看板整体在原位淡入 180 ms，标签栏保持静止。切换标签时沿用内容区的方向滑动。
+交互可视化通过「进入交互」让沙箱接收输入。「退出交互」或沙箱中的 Esc 恢复聊天滚动，
+沿用既有的 iframe 隔离、来源核对和资源访问范围。
 
 开发环境的依赖缓存按端口隔离为 `node_modules/.vite-<port>`，例如 `5173` 与 `15173`
 不会再覆盖彼此的优化依赖。Vite 配置钩子在合并 CLI 端口后选择缓存；明确配置的
@@ -2794,8 +2827,8 @@ config     [按结构嵌套的字段           ]
 `服务器名:工具名`：服务器名取第一个与第二个 `__` 之间的部分，工具名取最后一个
 `__` 之后的部分，保留大小写。仅匹配完整的 `mcp__服务器__工具` 名称，普通工具与
 已有内置工具展示保持原入口，包括图片、Canvas 和 Visualize 的 MCP 别名。
-展开后依次显示输入与输出；JSON 输入格式化显示，未完成的流式 JSON 与错误输出保留
-原文。标题过长沿用工具卡的单行展示与悬停跑马灯，减少动态效果沿用共享组件设置。
+展开后按实际内容显示输入、结构化结果与输出。各项分别复制，多项结果保留整组复制。
+JSON 输入格式化显示，未完成的流式 JSON 与错误输出保留原文。标题过长沿用工具卡的单行展示与悬停跑马灯，减少动态效果沿用共享组件设置。
 
 ```text
 mcp__github__list_issues
@@ -2993,8 +3026,9 @@ output         [复制输出]       output              [复制输出]
 inline 文件链接使用正常行高；单行省略容器不能使用 `leading-none`，否则字体的
 下伸部分（如 `g`、`p`、`y`）可能超出行框并被 `truncate` 裁切。
 
-2026-09-12：助手正文中识别为文件路径的 inline code 只显示文件名，使用共享
-`fileNameFromPath` 提取；点击打开时仍使用相对会话 cwd 解析后的完整路径。
+助手正文中识别为文件路径的 inline code 默认用 `fileNameFromPath` 提取文件名。
+同一段回答完成后，重名文件补充足以区分的最短目录后缀。自定义 Markdown 链接标题保留原文。
+点击打开时仍使用相对会话 cwd 解析后的完整路径。
 文件类型图标使用 `1em`，与相邻文件名同号；inline code 路径和
 `[标题](sandbox:/路径)` 都经过共享 `FilePathLink`。
 悬停提示直接显示文件的绝对路径，在文件存在性检查完成前也可查看。
@@ -4253,6 +4287,20 @@ Shift+Tab、Esc、已有草稿、重复快照、断线重连和原生会话重�
 
 ### A2UI 可视化回答
 
+列布局中的字段按内容高度排列，标签与输入框相隔 8 px，字段间距为 16 px，提交前留 20 px。
+横排行中的字段才使用 12 rem 的初始宽度。选择器需考虑 `display: contents` 的目录组件宿主。
+全部由 Stat 组成的网格用细分隔线分组。看板表格的长说明列保留 18 em，明确的数字列右对齐，
+窄栏局部横滚。图表保留完整数据与单位，长横轴标签按密度缩短。
+
+```text
+Column                     Row
+  标签                       标签          区域
+  [输入框]                   [输入框]      [选择器]
+  区域
+  [选择器]
+  [提交] 发送给 Agent
+```
+
 2026-11-15：先完成销售 Dashboard 隔离验证，再替换 OpenUI。2026-11-16 按用户修正，
 所有可视化（含 Dashboard）与正文保持对话容器宽度，不再单独加宽。视觉参考
 [A2UI Playground](https://a2ui.open.bot/)：分层标题、浅点阵底、留白、等高 KPI 卡、
@@ -4702,8 +4750,14 @@ Tab / Enter / Space 验证按钮和滚动区域焦点，用滚轮检查气泡内
 ```
 
 Mermaid 浏览器回归：打开 `/tests/components/ai-elements/mermaid-browser.html` 并点击
-**Run Mermaid checks**。覆盖真实图表加载、异步模块拒绝、局部源代码回退、复制入口、
-周围消息保留和页面可交互；追加 `?zh&dark` 验证中文提示与深色主题。
+**Run Mermaid checks**。覆盖实际 SVG 渲染、单个键盘调整入口、Home 复位、100% 放大与焦点返回、
+异步模块拒绝、源码复制与局部错误恢复。追加 `?zh&dark` 验证中文提示与深色主题。
+代码块与 A2UI 对话回归同时检查导出副本的尺寸、原滚动位置和表单间距。
+从仓库根目录运行消息组件及 Markdown 预览回归。
+
+```sh
+./services/agent-runner/ts/node_modules/.bin/tsx --tsconfig agent-ui/tsconfig.app.json --test agent-ui/tests/features/agent-message/*.test.ts agent-ui/tests/features/agent-message/*.test.tsx agent-ui/tests/features/files/preview/relative-markdown-links.test.tsx
+```
 
 审批与问答浏览器回归：打开 `/tests/features/agent-message/interaction-browser.html`，
 点击 **Run interaction checks**。使用真实 App 和隔离的 WebSocket/HTTP 样例，覆盖

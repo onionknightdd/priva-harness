@@ -80,3 +80,11 @@ test("only a nonempty selection within the same message surface enables actions,
     }
   }
 })
+
+test("a tall selection leaves the toolbar beside its text when there is room", () => {
+  const viewport = { width: 800, height: 600 }
+  const menu = { width: 200, height: 36 }
+  const rect = { left: 50, top: 0, bottom: 600, width: 300 }
+  assert.equal(selectionActionsPosition(rect, menu, viewport).left, 358)
+  assert.equal(selectionActionsPosition({ ...rect, left: 490 }, menu, viewport).left, 282)
+})

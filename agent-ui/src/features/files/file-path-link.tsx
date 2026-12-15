@@ -84,7 +84,7 @@ export function FilePathLink({
         wrap && "transition-opacity duration-150 active:opacity-80 motion-reduce:transition-none",
         focusRing,
         variant === "code"
-          ? "text-sky-600 underline decoration-sky-600/50 hover:decoration-sky-600 dark:text-sky-400 dark:decoration-sky-400/50 dark:hover:decoration-sky-400"
+          ? "text-sky-700 underline decoration-sky-700/50 hover:decoration-sky-700 dark:text-sky-400 dark:decoration-sky-400/50 dark:hover:decoration-sky-400"
           : "hover:underline"
       )}
     >

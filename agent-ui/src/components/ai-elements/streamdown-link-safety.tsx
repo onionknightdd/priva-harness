@@ -47,6 +47,7 @@ function StreamdownLinkSafetyModal({
     return null
   }
 
+  const domain = URL.canParse(url) ? new URL(url).host : ""
   return createPortal(
     <Dialog
       open
@@ -66,7 +67,8 @@ function StreamdownLinkSafetyModal({
             {t("common.externalLinkWarning")}
           </DialogDescription>
         </DialogHeader>
-        <div className="max-h-32 overflow-y-auto break-all rounded-md bg-muted p-3 font-mono text-sm">
+        {domain && <strong className="break-all text-base font-semibold" dir="ltr">{domain}</strong>}
+        <div dir="ltr" className="max-h-32 overflow-y-auto break-all rounded-md bg-muted p-3 font-mono text-sm select-text">
           {url}
         </div>
         <DialogFooter>

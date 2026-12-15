@@ -30,6 +30,20 @@ test("invalid schemes, authorities, relative paths and malformed encodings are r
   ]) assert.equal(sandboxFilePath(url), null, String(url))
 })
 
+test("workspace links use the target path for a custom title and leave website URLs alone", () => {
+  const html = renderToStaticMarkup(createElement(Streamdown, {
+    mode: "static",
+    remarkPlugins: [...Object.values(defaultRemarkPlugins), remarkSandboxFileLinks],
+    allowedTags: { "sandbox-file": ["url", "label"] },
+  }, "[性能报告](/workspace/report.md) [网页](https://example.org/report.md) [站内](/docs/report.md)"))
+  assert.equal(html.match(/<sandbox-file/g)?.length, 1)
+  assert.match(html, /url="sandbox:\/workspace\/report.md"/)
+  assert.match(html, /label="性能报告"/)
+  assert.equal(html.match(/data-streamdown="link"/g)?.length, 2)
+  assert.match(html, />网页<\/button>/)
+  assert.match(html, />站内<\/button>/)
+})
+
 test("Markdown code examples stay literal in static and streaming rendering", () => {
   const markdown = "`[测试文件](sandbox:/workspace/test.md)`\n\n```text\n[测试文件](sandbox:/workspace/test.md)\n```"
   for (const mode of ["static", "streaming"] as const) {

@@ -108,6 +108,9 @@ function start(id: string) {
   document.addEventListener("visibilitychange", () => setThreeScenesVisible(parentVisible && !document.hidden))
   window.addEventListener("pagehide", dispose, { once: true })
   window.addEventListener("error", (event) => reportError(event.error ?? event.message))
+  window.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !event.defaultPrevented) post({ kind: "leave" })
+  })
   post({ kind: "ready" })
 }
 

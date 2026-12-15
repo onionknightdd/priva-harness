@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { cjk } from "@streamdown/cjk";
 import { code } from "@streamdown/code";
 import { createMathPlugin } from "@streamdown/math";
-import { mermaid } from "@streamdown/mermaid";
+import { useTranslation } from "react-i18next";
 import type { UIMessage } from "ai";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import type { ComponentProps, HTMLAttributes, ReactElement } from "react";
@@ -74,7 +74,7 @@ export const MessageActions = ({
   children,
   ...props
 }: MessageActionsProps) => (
-  <div className={cn("flex items-center gap-1 text-muted-foreground/70 group-[.is-assistant]:-ml-1.5", className)} {...props}>
+  <div className={cn("flex items-center gap-1 text-muted-foreground group-[.is-assistant]:-ml-1.5", className)} {...props}>
     {children}
   </div>
 );
@@ -95,7 +95,7 @@ export const MessageAction = ({
 }: MessageActionProps) => {
   const accessibleLabel = label || tooltip;
   const actionClassName = cn(
-    "text-muted-foreground/70 hover:text-muted-foreground",
+    "text-muted-foreground hover:text-foreground",
     className
   );
 
@@ -349,11 +349,26 @@ const streamdownPlugins = {
   cjk,
   code,
   math: createMathPlugin({ singleDollarTextMath: true }),
-  mermaid,
 };
 
 export const MessageResponse = memo(
   ({ className, components, mode = "streaming", ...props }: MessageResponseProps) => {
+    const { t } = useTranslation();
+    const translations = useMemo(() => ({
+      close: t("common.close"),
+      copied: t("common.copied"),
+      copyTable: t("richReply.copyTable"),
+      copyTableAsCsv: t("richReply.copyAs", { format: "CSV" }),
+      copyTableAsMarkdown: t("richReply.copyAs", { format: "Markdown" }),
+      copyTableAsTsv: t("richReply.copyAs", { format: "TSV" }),
+      downloadTable: t("richReply.downloadTable"),
+      downloadTableAsCsv: t("richReply.download", { format: "CSV" }),
+      downloadTableAsMarkdown: t("richReply.download", { format: "Markdown" }),
+      viewFullscreen: t("richReply.fullscreen"),
+      exitFullscreen: t("richReply.exit"),
+      downloadImage: t("richReply.downloadImage"),
+      imageNotAvailable: t("richReply.imageError"),
+    }), [t]);
     const [hasStreamed, setHasStreamed] = useState(mode === "streaming");
     if (mode === "streaming" && !hasStreamed) {
       setHasStreamed(true);
@@ -368,6 +383,7 @@ export const MessageResponse = memo(
         // Switching renderers remounts code blocks and loses their wrap state.
         mode={hasStreamed ? "streaming" : mode}
         // @streamdown/code types Shiki 3; this app already uses Shiki 4.
+        translations={translations}
         plugins={streamdownPlugins as MessageResponseProps["plugins"]}
         {...props}
         components={{ ...streamdownMarkdownComponents, ...components }}

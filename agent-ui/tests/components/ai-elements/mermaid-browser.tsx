@@ -67,8 +67,26 @@ document.querySelector<HTMLButtonElement>("#run")!.addEventListener("click", asy
     passed.push(name)
   }
   try {
-    await waitFor(() => Boolean(host.querySelector('#healthy [data-streamdown="mermaid"] svg')))
-    check("real MessageResponse loads the Mermaid module and renders SVG", true)
+    const preview = () => host.querySelector<HTMLImageElement>('#healthy [data-streamdown="mermaid"] img')
+    await waitFor(() => Boolean(preview()?.naturalWidth))
+    check("inline diagram uses an isolated SVG and native scrolling", preview()!.src.startsWith("data:image/svg+xml") && getComputedStyle(preview()!.parentElement!).touchAction === "auto")
+    const handles = [...host.querySelectorAll<HTMLElement>('#healthy [data-slot="mermaid-resize-handle"]')]
+    const keyboard = handles.filter(item => item.tabIndex === 0)
+    check("all mouse handles share a single keyboard stop", handles.length === 8 && keyboard.length === 1)
+    const frame = keyboard[0].parentElement!
+    keyboard[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }))
+    await waitFor(() => frame.dataset.resized === "true")
+    keyboard[0].dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }))
+    await waitFor(() => !frame.dataset.resized)
+    check("Home restores automatic diagram dimensions", !frame.style.height && !frame.style.width)
+    const open = host.querySelector<HTMLButtonElement>(`#healthy button[aria-label="${i18n.t("richReply.expandDiagram")}"]`)!
+    open.focus()
+    open.click()
+    await waitFor(() => document.querySelector('[role="dialog"]')?.textContent?.includes("100%") === true)
+    check("the viewer starts at reading size", !!document.querySelector('[role="dialog"] img'))
+    document.querySelector<HTMLButtonElement>('[data-slot="dialog-close"]')!.click()
+    await waitFor(() => !document.querySelector('[role="dialog"]') && document.activeElement === open)
+    check("closing the diagram restores focus to the original trigger", true)
     host.querySelector<HTMLButtonElement>("#fail")!.click()
     await waitFor(() => Boolean(host.querySelector('#failure [data-slot="mermaid-render-error"]')))
     check("React.lazy module rejection is caught locally", caught.includes(moduleError))

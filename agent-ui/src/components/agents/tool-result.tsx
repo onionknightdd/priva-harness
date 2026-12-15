@@ -259,7 +259,7 @@ function ToolResultViewport({
       ref={viewportRef}
       role={live ? "log" : "region"}
       aria-live={live ? "polite" : undefined}
-      className="overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+      className="overflow-y-auto [scrollbar-width:thin] [scrollbar-color:var(--border)_transparent] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       style={{ maxHeight }}
     >
       <div className={contentClassName} data-message-selectable="assistant">
@@ -374,7 +374,7 @@ export function ToolResult({
     <div
       data-state={status}
       aria-busy={running}
-      className={cn("w-full min-w-0 text-ui", className)}
+      className={cn("w-full min-w-0 text-[13px] leading-5", className)}
     >
       <button
         id={triggerId}
@@ -390,17 +390,17 @@ export function ToolResult({
       >
         <span
           aria-hidden="true"
-          className="me-[0.25em] grid size-[1em] shrink-0 place-items-center text-muted-foreground/70"
+          className="me-[0.25em] grid size-[1em] shrink-0 place-items-center text-muted-foreground"
         >
           {icon ?? <KindIcon kind={kind} />}
         </span>
         <span data-tool-text className="flex min-w-0 flex-1 items-baseline gap-2">
-          {tool != null && <span className="shrink-0 font-normal text-muted-foreground/70">
+          {tool != null && <span className="shrink-0 font-normal text-muted-foreground">
             <ActionSwapRollText value={toolKey}>
               {tool}
             </ActionSwapRollText>
           </span>}
-          <span className="min-w-0 flex-1 truncate font-normal text-muted-foreground/70">
+          <span className="min-w-0 flex-1 truncate font-normal text-muted-foreground">
             {typeof title === "string" ? (
               <OverflowMarquee>{title}</OverflowMarquee>
             ) : (
@@ -420,7 +420,7 @@ export function ToolResult({
           aria-hidden="true"
           animate={{ rotate: currentOpen ? 180 : 0 }}
           transition={reduce ? { duration: 0 } : SPRING_SWAP}
-          className="shrink-0 text-muted-foreground/70 opacity-0 transition-[opacity,transform] duration-200 group-hover/item:opacity-100 group-focus-visible/item:opacity-100 motion-reduce:transition-none"
+          className="shrink-0 text-muted-foreground opacity-0 transition-[opacity,transform] duration-200 group-hover/item:opacity-100 group-focus-visible/item:opacity-100 motion-reduce:transition-none"
         >
           <ChevronDown className="size-3.5" />
         </motion.span>

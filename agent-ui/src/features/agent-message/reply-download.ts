@@ -118,11 +118,21 @@ export async function captureReplyImage(nodes: HTMLElement[]) {
 
 async function captureStage(stage: HTMLElement) {
   const { domToBlob } = await import("modern-screenshot")
+  // Capture the complete measured surface, including non-wrapping visual content.
   const width = stage.scrollWidth
   const height = stage.scrollHeight
   return domToBlob(stage, {
+    width, height,
     scale: replyCaptureScale(width, height),
     backgroundColor: stage.style.backgroundColor,
+    onCloneEachNode(node) {
+      // A table's measured box includes its caption. Reapplying that total as
+      // the CSS table height distributes the caption height across the rows again.
+      if (node instanceof HTMLTableElement && node.caption) {
+        node.style.height = "auto"
+        node.style.blockSize = "auto"
+      }
+    },
   })
 }
 
@@ -134,7 +144,7 @@ function settleStage(stage: HTMLElement) {
 function mountReplyStage(nodes: HTMLElement[]) {
   const column = nodes[0]?.parentElement ?? document.body
   const stage = createReplyStage(
-    replyColumnWidth(nodes),
+    exportColumnWidth(nodes),
     opaqueColor(paintedBackground(column))
   )
   copyStageText(stage, column)
@@ -154,6 +164,7 @@ function createReplyStage(columnWidth: number, background: string) {
   const stage = document.createElement("div")
   const clip = document.createElement("div")
   stage.setAttribute("data-reply-export", "")
+  clip.inert = true
   stage.style.boxSizing = "content-box"
   stage.style.width = `${columnWidth}px`
   stage.style.padding = `${PAGE_PADDING}px`
@@ -175,6 +186,24 @@ function createReplyStage(columnWidth: number, background: string) {
 function cloneReplyNode(node: HTMLElement) {
   const clone = node.cloneNode(true) as HTMLElement
   clone.style.transform = "none"
+  clone.style.maxWidth = "none"
+  for (const image of clone.querySelectorAll("img")) image.loading = "eager"
+  // ScrollArea creates an intrinsic-width wrapper. Remove only its sizing
+  // constraints on the export copy, leaving wrapping and scroll position live.
+  for (const viewport of clone.querySelectorAll<HTMLElement>('[data-slot="code-block-viewport"]')) {
+    const pre = viewport.querySelector("pre")
+    if (!pre) continue
+    pre.classList.add("agent-shiki-wrap")
+    pre.style.minWidth = "0"
+    pre.style.width = "100%"
+    viewport.style.maxHeight = "none"
+    viewport.style.overflow = "visible"
+    if (pre.parentElement && pre.parentElement !== viewport) pre.parentElement.style.display = "block"
+    for (const line of pre.querySelectorAll<HTMLElement>(".line")) {
+      line.style.whiteSpace = "pre-wrap"
+      line.style.overflowWrap = "anywhere"
+    }
+  }
   const sources = node.querySelectorAll("canvas")
   const targets = clone.querySelectorAll("canvas")
   sources.forEach((source, index) => {
@@ -239,9 +268,29 @@ function nodeAt(root: HTMLElement, path: readonly number[]) {
   }, root)
 }
 
+// Preserve the reading width for text and code. Give wide tables, formulas and
+// diagrams the space they actually need, including any enclosing card padding.
+function exportColumnWidth(roots: readonly HTMLElement[]) {
+  let width = replyColumnWidth(roots)
+  for (const root of roots) {
+    for (const image of root.querySelectorAll<HTMLImageElement>('[data-streamdown="mermaid"] img')) {
+      // The live diagram may be resized or hidden behind its source view.
+      width = Math.max(width, Number(image.getAttribute("width")) + 26)
+    }
+    for (const frame of root.querySelectorAll<HTMLElement>(".reading-scroll")) {
+      if (frame.matches('[data-slot="code-block-viewport"], [data-streamdown="mermaid"]') || !frame.clientWidth) continue
+      const extra = frame.scrollWidth - frame.clientWidth
+      if (extra <= 1) continue
+      const nested = root.clientWidth - frame.clientWidth
+      width = Math.max(width, frame.scrollWidth + nested + 2)
+    }
+  }
+  return width
+}
+
 function replyColumnWidth(roots: readonly HTMLElement[]) {
   const column = roots[0]?.parentElement
-  return Math.ceil(column?.clientWidth || roots[0].getBoundingClientRect().width)
+  return Math.ceil(roots[0].getBoundingClientRect().width || column?.clientWidth || 1)
 }
 
 function measureReplyPage(
@@ -286,19 +335,26 @@ function mountReplyPage(
 }
 
 async function renderReplyPdf(roots: HTMLElement[]) {
-  const background = opaqueColor(paintedBackground(roots[0]?.parentElement ?? document.body))
-  const { columnWidth, atoms, pages } = layoutReplyPages(roots)
-  if (atoms.length === 0) throw new Error("empty reply")
-  const shots: Blob[] = []
-  for (const [start, end] of pages) {
-    const stage = mountReplyPage(roots, atoms, atoms.slice(start, end), columnWidth, background)
-    try {
-      shots.push(await captureStage(stage))
-    } finally {
-      stage.parentElement?.remove()
+  // Paginate the same expanded layout that gets painted. Measuring the live
+  // scroll viewport would treat an entire file as a single short block.
+  const layout = mountReplyStage(roots)
+  try {
+    const expanded = replyElements(layout)
+    const { columnWidth, atoms, pages } = layoutReplyPages(expanded)
+    if (atoms.length === 0) throw new Error("empty reply")
+    const shots: Blob[] = []
+    for (const [start, end] of pages) {
+      const stage = mountReplyPage(expanded, atoms, atoms.slice(start, end), columnWidth, layout.style.backgroundColor)
+      try {
+        shots.push(await captureStage(stage))
+      } finally {
+        stage.parentElement?.remove()
+      }
     }
+    return await imagesToPdf(shots, layout.style.backgroundColor)
+  } finally {
+    layout.parentElement?.remove()
   }
-  return imagesToPdf(shots, background)
 }
 
 async function imagesToPdf(shots: Blob[], background: string) {

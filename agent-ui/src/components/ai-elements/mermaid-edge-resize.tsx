@@ -8,7 +8,7 @@ import { EASE_OUT } from "@/lib/ease"
 import { cn } from "@/lib/utils"
 import { TooltipHint } from "@/components/ui/tooltip"
 
-const MIN_WIDTH = 160
+const MIN_WIDTH = 220
 const MIN_HEIGHT = 120
 const KEY_STEP = 8
 
@@ -162,17 +162,15 @@ function ResizeHandle({
   return (
     <TooltipHint content={label}>
       <div
-        role="separator"
+        role={edge === "se" ? "group" : undefined}
+        aria-hidden={edge !== "se"}
         aria-label={label}
-        aria-orientation={
-          horizontal ? "horizontal" : vertical ? "vertical" : undefined
-        }
-        tabIndex={0}
+        tabIndex={edge === "se" ? 0 : -1}
         data-slot="mermaid-resize-handle"
         data-edge={edge}
         data-dragging={dragging ? "true" : undefined}
         className={cn(
-          "ring-inset absolute z-20 touch-none outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "ring-inset absolute z-20 pointer-coarse:pointer-events-none outline-none focus-visible:ring-2 focus-visible:ring-ring",
           className
         )}
         style={{ cursor }}
@@ -208,7 +206,7 @@ export function MermaidEdgeResize({
   children,
   className,
 }: {
-  children: React.ReactNode
+  children: (reset: () => void, resized: boolean) => React.ReactNode
   className?: string
 }) {
   const { t } = useTranslation()
@@ -220,7 +218,7 @@ export function MermaidEdgeResize({
   } | null>(null)
   const [box, setBox] = React.useState<BoxSize | null>(null)
   const [dragEdge, setDragEdge] = React.useState<ResizeEdge | null>(null)
-  const label = t("common.resizeDiagram")
+  const label = t("richReply.resize")
 
   const finishDrag = React.useCallback(() => {
     dragRef.current = null
@@ -244,7 +242,7 @@ export function MermaidEdgeResize({
 
   const startDrag = React.useCallback(
     (edge: ResizeEdge, event: React.PointerEvent<HTMLDivElement>) => {
-      if (event.button !== 0) {
+      if (event.button !== 0 || event.pointerType === "touch") {
         return
       }
 
@@ -264,8 +262,8 @@ export function MermaidEdgeResize({
         edge,
         startX: event.clientX,
         startY: event.clientY,
-        startWidth: box?.width ?? rect.width,
-        startHeight: box?.height ?? rect.height,
+        startWidth: rect.width,
+        startHeight: rect.height,
       }
       bodyStyleRef.current = {
         cursor: document.body.style.cursor,
@@ -276,7 +274,7 @@ export function MermaidEdgeResize({
       event.currentTarget.setPointerCapture(event.pointerId)
       setDragEdge(edge)
     },
-    [box]
+    []
   )
 
   const moveFromKeyboard = React.useCallback(
@@ -293,13 +291,13 @@ export function MermaidEdgeResize({
         edge,
         startX: 0,
         startY: 0,
-        startWidth: box?.width ?? rect.width,
-        startHeight: box?.height ?? rect.height,
+        startWidth: rect.width,
+        startHeight: rect.height,
       }
 
       setBox(nextBox(session, dx, dy))
     },
-    [box]
+    []
   )
 
   React.useEffect(() => {
@@ -315,7 +313,7 @@ export function MermaidEdgeResize({
         data-slot="mermaid-edge-resize"
         data-resized={box ? "true" : undefined}
         data-resizing={dragEdge ? "true" : undefined}
-        className="relative w-full max-w-full"
+        className="relative w-full max-w-full @container/diagram"
         style={
           box
             ? {
@@ -325,7 +323,7 @@ export function MermaidEdgeResize({
             : undefined
         }
       >
-        {children}
+        {children(() => setBox(null), Boolean(box))}
         {HANDLE_META.map((handle) => (
           <ResizeHandle
             key={handle.edge}
@@ -361,6 +359,11 @@ export function MermaidEdgeResize({
               }
             }}
             onKeyDown={(event) => {
+              if (event.key === "Home") {
+                event.preventDefault()
+                setBox(null)
+                return
+              }
               const step = event.shiftKey ? KEY_STEP * 4 : KEY_STEP
 
               if (event.key === "ArrowLeft") {

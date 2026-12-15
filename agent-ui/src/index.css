@@ -382,90 +382,52 @@
   color: var(--message-error-foreground);
 }
 
-/* Match Streamdown mermaid chrome to the table wrapper, with a left title. */
-[data-streamdown="mermaid-block"] {
-  display: grid;
+@container diagram (width < 430px) {
+  [data-streamdown="mermaid-block"] .diagram-wide { display: none; }
+}
+
+[data-slot="code-block-viewport"].reading-scroll { --reading-paper: var(--tool-output); }
+.a2ui-table-scroll.reading-scroll { --reading-paper: var(--card); }
+
+/* A subtle overflow cue that disappears at each edge as it is reached. */
+.reading-scroll {
+  --reading-paper: var(--background);
+  background:
+    linear-gradient(to right, var(--reading-paper) 35%, transparent) left center / 32px 100% local,
+    linear-gradient(to left, var(--reading-paper) 35%, transparent) right center / 32px 100% local,
+    linear-gradient(to right, color-mix(in oklab, var(--foreground) 9%, transparent), transparent) left center / 10px 100% scroll,
+    linear-gradient(to left, color-mix(in oklab, var(--foreground) 9%, transparent), transparent) right center / 10px 100% scroll;
+  background-repeat: no-repeat;
+}
+.reading-scroll:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+
+/* These styles only apply to detached, expanded copies made by reply-download. */
+[data-reply-export] :is([data-export-hide], [data-streamdown="mermaid-block"] button, [data-slot="code-block-scrollbar"],
+    [data-slot="mermaid-resize-handle"], [data-streamdown="table-wrapper"] > :not(:has(table)),
+    .a2ui-action, .a2ui-gallery button[data-direction], .a2ui-visual-expand) { display: none !important; }
+[data-reply-export] :is(.reading-scroll, .a2ui-table-scroll, .a2ui-table-card, .katex-display,
+    [data-streamdown="table-wrapper"], [data-streamdown="table-wrapper"] :has(> table),
+    [data-slot="mermaid-edge-resize"], [data-streamdown="mermaid-block"], [data-streamdown="mermaid"]) {
+  width: 100% !important;
+  max-height: none !important;
+  height: auto !important;
+  overflow: visible !important;
+  background-image: none;
+}
+[data-reply-export] :is([data-streamdown="table"], .a2ui-table-scroll table) {
+  table-layout: auto;
   width: 100%;
-  max-width: 100%;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto minmax(0, 1fr);
-  overflow: hidden;
-  border-radius: var(--radius-lg);
-  resize: none;
 }
-
-[data-slot="mermaid-edge-resize"][data-resized] > :first-child {
-  height: 100%;
-  min-height: 0;
+[data-reply-export] :is([data-streamdown="table"], .a2ui-table-scroll) :is(th,td) {
+  position: static !important;
+  overflow-wrap: anywhere;
 }
-
-[data-slot="mermaid-edge-resize"][data-resized] [data-streamdown="mermaid-block"] {
-  width: 100%;
-  height: 100%;
-  max-width: none;
-}
-
-/* Streamdown always renders the title first. Keep these selectors structural:
-   relational descendant matching can invalidate styles during unrelated resizes. */
-[data-streamdown="mermaid-block"] > :first-child {
-  grid-column: 1;
-  grid-row: 1;
-  height: auto;
-  min-height: 1.5rem;
-}
-
-[data-streamdown="mermaid-block"] > :first-child > span {
-  text-transform: capitalize;
-}
-
-[data-streamdown="mermaid-block"]
-  > :has(> [data-streamdown="mermaid-block-actions"]) {
-  pointer-events: auto;
-  position: relative;
-  top: auto;
-  z-index: auto;
-  grid-column: 2;
-  grid-row: 1;
-  height: auto;
-  margin-top: 0;
-}
-
-[data-streamdown="mermaid-block"] > :last-child {
-  position: relative;
-  display: grid;
-  grid-column: 1 / -1;
+[data-reply-export] [data-streamdown="table-wrapper"] thead { position: static; }
+[data-reply-export] [data-streamdown="mermaid"]:has(img) { display: block; }
+[data-reply-export] [data-streamdown="mermaid"] img {
   min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-}
-
-[data-streamdown="mermaid"] svg {
-  display: block;
-  width: 100%;
   max-width: 100%;
   height: auto;
-}
-
-/* After a manual resize, fill the card so the zoom bar stays on the corner. */
-[data-slot="mermaid-edge-resize"][data-resized]
-  [data-streamdown="mermaid-block"]
-  > :last-child
-  > *,
-[data-slot="mermaid-edge-resize"][data-resized] [data-streamdown="mermaid"],
-[data-slot="mermaid-edge-resize"][data-resized] [data-streamdown="mermaid"] > * {
-  min-height: 0;
-  height: 100%;
-}
-
-[data-streamdown="mermaid-block-actions"] {
-  position: relative;
-  z-index: 30;
-  gap: 0.25rem;
-  border-width: 0;
-  background: transparent;
-  padding: 0;
-  box-shadow: none;
-  backdrop-filter: none;
 }
 
 /* Mask the glass itself, leaving its foreground and scrolling ancestors out

@@ -325,7 +325,7 @@ export const AgentMessageItem = React.memo(function AgentMessageItem({
           {message.aborted && <p className="mx-auto w-full max-w-3xl text-[13px] leading-5 text-muted-foreground">{t("agentMessage.activity.aborted")}</p>}
           {replyText.trim() ? (
             <div className="mx-auto w-full max-w-3xl"><MotionMessageActions data-slot="assistant-actions" layout="position" layoutDependency={false}>
-              <AgentMessageCopyAction text={replyText} />
+              <AgentMessageCopyAction text={replyText} label={t("richReply.copyAnswer")} />
               <AgentMessageSplitAction message={message} />
               <AgentMessageDownloadAction message={message} />
               <AgentMessageRelativeTime createdAt={message.createdAt} />
@@ -417,7 +417,7 @@ function AssistantSegment({
             <QuoteSelectable>
               <AssistantMarkdown
                 messageId={message.transcriptUuid ?? message.id}
-                className="[&_p]:[line-height:1.5em] [&_p+p]:mt-[2px]"
+                className="text-[15px] leading-6 [&_p]:leading-6 [&_p+p]:mt-1"
                 animated={isStreaming && !shouldReduceMotion}
                 isAnimating={isStreaming}
                 mode={isStreaming ? "streaming" : "static"}

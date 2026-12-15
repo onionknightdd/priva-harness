@@ -188,7 +188,7 @@ function FileReadBody({ view, language, status, maxHeight }: Pick<FileReadProps,
   return (
     <div className="pt-[10px] pl-[calc(1em+0.25rem)] text-sm">
       {detail?.kind === "text" ? (
-        <div className="pl-[4px]" data-message-selectable="assistant">
+        <div className="min-w-0" data-message-selectable="assistant">
           <CodeBlock
             code={detail.content}
             language={language}

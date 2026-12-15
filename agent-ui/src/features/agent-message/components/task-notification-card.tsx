@@ -24,11 +24,15 @@ export function TaskNotificationStatus({ notification, onOpen }: { notification:
   const { task } = notification
   const label = task.description ?? task.summary ?? task.taskId
   return <motion.div data-task-notification={notification.id} initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }}>
-    <Button variant="outline" onClick={onOpen}
+    <Button variant={task.status === "completed" ? "ghost" : "outline"} onClick={onOpen}
       aria-label={t("agentMessage.workflowUI.openAgent", { agent: label })}
       className="h-auto w-full min-w-0 justify-start gap-2 whitespace-normal px-3 py-2 text-left">
       <BellDotIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span className="min-w-0 flex-1 break-words text-sm text-muted-foreground">{label}</span>
+      <span className="min-w-0 flex-1 wrap-anywhere text-sm text-muted-foreground">
+        {label}
+        {task.status === "failed" && task.summary && task.summary !== label &&
+          <span className="mt-1 block text-xs text-destructive">{task.summary}</span>}
+      </span>
       <Badge variant={task.status === "failed" ? "destructive" : "secondary"}>{t(`backgroundTasks.status.${task.status}`)}</Badge>
       <SquareArrowOutUpRightIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
     </Button>

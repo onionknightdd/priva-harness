@@ -31,6 +31,7 @@ export function WorkflowOverview({ workflow, onOpenAgent }: { workflow: Workflow
   const unassigned = workflow.agents.filter((agent) => !phases.some((phase) => phase.index === agent.phaseIndex))
   if (unassigned.length) phases.push({ index: -1, title: t("agentMessage.workflowUI.unassigned") })
   const phase = phases.find((item) => item.index === selectedPhase)
+    ?? phases.find((item) => workflow.agents.some((agent) => agent.phaseIndex === item.index && agent.state === "failed"))
     ?? phases.find((item) => workflow.agents.some((agent) => agent.phaseIndex === item.index && agent.state === "running")) ?? phases[0]
   const agentsFor = (index: number) => index === -1 ? unassigned : workflow.agents.filter((agent) => agent.phaseIndex === index)
   const completed = workflow.agents.filter((agent) => agent.state === "completed").length

@@ -1,5 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react"
 
+import { useTranslation } from "react-i18next"
+import { MousePointerClick } from "lucide-react"
+
+import { Button } from "@/components/ui/button"
 import { createVisualizeAssetReader } from "./assets"
 import { compileVisualizeJsx } from "./compile-jsx"
 import { createVisualizeSrcdoc } from "./create-srcdoc"
@@ -16,6 +20,9 @@ export function VisualizeSandboxFrame({ jsx, streaming, title, assets = NO_ASSET
   title: string
   assets?: readonly string[]
 }) {
+  const { t } = useTranslation()
+  const [interactive, setInteractive] = useState(false)
+  const toggle = useRef<HTMLButtonElement>(null)
   const frameId = useId()
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const ready = useRef(false)
@@ -58,6 +65,10 @@ export function VisualizeSandboxFrame({ jsx, streaming, title, assets = NO_ASSET
         post({ kind: "theme", css: readVisualizeThemeCss() })
         post({ kind: "visibility", visible: visible.current && !document.hidden })
         if (latestCode.current !== null) post({ kind: "render", code: latestCode.current })
+      } else if (message.kind === "leave") {
+        if (document.activeElement !== iframeRef.current) return
+        setInteractive(false)
+        toggle.current?.focus({ preventScroll: true })
       } else if (message.kind === "resize") setHeight(Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, Math.round(message.height))))
       else if (message.kind === "error") setRuntimeError(message.message)
       else if (message.kind === "asset") {
@@ -93,7 +104,12 @@ export function VisualizeSandboxFrame({ jsx, streaming, title, assets = NO_ASSET
     return <div className="h-32 w-full rounded-lg bg-muted/50" />
   }
   return <div className="min-w-0">
-    <iframe ref={iframeRef} title={title} srcDoc={srcdoc}
+    <div className="sticky top-0 z-10 flex items-center justify-between bg-background py-1 text-xs text-muted-foreground">
+      <span className="inline-flex items-center gap-1"><MousePointerClick className="size-3.5" />{t("richReply.interactive")}</span>
+      <Button ref={toggle} variant="ghost" size="xs" aria-pressed={interactive} aria-controls={frameId}
+        onClick={() => setInteractive(!interactive)}>{t(interactive ? "richReply.leave" : "richReply.interact")}</Button>
+    </div>
+    <iframe id={frameId} inert={!interactive} ref={iframeRef} title={title} srcDoc={srcdoc}
       sandbox={VISUALIZE_SANDBOX_IFRAME.sandbox} referrerPolicy={VISUALIZE_SANDBOX_IFRAME.referrerPolicy} allow={VISUALIZE_SANDBOX_IFRAME.allow}
       className="block w-full border-0 bg-transparent" style={{ height }} />
     {!streaming && (runtimeError || (compiled && !compiled.ok)) ? <p className="mt-2 text-sm text-destructive">{runtimeError ?? (compiled && !compiled.ok ? compiled.error : null)}</p> : null}

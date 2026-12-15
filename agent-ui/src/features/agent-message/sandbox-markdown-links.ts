@@ -33,7 +33,10 @@ export function remarkSandboxFileLinks() {
     visit(tree, ["link", "linkReference"], (node) => {
       if (node.type !== "link" && node.type !== "linkReference") return
       const url = node.type === "link" ? node.url : definitions.get(node.identifier.toUpperCase())
-      if (!sandboxFilePath(url)) return
+      // Runner paths are also emitted without the sandbox scheme. Limit this
+      // shortcut to local file roots and leave ordinary site links alone.
+      const fileUrl = url && /^\/(?:workspace|mnt\/data)\/[^?#]*\.[\w-]+$/iu.test(url) ? `sandbox:${url}` : url
+      if (!sandboxFilePath(fileUrl)) return
 
       // Keep the URI out of <a href> before URL sanitization. All other links
       // still pass through Streamdown's normal sanitization and link safety.
@@ -41,7 +44,7 @@ export function remarkSandboxFileLinks() {
       node.data = {
         ...node.data,
         hName: "sandbox-file",
-        hProperties: { url, label },
+        hProperties: { url: fileUrl, label },
         hChildren: [{ type: "text", value: label }],
       }
     })

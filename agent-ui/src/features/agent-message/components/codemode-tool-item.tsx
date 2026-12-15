@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import type { ModelInvocation, StreamBlock } from "../agent-message-data"
 import { isToolRunning } from "../tool-activity"
 import { ImageToolPreview } from "./image-tool-preview"
+import { ToolOutputSection } from "./tool-output-section"
 import { ToolIcon } from "./tool-icon"
 
 type ToolBlock = Extract<StreamBlock, { type: "tool_use" }>
@@ -22,16 +23,20 @@ export function CodemodeToolItem({ block, current = false, children }: { block: 
   const outputImages = tool?.artifacts?.filter((artifact) => !modelPaths.has(artifact.path)) ?? []
   return (
     <ToolResult tool={null} title="Codemode" icon={<ToolIcon kind="codemode" />} status={status}
-      defaultOpen={false} collapseOnComplete={false} maxHeight={640} contentClassName="min-w-0 space-y-3" copyText={tool?.output}>
+      defaultOpen={false} collapseOnComplete={false} maxHeight={640} contentClassName="min-w-0 space-y-3">
       {code ? <ToolResult tool={null} title="JavaScript" icon={<ToolIcon kind="codemode" />} status={status} defaultOpen={false} copyText={code}>
         <StructuredResult value={code} raw />
       </ToolResult> : null}
-      {children}
-      {calls.map((call) => <ModelCallItem key={call.id} call={call} current={current && call === calls.at(-1)} />)}
+      {children || calls.length > 0 ? (
+        <div className="min-w-0 space-y-1 border-l border-border pl-[clamp(4px,2vw,12px)]">
+          {children}
+          {calls.map((call) => <ModelCallItem key={call.id} call={call} current={current && call === calls.at(-1)} />)}
+        </div>
+      ) : null}
       {outputImages.map((artifact) => <ImageToolPreview key={artifact.path} path={artifact.path} alt={t("agentMessage.generatedImage")} />)}
       {tool?.nestedCallsComplete === false ? <p className="text-xs text-muted-foreground">{t("toolCard.nestedHistoryLimited")}</p> : null}
       {tool?.structuredContent !== undefined ? <StructuredResult value={tool.structuredContent} /> : null}
-      {tool?.output ? <pre role={status === "error" ? "alert" : undefined} className={`whitespace-pre-wrap break-words text-xs [overflow-wrap:anywhere] ${status === "error" ? "text-destructive" : "text-muted-foreground"}`}>{tool.output}</pre> : null}
+      {tool?.output && <ToolOutputSection type="output" text={tool.output} failed={status === "error"} />}
     </ToolResult>
   )
 }
@@ -54,5 +59,6 @@ function ModelCallItem({ call, current }: { call: ModelInvocation; current: bool
 }
 
 export function StructuredResult({ value, raw = false }: { value: unknown; raw?: boolean }) {
-  return <pre className="whitespace-pre-wrap break-words font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{raw && typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>
+  if (!raw) return <ToolOutputSection type="structured" text={JSON.stringify(value, null, 2)} />
+  return <pre className="whitespace-pre-wrap break-words font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{String(value)}</pre>
 }

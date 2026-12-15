@@ -2,9 +2,7 @@
 // beui.dev/components/agents/file-diff
 
 import {
-  Check,
   ChevronDown,
-  Copy,
   FileCode2,
   LoaderCircle,
 } from "lucide-react";
@@ -28,7 +26,7 @@ import {
 } from "@/components/agents/agent-shiki";
 import { toNotationDiffSource } from "@/components/agents/notation-diff";
 import { StatusGlyphSwap } from "@/components/agents/status-glyph-swap";
-import { ToolResultStatusIndicator } from "@/components/agents/tool-result";
+import { ToolResultActions, ToolResultStatusIndicator } from "@/components/agents/tool-result";
 import {
   TOOL_OUTPUT_FRAME_CLASS,
   TOOL_OUTPUT_INSET_CLASS,
@@ -36,11 +34,10 @@ import {
 import { ActionSwapRollText } from "@/components/motion/action-swap-roll";
 import { LiveTextScope, StableText } from "@/components/motion/stable-text";
 import { OverflowMarquee } from "@/components/motion/overflow-marquee";
-import { writeClipboardText } from "@/lib/clipboard";
-import { SPRING_PRESS, SPRING_SWAP } from "@/lib/ease";
+import { CodeWrapButton } from "@/components/agents/code-block";
+import { SPRING_SWAP } from "@/lib/ease";
 import { focusRing } from "@/lib/surfaces";
 import { cn } from "@/lib/utils";
-import { TooltipHint } from "@/components/ui/tooltip";
 
 export type FileDiffStatus = "streaming" | "complete" | "error";
 export type FileDiffLineType = "added" | "removed" | "context";
@@ -124,8 +121,7 @@ export function FileDiff({
   const contentId = `${baseId}-content`;
   const viewportRef = useRef<HTMLDivElement>(null);
   const previousStatus = useRef(status);
-  const copyTimer = useRef<number | undefined>(undefined);
-  const [copied, setCopied] = useState(false);
+  const [wrap, setWrap] = useState(false);
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
   const currentOpen = open ?? internalOpen;
   const streaming = status === "streaming";
@@ -178,13 +174,6 @@ export function FileDiff({
     };
   }, [collapseDelayMs, collapseOnComplete, reduce, setOpen, status]);
 
-  useEffect(
-    () => () => {
-      if (copyTimer.current) window.clearTimeout(copyTimer.current);
-    },
-    [],
-  );
-
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport || !currentOpen || !streaming) return;
@@ -202,15 +191,6 @@ export function FileDiff({
     });
     return () => cancelAnimationFrame(frame);
   });
-
-  const handleCopy = useCallback(async () => {
-    if (onCopy) await onCopy();
-    else if (copyText) await writeClipboardText(copyText);
-
-    setCopied(true);
-    if (copyTimer.current) window.clearTimeout(copyTimer.current);
-    copyTimer.current = window.setTimeout(() => setCopied(false), 1600);
-  }, [copyText, onCopy]);
 
   return (
     <LiveTextScope>
@@ -318,10 +298,10 @@ export function FileDiff({
                 data-slot="file-diff-viewport"
                 data-message-selectable="assistant"
                 aria-live="polite"
-                className="scrollbar-hide overflow-auto"
+                className="overflow-auto [scrollbar-width:thin]"
                 style={{ maxHeight }}
               >
-                <pre className="agent-shiki shiki has-diff m-0 inline-block min-w-full whitespace-normal font-mono text-sm leading-5">
+                <pre className={cn("agent-shiki shiki has-diff m-0 inline-block min-w-full whitespace-normal font-mono text-sm leading-5", wrap && "agent-shiki-wrap w-full")}>
                   <code className="block">
                     <span className="sr-only">{t("toolCard.fileChanges")}</span>
                     {lines.map((line, index) => {
@@ -351,7 +331,7 @@ export function FileDiff({
                             line={shikiLines?.[index]}
                             fallback={line.content}
                             className={cn(
-                              "whitespace-pre",
+                              wrap ? "whitespace-pre-wrap wrap-anywhere" : "whitespace-pre",
                               type === "added" && "diff add",
                               type === "removed" && "diff remove",
                             )}
@@ -364,38 +344,10 @@ export function FileDiff({
               </div>
 
             </div>
-            {canCopy ? (
-              // Floats over the top-right corner and surfaces on hover/focus
-              // (always on touch) instead of reserving a footer row.
-              <div
-                className={cn(
-                  "absolute top-1.5 right-1.5 rounded-lg bg-tool-output/90 p-0.5 opacity-0 transition-opacity duration-150 ease-out group-hover/frame:opacity-100 group-focus-within/frame:opacity-100 pointer-coarse:opacity-100 motion-reduce:transition-none",
-                  copied && "opacity-100",
-                )}
-              >
-                <TooltipHint content={copied ? t("common.copied") : t("toolCard.copyDiff")}>
-                  <motion.button
-                    type="button"
-                    aria-label={copied ? t("common.copied") : t("toolCard.copyDiff")}
-                    onClick={handleCopy}
-                    whileTap={reduce ? undefined : { scale: 0.9 }}
-                    transition={SPRING_PRESS}
-                    className={cn(
-                      "grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground",
-                      focusRing,
-                    )}
-                  >
-                    <StatusGlyphSwap swapKey={copied ? "copied" : "copy"} pop={!reduce}>
-                      {copied ? (
-                        <Check className="size-3.5" />
-                      ) : (
-                        <Copy className="size-3.5" />
-                      )}
-                    </StatusGlyphSwap>
-                  </motion.button>
-                </TooltipHint>
-              </div>
-            ) : null}
+            <div className="absolute top-1.5 right-1.5 flex items-center rounded-lg bg-tool-output/95 text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/frame:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 motion-reduce:transition-none">
+              <CodeWrapButton wrap={wrap} onChange={setWrap} />
+              {canCopy && <ToolResultActions className="flex" copyText={copyText} onCopy={onCopy} copyLabel={t("toolCard.copyDiff")} />}
+            </div>
           </div>
         </div>
       </AgentDisclosure>

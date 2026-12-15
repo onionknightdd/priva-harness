@@ -1,16 +1,14 @@
 "use client"
 
 import { isValidElement, useContext, type ComponentProps, type ReactNode } from "react"
-import { mermaid } from "@streamdown/mermaid"
 import {
-  Streamdown,
   StreamdownContext,
   useIsCodeFenceIncomplete,
   type ExtraProps,
 } from "streamdown"
 
 import { CodeBlock } from "@/components/agents/code-block"
-import { MermaidEdgeResize } from "@/components/ai-elements/mermaid-edge-resize"
+import { MermaidBlock } from "@/components/ai-elements/mermaid-block"
 import { MermaidRenderBoundary } from "@/components/ai-elements/mermaid-render-boundary"
 import { cn } from "@/lib/utils"
 
@@ -67,7 +65,7 @@ export function StreamdownMarkdownCode({
   ...props
 }: StreamdownMarkdownCodeProps) {
   const isIncomplete = useIsCodeFenceIncomplete()
-  const { lineNumbers } = useContext(StreamdownContext)
+  const { isAnimating, lineNumbers } = useContext(StreamdownContext)
   const isBlock = "data-block" in props
 
   if (!isBlock) {
@@ -92,17 +90,14 @@ export function StreamdownMarkdownCode({
   if (language === "mermaid") {
     return (
       <MermaidRenderBoundary code={code}>
-        <MermaidEdgeResize>
-          <Streamdown className="min-h-0 w-full" plugins={{ mermaid }}>
-            {`\`\`\`mermaid\n${code}\n\`\`\``}
-          </Streamdown>
-        </MermaidEdgeResize>
+        <MermaidBlock code={code} incomplete={isIncomplete && isAnimating} />
       </MermaidRenderBoundary>
     )
   }
 
   return (
     <CodeBlock
+      expandable
       className="my-4"
       code={code}
       filename={filename}

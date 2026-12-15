@@ -7,9 +7,10 @@ import { FilePathLink } from "@/features/files/file-path-link"
 import { useFileExists } from "@/features/files/use-file-exists"
 import { useOptionalWorkspaceFiles, type OpenFileInWorkspaceOptions } from "@/features/workspace/workspace-files-context"
 import { writeClipboardText } from "@/lib/clipboard"
-import { isAbsoluteFilePath } from "@/lib/file-path"
+import { fileNameFromPath, isAbsoluteFilePath } from "@/lib/file-path"
 
 import { PopupsArmedContext } from "@/components/ui/popups-armed-context"
+import { ReplyFileLabels } from "../reply-file-labels"
 import { QuoteInChatContext } from "../selection-actions-context"
 
 export function AssistantFileReference({ path, label, className, wrap = false, tooltip, openOptions }: {
@@ -34,7 +35,9 @@ export function AssistantFileReference({ path, label, className, wrap = false, t
   // events that open a context menu (right click, long press, Shift+F10).
   const armed = useContext(PopupsArmedContext)
   const restoreFocus = useRef(false)
-  const link = <FilePathLink path={path} label={label} tooltip={tooltip ?? path} showIcon variant="code" className={className} wrap={wrap} openOptions={openOptions} />
+  const labels = useContext(ReplyFileLabels)
+  const display = label === fileNameFromPath(path) ? labels.get(path) ?? label : label
+  const link = <FilePathLink path={path} label={display} tooltip={tooltip ?? path} showIcon variant="code" className={className} wrap={wrap} openOptions={openOptions} />
   const triggerClassName = wrap ? "inline select-text" : "inline-flex max-w-full min-w-0 select-text align-middle"
   const focusable = exists && workspace ? undefined : 0
 

@@ -81,15 +81,13 @@ export function CanvasToolItem({
             {toolItemStatusLabel(block.name, running, t)}
           </span>
           {displayName ? (
-            <span data-tool-text className="min-w-0 truncate font-normal text-muted-foreground">
+            <span data-tool-text className="min-w-0 truncate font-medium text-foreground">
               {displayName}
             </span>
           ) : null}
           <ToolResultStatusIndicator status={status} />
           {canOpen ? (
-            <span className="shrink-0 text-muted-foreground/70">
-              {openLabel}
-            </span>
+            <span className="shrink-0 text-muted-foreground" aria-hidden>↗</span>
           ) : null}
         </motion.button>
       </TooltipHint>

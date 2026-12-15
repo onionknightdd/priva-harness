@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client"
 import i18next from "i18next"
 import { I18nextProvider, initReactI18next } from "react-i18next"
 
+import { captureReplyImage } from "../../../src/features/agent-message/reply-download"
 import { CodeBlock } from "../../../src/components/agents/code-block"
 import { MessageResponse } from "../../../src/components/ai-elements/message"
 import { TooltipProvider } from "../../../src/components/ui/tooltip"
@@ -133,6 +134,13 @@ async function runChecks() {
     check("vertically scrolled code keeps the last line above the horizontal scrollbar", horizontalBar("scrollable").getBoundingClientRect().top >= lines("scrollable").at(-1)!.getBoundingClientRect().bottom)
     check("both scrollbars remain inside the code block", horizontalBar("scrollable").getBoundingClientRect().bottom <= section("scrollable").getBoundingClientRect().bottom && section("scrollable").querySelector('[data-orientation="vertical"]')!.getBoundingClientRect().bottom <= viewport("scrollable").getBoundingClientRect().bottom)
 
+    const scrollable = viewport("scrollable")
+    const originalTop = scrollable.scrollTop
+    const fullHeight = scrollable.scrollHeight
+    const bitmap = await createImageBitmap(await captureReplyImage([section("scrollable")]))
+    check("image export expands every line and wraps long strings", bitmap.height >= fullHeight * 2 && bitmap.width <= (section("scrollable").clientWidth + 48) * 2 + 2)
+    bitmap.close()
+    check("export does not move the reader or change wrap state", scrollable.scrollTop === originalTop && !isWrapped("scrollable") && !document.querySelector("[data-reply-export]"))
     await click(wrapButton())
     await waitFor(() => viewport().scrollWidth <= viewport().clientWidth + 1)
     check("wrap fits URLs and unbroken strings inside the viewport", isWrapped() && lines()[1].getBoundingClientRect().height > unwrappedHeight)

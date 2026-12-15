@@ -30,14 +30,14 @@ export function AgentToolSummary({ agent, onOpen }: { agent: AgentToolView; onOp
     <Card className="flex min-w-0 flex-row items-start gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 shadow-none ring-0">
       <div data-tool-status={status} className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <span className="flex min-w-0 items-center gap-1.5 text-ui leading-5 text-muted-foreground">
+          <span className="flex min-w-0 items-center gap-1.5 text-ui font-medium leading-5 text-foreground">
             <ToolIcon kind="agent" />
             <span data-tool-text="" className="min-w-0 break-words">{agent.label}</span>
           </span>
           {agent.state === "failed" ? <ToolResultStatusIndicator status="error" />
             : agent.state !== "completed" ? <WorkflowStatusPill status={agent.state} /> : null}
         </div>
-        <div data-tool-text="" className="mt-1 flex flex-wrap gap-x-2 pl-5 text-xs text-muted-foreground">
+        <div data-tool-text="" className="mt-1 flex flex-wrap gap-x-2 pl-5 text-xs tabular-nums text-muted-foreground">
           {agent.type ? <span>{agent.type}</span> : null}
           {agent.tokens !== undefined ? <span><StableText pieces={tokenPieces(agent.tokens)} /></span> : null}
           {agent.durationMs !== undefined ? <span>{workflowDuration(agent.durationMs)}</span> : null}

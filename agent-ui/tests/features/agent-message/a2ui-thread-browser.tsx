@@ -7,7 +7,7 @@ import { AgentPreferencesProvider } from "@/features/settings/agent-preferences-
 import { HarnessProvider } from "@/features/sidebar/header/harness-context"
 import { ChatSessionProvider, useChatSessionActions, useChatThread } from "@/features/chat-session/chat-session-context"
 import { AgentMessageThread } from "@/features/agent-message/components/agent-message-thread"
-import { DashboardPluginSwitch } from "@/features/agent-message/components/dashboard-plugin-switch"
+import { ComposerAttachMenu } from "@/features/agent-message/components/composer-attach-menu"
 import { SessionViewProvider } from "@/features/agent-message/session-view-context"
 import { UiActionProvider } from "@/features/agent-message/ui-action-context"
 import { parseUiActionMessage } from "@/features/agent-message/ui-action"
@@ -103,7 +103,7 @@ export function FixtureThread() {
     : message.id === "request" ? { ...message, content: scenarios[scenario].request } : message), [threadMessages, phase, scenario])
   return <div className="@container/agent-message flex h-full min-h-0 flex-col bg-background text-foreground" data-fixture-ready={messagesStatus === "ready"} data-fixture-scenario={scenario}>
     <div className="flex items-center gap-3 border-b p-3 text-sm">
-      <DashboardPluginSwitch active={enabled} pending={pending} onChange={(next) => { setPending(true); setTimeout(() => { setEnabled(next); setPending(false) }, 250) }} />
+      <ComposerAttachMenu onFilesSelected={() => {}} dashboardEnabled={enabled} pluginChangePending={pending} onDashboardEnabledChange={(next) => { setPending(true); setTimeout(() => { setEnabled(next); setPending(false) }, 250) }} />
       <span>Agent dashboard · <span data-loaded-plugins>{JSON.stringify(enabled ? ["agent-dashboard"] : [])}</span></span>
     </div>
     <UiActionProvider onContinue={onContinue}><AgentMessageThread messages={messages} /></UiActionProvider>
@@ -172,14 +172,25 @@ async function runChecks() {
     const minimumCellWidth = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) * 6
     const cells = Array.from(table.querySelectorAll<HTMLElement>("th, td"))
     check("table columns preserve readable Chinese statuses", cells.every((cell) => cell.getBoundingClientRect().width >= minimumCellWidth - 1))
+    const description = table.querySelector<HTMLElement>("th[data-wide]")!
+    check("the description keeps a readable width", description.offsetWidth >= parseFloat(getComputedStyle(description).fontSize) * 15)
+    const tableViewport = table.querySelector<HTMLElement>(".a2ui-table-scroll")!
+    const savedWidth = tableViewport.clientWidth
+    const bitmap = await createImageBitmap(await captureReplyImage(replyElements(host)))
+    check("table export includes all columns and preserves the viewport", bitmap.width >= tableViewport.scrollWidth * 2 &&
+      tableViewport.clientWidth === savedWidth && !document.querySelector("[data-reply-export]"))
+    bitmap.close()
     check("source fences are hidden from the rendered answer", host.querySelector('[data-reply] pre') === null)
     check("Markdown export retains the exact embed and source", assistantReplyMarkdown(reply("table", "completed")) === answer("table", "completed"))
-    const toggle = host.querySelector<HTMLButtonElement>('[data-slot="dashboard-plugin-switch"] [role="switch"]')!
+    host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click()
+    await until(() => document.querySelector('[data-slot="dashboard-plugin-toggle"]') !== null, "Plugin menu missing")
+    const toggle = document.querySelector<HTMLElement>('[data-slot="dashboard-plugin-toggle"]')!
     const originalChecked = toggle.getAttribute("aria-checked")
     toggle.click()
     await nextFrame()
-    check("plugin toggle waits for acknowledgement", toggle.disabled && toggle.getAttribute("aria-checked") === originalChecked)
-    await until(() => !toggle.disabled && toggle.getAttribute("aria-checked") !== originalChecked, "Plugin toggle acknowledgement missing")
+    check("plugin toggle waits for acknowledgement", toggle.dataset.disabled === "true" && toggle.getAttribute("aria-checked") === originalChecked)
+    await until(() => toggle.dataset.disabled === "false" && toggle.getAttribute("aria-checked") !== originalChecked, "Plugin toggle acknowledgement missing")
+    toggle.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
     check("plugin toggle acknowledgement preserves historical dashboard", table.isConnected)
     changeScenario("sales")
     await until(() => host.querySelectorAll(".a2ui-stat").length === 4, "The dashboard did not render")
@@ -210,6 +221,12 @@ async function runChecks() {
     check("repair action keeps the failed embed origin", actions.at(-1)?.uiAction.embedId === "sales" && actions.at(-1)?.uiAction.action.name === "repair_dashboard")
     changeScenario("form")
     await until(() => !!host.querySelector('.a2ui-field input'), "Form did not render")
+    const fields = Array.from(host.querySelectorAll<HTMLElement>(".a2ui-column .a2ui-field"))
+    check("stacked fields size to their content without row flex bases", fields.length === 2 &&
+      fields.every(field => field.offsetHeight < 90) &&
+      Math.abs(fields[1].getBoundingClientRect().top - fields[0].getBoundingClientRect().bottom - 16) < 1)
+    const submit = host.querySelector<HTMLElement>(".a2ui-action")!
+    check("submit keeps a distinct 20px gap", Math.abs(submit.getBoundingClientRect().top - fields[1].getBoundingClientRect().bottom - 20) < 1)
     const input = host.querySelector<HTMLInputElement>('.a2ui-field input')!
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Updated Q3 plan")
     input.dispatchEvent(new Event("input", { bubbles: true }))
