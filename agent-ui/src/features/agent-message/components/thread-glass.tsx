@@ -4,7 +4,7 @@ import { AGENT_CHAT_HEADER_HEIGHT } from "../agent-chat-layout"
 
 const BAR_SELECTOR = '[data-slot="sticky-freeze"]'
 
-export function ThreadGlass() {
+export function ThreadGlass({ onPinnedQuestionChange }: { onPinnedQuestionChange?: (turnId: string | null) => void }) {
   const surfaceRef = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
@@ -17,10 +17,10 @@ export function ThreadGlass() {
     const visible = new Set<HTMLElement>()
     let frame = 0
     let disposed = false
+    let pinnedQuestion: string | null = null
     const clearClip = (bar: HTMLElement) => {
       const foreground = bar.firstElementChild as HTMLElement
       foreground.style.clipPath = ""
-      bar.removeAttribute("data-pinned")
     }
 
     const paint = () => {
@@ -29,6 +29,7 @@ export function ThreadGlass() {
       const viewportTop = viewport.getBoundingClientRect().top
       const viewportBottom = viewportTop + viewport.clientHeight
       let bottom = AGENT_CHAT_HEADER_HEIGHT
+      let question: string | null = null
       for (const bar of visible) {
         const bounds = bar.getBoundingClientRect()
         const foreground = bar.firstElementChild as HTMLElement
@@ -40,16 +41,23 @@ export function ThreadGlass() {
         const stickyTop = viewportTop + Number.parseFloat(bar.style.top)
         const stuck = bounds.top <= stickyTop + 0.5 && bounds.top < viewportBottom
         if (bar.dataset.question) {
-          const next = bar.closest('[data-slot="message-scroller-item"]')?.nextElementSibling
+          const turn = bar.closest<HTMLElement>("[data-user-message-turn]")
+          const next = turn?.nextElementSibling
           const nextVisible = next?.hasAttribute("data-user-message-turn") && next.getBoundingClientRect().top < viewportBottom
-          bar.toggleAttribute("data-pinned", stuck && !nextVisible)
           if (nextVisible) continue
+          if (stuck) question = turn?.dataset.userMessageTurn ?? null
         }
         if (stuck) {
           bottom = Math.max(bottom, bounds.bottom - viewportTop)
         }
       }
       surface.style.height = `${bottom}px`
+      // Keep the fixed-height slots, but mount rich references only for the
+      // pinned turn. Scrolling within it needs no React updates.
+      if (question !== pinnedQuestion) {
+        pinnedQuestion = question
+        onPinnedQuestionChange?.(question)
+      }
     }
     const schedulePaint = () => {
       if (!frame) frame = requestAnimationFrame(paint)
@@ -114,7 +122,7 @@ export function ThreadGlass() {
       resize.disconnect()
       observed.forEach(clearClip)
     }
-  }, [])
+  }, [onPinnedQuestionChange])
 
   return (
     <div aria-hidden className="pointer-events-none sticky top-0 z-[15] h-0">

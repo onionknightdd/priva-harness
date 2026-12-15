@@ -1180,8 +1180,13 @@ Vite :15173 -> node_modules/.vite-15173
 已分发的本轮，草稿和附件不变。编辑后继续把原提问文字追加到草稿，等待用户发送。
 上下文用量达到 70% 后在环旁显示百分比，90% 时使用警示色。
 
-原始提问留在正常文档流。提问滚出后，同一位置用 36px 高的单行摘要吸顶，
-点击可查看原文。下一轮进入视口后撤下旧摘要。运行状态吸附在摘要下方。
+原始提问留在正常文档流。提问滚出后，同一位置用 36px 高的单行摘要吸顶，超长省略。
+吸顶前后保持气泡底色和文字颜色，发送失败时沿用错误配色。摘要和原文弹层复用
+`MessageSelectionContent` 及 `UserMessageAttachments`，保留文件批注、选文引用、
+3D 与 OpenMotion 徽标。摘要中的图片附件显示为文件芯片，展开原文时可查看图片。
+点击正文或箭头切换原文弹层，文件链接可直接在 Workspace 中打开。首次打开时，
+待文件浏览器完成初始目录定位再处理文件请求，避免目录定位取消预览。
+只有当前吸顶的轮次挂载摘要内容。下一轮进入视口后撤下旧摘要。运行状态吸附在摘要下方。
 
 重新加载会话时，`ThreadGlass` 在消息挂载和滚动位置恢复后、首帧绘制前读取
 原生吸附位置，让玻璃与渐变遮罩同时出现。未吸附时，背景只覆盖 Header。
@@ -1191,9 +1196,10 @@ Vite :15173 -> node_modules/.vite-15173
 `bg-background/60` 和 `backdrop-blur-[20px]`（20px）。玻璃层各边均不画边框或阴影，
 原气泡尺寸不变，工作状态条紧接吸顶摘要的下沿。
 用户气泡保留 `user-message` 底色，毛玻璃覆盖聊天面板整行宽度，包含正文左右留白。
-滚动视口与 turn 使用全宽，`ThreadMessageColumn` 在背景内保留左 16px / 右 20px
-留白及居中的 `max-w-3xl` 阅读列。线程视口向外覆盖 `AgentMessage` 的水平内边距，
-正文与输入框的位置保持原样；Workspace 侧栏宽度变化时，背景随聊天面板一起缩放。
+滚动视口与 turn 使用全宽，线程视口向外覆盖 `AgentMessage` 的水平内边距。
+正文、吸顶条、Trace、回到底部按钮和输入框共用居中的 `max-w-3xl` 阅读列。
+桌面右侧 Workspace 停靠时，阅读列最小左边距为 24px，关闭后或手机上为 16px。
+最小右边距始终为 20px。宽度足够时维持原来的居中位置，背景始终覆盖聊天面板全宽。
 Header 与吸附消息共用 `ThreadGlass` 的一块背景，避免相邻的两层背景模糊在
 Header 下沿形成色差。滚动视口向上覆盖 35px Header，`StickyFreeze` 与跳转定位
 共用 `AGENT_CHAT_HEADER_HEIGHT` 偏移。未滚动时的正文起点和输入框位置保持原样，
@@ -4802,6 +4808,11 @@ Mermaid 浏览器回归：打开 `/tests/components/ai-elements/mermaid-browser.
 同时验证单行 / 多行 ChatComposer 聚焦前后边框和阴影一致，以及历史快照中的
 结构化问答逐题显示，不退回英文工具回执。
 相关数据和连接测试包含在下方 Agent message 的 `*.test.ts` 命令中。
+
+用户消息吸顶与 Workspace 边距回归打开
+`/tests/features/agent-message/interaction-browser.html?pinned`，点击 **Run pinned question checks**。
+使用 1150px 桌面和 390px 手机视口，追加 `&zh&dark&reduced-motion` 切换中文、深色与减少动态效果。
+检查吸顶前后配色、单行高度、引用与附件、原文展开、返回原消息、桌面首次点击文件预览和分栏对齐。
 
 吸附遮罩时序回归入口为 `/tests/features/agent-message/sticky-freeze.html`，点击
 **Run sticky freeze checks**。检查函数 `runStickyFreezeChecks` 使用真实 React 提交，

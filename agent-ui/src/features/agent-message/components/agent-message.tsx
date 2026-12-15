@@ -11,6 +11,7 @@ import {
 } from "motion/react"
 import { useTranslation } from "react-i18next"
 
+import { useSidebar } from "@/components/ui/sidebar"
 import { useActiveSession, useChatSessionActions } from "@/features/chat-session"
 import type { SlashCommand } from "@/lib/api/slash-commands"
 import { cn } from "@/lib/utils"
@@ -137,6 +138,7 @@ export function AgentMessage({
   const { activeSession, conversationKey, forkError, runCwd, runSessionId } = useActiveSession()
   const { setDraftCwd } = useChatSessionActions()
   const workspaceFiles = useOptionalWorkspaceFiles()
+  const { isMobile, open } = useSidebar()
   const { setView, history, details } = useSessionView()
   const isEmpty = messages.length === 0 && activeSession === null
   const showDetails = !isEmpty && details.available
@@ -268,6 +270,7 @@ export function AgentMessage({
     )}
     <section
       ref={sectionRef}
+      data-workspace-docked={open && !isMobile ? "" : undefined}
       data-details-inline={inlineDetails || undefined}
       data-details-instant={details.instant || undefined}
       aria-label={t("agentMessage.contentLabel")}

@@ -9,6 +9,7 @@ import "../../../src/index.css"
 import { installProjectDirectoryFixtures } from "../project-directory/project-directory-fixtures"
 import { fillComposerInput } from "../../helpers/composer-input"
 import type { InteractionRequest } from "../../../src/features/agent-message/interaction-data"
+import { serializeMessageSelections } from "../../../src/features/agent-message/message-select-action"
 
 const options = new URLSearchParams(location.search)
 await i18n.changeLanguage(options.has("zh") ? "zh-CN" : "en")
@@ -200,7 +201,84 @@ async function runChecks() {
     document.getElementById("run")!.setAttribute("data-result", "passed")
   } catch (error) { results.textContent += `\nFAIL ${error instanceof Error ? error.stack : String(error)}`; document.getElementById("run")!.setAttribute("data-result", "failed") }
 }
-document.getElementById("run")!.onclick = () => { void runChecks() }
+
+async function checkPinnedQuestion() {
+  const check = (condition: boolean, message: string) => { if (!condition) throw new Error(message) }
+  await start()
+  const path = "/workspace/work/existing/notes.txt"
+  const content = serializeMessageSelections([
+    { type: "file_annotation", annotation: { kind: "text", filePath: path, lineNum: "L1", selectedText: "Attachment" } },
+    { type: "selection", selection: { messageRole: "assistant", selectedText: "Quoted text" } },
+    { type: "design_selection", project: { projectId: crypto.randomUUID(), versionId: crypto.randomUUID(), revision: 1,
+      title: "Camera", label: "Lens", sourceId: crypto.randomUUID(), previewDigest: "a".repeat(64) } },
+    { type: "motion_project", project: { projectId: crypto.randomUUID(), title: "Clip", directory: "/workspace/work/existing" } },
+    { type: "text", text: " Compare these references.\n" + "Long question ".repeat(25) + "last line" },
+  ])
+  const base = { createdAt: new Date(0).toISOString(), status: "complete" }
+  await frame({ type: "session.snapshot", tasks: [], messages: [
+    { ...base, id: "rich", role: "user", content, attachments: [{ path, name: "notes.txt", mimeType: "text/plain", size: 12 }] },
+    { ...base, id: "answer", role: "assistant", content: "Reply paragraph.\n\n".repeat(65) },
+  ] })
+  const viewport = host.querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')!
+  const scroll = async (top: number) => {
+    await act(async () => {
+      viewport.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -1 }))
+      viewport.scrollTop = top
+    })
+    await settle()
+  }
+  await scroll(0)
+  const bubble = host.querySelector<HTMLElement>('[data-user-message-turn="rich"] [data-user-message-bubble]')!
+  const pin = () => host.querySelector<HTMLElement>("[data-pinned-question]")
+  check(!!bubble && !pin(), "A visible question should have only its original bubble")
+  await scroll(450)
+  const summary = pin()!
+  check(!!summary && summary.offsetHeight === 36 && summary.scrollHeight === 36, "A long question must pin in a single row")
+  const original = getComputedStyle(bubble), pinned = getComputedStyle(summary)
+  check(pinned.backgroundColor === original.backgroundColor && pinned.color === original.color, "Pinned bubble changed color")
+  const references = ["[role=listitem]", "[data-file-annotation]", "[data-message-selection-quote]", "[data-motion-project-reference]", "[data-design-selection]"]
+  const rich = (node: HTMLElement) => references.every(selector => node.querySelector(selector)) &&
+    !/file_annotation|message_select_action|\[OpenMotion\]|\[3D Creativity\]/.test(node.textContent!)
+  check(rich(bubble) && rich(summary), "Pinned references were lost")
+  const expand = summary.querySelector<HTMLButtonElement>("button[aria-haspopup]")!
+  await click(expand)
+  const popup = document.querySelector<HTMLElement>('[data-slot="popover-content"]')!
+  check(rich(popup) && popup.textContent!.includes("last line"), "Expanded question lost references or text")
+  await click(expand)
+  const chat = viewport.closest("section")!
+  const left = (node: Element) => node.getBoundingClientRect().left - chat.getBoundingClientRect().left
+  const reply = host.querySelector<HTMLElement>("[data-reply-scope]")!
+  const form = chat.querySelector("form")!
+  check(left(reply) === left(form) && left(reply) >= 16, "Original gutters differ")
+  if (innerWidth >= 768) {
+    await click(summary.querySelector<HTMLElement>('[role=listitem] [role=button]')!)
+    const previewed = () => fixtures.requests.some(url => url.includes("/files/preview") && decodeURIComponent(url).includes(path))
+    const deadline = performance.now() + 5000
+    while (!previewed() && performance.now() < deadline) await settle(50)
+    check(!document.querySelector('[data-slot="popover-content"]') && previewed(), "Attachment did not open directly in Workspace")
+    await settle()
+    check(left(reply) === left(form) && left(reply) >= 24, "Docked transcript and composer should share the larger gutter")
+    if (reply.clientWidth < 768) check(left(reply) === 24, "A narrow docked chat needs a 24px gutter")
+  } else {
+    check(left(reply) === 16, "Mobile gutter changed")
+  }
+  check(viewport.scrollWidth === viewport.clientWidth, "Pinned question overflowed the transcript")
+  await scroll(0)
+  check(!pin(), "Returning to the original bubble must release the summary")
+}
+
+const run = document.getElementById("run")!
+if (options.has("pinned")) {
+  run.textContent = "Run pinned question checks"
+  run.onclick = async () => {
+    run.setAttribute("disabled", "")
+    try {
+      await checkPinnedQuestion()
+      results.textContent = "PASS pinned question checks"
+    } catch (error) { results.textContent = `FAIL ${error instanceof Error ? error.stack : String(error)}` }
+    finally { run.removeAttribute("disabled") }
+  }
+} else run.onclick = () => { void runChecks() }
 document.getElementById("question")!.onclick = () => { void (async () => { await start(); for (const request of [...currentRequests]) await resolve(request, "deny"); await show(question()) })() }
 document.getElementById("tool")!.onclick = () => { void (async () => { await start(); for (const request of [...currentRequests]) await resolve(request, "deny"); await show(tool()) })() }
 document.getElementById("answered")!.onclick = () => { void (async () => {

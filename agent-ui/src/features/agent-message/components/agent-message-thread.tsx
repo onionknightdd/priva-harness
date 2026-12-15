@@ -17,9 +17,6 @@ import {
   motion,
   useReducedMotionConfig,
 } from "motion/react"
-import { ChevronDownIcon } from "lucide-react"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Button } from "@/components/ui/button"
 import { flushSync } from "react-dom"
 import { useTranslation } from "react-i18next"
 
@@ -61,13 +58,14 @@ import {
   turnStickyParts,
   type ThreadTurn,
 } from "../thread-turns"
-import { isUserMessageBubble, scrollUserMessageTurnIntoView, userRailLabel, userMessageRailEntries, type UserMessageRailEntry } from "../user-message-rail"
+import { scrollUserMessageTurnIntoView, userMessageRailEntries, type UserMessageRailEntry } from "../user-message-rail"
 import { AgentMessageItem } from "./agent-message-item"
 import { FollowLatestMessage } from "./follow-latest-message"
 import { UserMessageRail } from "./user-message-rail"
 import { MessageSelectionActions } from "./message-selection-actions"
 import { StickyFreeze } from "./sticky-freeze"
 import { ThreadGlass } from "./thread-glass"
+import { PinnedUserMessage } from "./user-message-content"
 import { TaskPlanPopover } from "./task-plan-popover"
 import type { TaskPlan } from "../task-plan"
 import { WorkingStatusLine } from "./working-status-line"
@@ -136,6 +134,7 @@ export function AgentMessageThread({
   )
   const releaseFollowRef = useRef<(() => void) | null>(null)
   const threadRowRef = useRef<HTMLDivElement>(null)
+  const [pinnedTurn, setPinnedTurn] = useState<string | null>(null)
 
   // Long transcripts mount in slices; see thread-turns.ts. The window is
   // derived during render so a bulk arrival and its first slice commit together.
@@ -260,7 +259,7 @@ export function AgentMessageThread({
         <MotionConfig transition={motionTransition}>
           <LayoutGroup inherit={false}>
             <MotionScrollerViewport layoutScroll style={{ scrollPaddingTop: AGENT_CHAT_HEADER_HEIGHT }}>
-              <ThreadGlass />
+              <ThreadGlass onPinnedQuestionChange={setPinnedTurn} />
               <MessageScrollerContent
                 className="w-full gap-6"
                 style={{ paddingTop: `calc(${AGENT_CHAT_HEADER_HEIGHT}px + var(--spacing) * 6)` }}
@@ -281,6 +280,7 @@ export function AgentMessageThread({
                     <ThreadTurnItem
                       key={turn.id}
                       isLast={index === turns.length - 1}
+                      pinned={turn.id === pinnedTurn}
                       renderMessage={renderMessage}
                       turn={turn}
                       waiting={waiting}
@@ -324,40 +324,15 @@ function ThreadMessageColumn({ children }: { children: ReactNode }) {
 
 const PINNED_QUESTION_HEIGHT = 36
 
-function PinnedQuestion({ message, working }: { message: AgentThreadMessage; working: boolean }) {
-  const { t } = useTranslation()
-  const label = userRailLabel(message.content, message.attachments)
-  return (
-    // Overlap the bottom of the original bubble without adding to the turn height.
-    <StickyFreeze top={AGENT_CHAT_HEADER_HEIGHT} question
-      className={cn("group/question pointer-events-none", working ? "-mt-11" : "-mt-[60px]")}>
-      <ThreadMessageColumn>
-        <div data-pinned-question className="invisible flex h-9 justify-end group-data-pinned/question:visible">
-          <Popover>
-            <PopoverTrigger render={
-              <Button variant="secondary" size="sm" className="pointer-events-auto max-w-full rounded-2xl font-normal"
-                aria-label={t("agentMessage.activity.expand")} />
-            }>
-              <span className="truncate">{label}</span>
-              <ChevronDownIcon className="size-3.5 shrink-0" />
-            </PopoverTrigger>
-            <PopoverContent align="end" className="max-h-[45dvh] w-96 max-w-[85vw] overflow-auto text-sm leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">
-              {message.content || label}
-            </PopoverContent>
-          </Popover>
-        </div>
-      </ThreadMessageColumn>
-    </StickyFreeze>
-  )
-}
-
 const ThreadTurnItem = memo(function ThreadTurnItem({
   isLast,
+  pinned,
   waiting,
   renderMessage,
   turn,
 }: {
   isLast: boolean
+  pinned: boolean
   waiting?: "question" | "tool"
   renderMessage: (
     message: AgentThreadMessage,
@@ -374,23 +349,26 @@ const ThreadTurnItem = memo(function ThreadTurnItem({
       layout="position"
       layoutDependency={false}
       messageId={turn.id}
-      data-user-message-turn={user && isUserMessageBubble(user) ? turn.id : undefined}
+      data-user-message-turn={user ? turn.id : undefined}
       className={cn(
         "flex flex-col overflow-visible",
         working ? "gap-2" : "gap-6",
         (isLast || freezeTurn) && "[content-visibility:visible]"
       )}
     >
-      {turn.user && !user ? (
+      {turn.user ? (
         <div className={working ? "mt-2" : "mt-6"}>
           {renderMessage(turn.user)}
         </div>
       ) : null}
       {user ? (
-        <>
-          <div className={working ? "mt-2" : "mt-6"}>{renderMessage(user)}</div>
-          <PinnedQuestion message={user} working={Boolean(working)} />
-        </>
+        // Overlap the original bubble by the slot height plus the turn gap.
+        <StickyFreeze top={AGENT_CHAT_HEADER_HEIGHT} question
+          className={cn("pointer-events-none h-9", working ? "-mt-11" : "-mt-[60px]")}>
+          {pinned && <ThreadMessageColumn>
+            <PinnedUserMessage content={user.content} attachments={user.attachments} isError={user.status === "error"} />
+          </ThreadMessageColumn>}
+        </StickyFreeze>
       ) : null}
       {working ? (
         <StickyFreeze

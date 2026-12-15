@@ -1,11 +1,13 @@
-import { useId, useLayoutEffect, useRef, useState } from "react"
+import { memo, useId, useLayoutEffect, useRef, useState } from "react"
 import { ChevronDownIcon } from "lucide-react"
 import { motion, useReducedMotionConfig } from "motion/react"
 import { useTranslation } from "react-i18next"
 
 import { MessageContent } from "@/components/ai-elements/message"
 import { Button } from "@/components/ui/button"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { EASE_OUT } from "@/lib/ease"
+import { focusRing } from "@/lib/surfaces"
 import { cn } from "@/lib/utils"
 
 import type { MessageAttachment } from "../message-attachment"
@@ -24,11 +26,41 @@ type ContentSize = {
   overflows: boolean
 }
 
-export function UserMessageContent({ content, attachments, isError = false }: {
+type UserMessageProps = {
   content: string
   attachments?: MessageAttachment[]
   isError?: boolean
-}) {
+}
+
+export const PinnedUserMessage = memo(function PinnedUserMessage({ content, attachments, isError }: UserMessageProps) {
+  const { t } = useTranslation()
+  const summaryId = useId()
+  return (
+    <Popover>
+      <div data-pinned-question className={cn(
+        "pointer-events-auto relative ml-auto flex h-9 w-fit max-w-full items-center rounded-lg pr-8 pl-3 text-ui",
+        isError ? "bg-message-error text-message-error-foreground" : "bg-user-message text-foreground"
+      )}>
+        {/* Text clicks reach the underlying trigger. References are siblings
+            with their own hit targets, focus, tooltips and context menus. */}
+        <PopoverTrigger aria-label={t("agentMessage.activity.expand")} aria-describedby={summaryId}
+          className={cn("group/expand absolute inset-0 flex cursor-pointer items-center justify-end rounded-[inherit] pr-2.5", focusRing)}>
+          <ChevronDownIcon className="size-3.5 transition-transform duration-150 group-aria-expanded/expand:rotate-180 motion-reduce:transition-none" />
+        </PopoverTrigger>
+        <div id={summaryId} className="pointer-events-none relative truncate *:pointer-events-auto [&_span]:whitespace-nowrap">
+          {attachments?.length ? <UserMessageAttachments attachments={attachments} compact /> : null}
+          <MessageSelectionContent content={content} />
+        </div>
+      </div>
+      <PopoverContent align="end" className="max-h-[45dvh] w-96 max-w-[85vw] gap-2 overflow-auto text-sm leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">
+        {attachments?.length ? <UserMessageAttachments attachments={attachments} /> : null}
+        {content && <div><MessageSelectionContent content={content} /></div>}
+      </PopoverContent>
+    </Popover>
+  )
+})
+
+export function UserMessageContent({ content, attachments, isError = false }: UserMessageProps) {
   const { t } = useTranslation()
   const id = useId()
   const reduceMotion = Boolean(useReducedMotionConfig())

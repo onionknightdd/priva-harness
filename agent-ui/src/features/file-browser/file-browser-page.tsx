@@ -161,10 +161,11 @@ export function FileBrowserPage({
     setPreviewMode(mode ? { path, mode } : undefined)
   })
 
+  // On first open the default directory would supersede a link clicked in
+  // chat. Finish that initial navigation before consuming the file request.
+  const initializingDirectory = Boolean(initialDirectory && !initializedDirectory && !browser.initialError)
   React.useEffect(() => {
-    if (!compact) {
-      return
-    }
+    if (!compact || initializingDirectory) return
 
     const path = workspaceFiles?.pendingFilePath
     if (!path) {
@@ -177,6 +178,7 @@ export function FileBrowserPage({
     })
   }, [
     compact,
+    initializingDirectory,
     openPath,
     workspaceFiles?.fileOpenNonce,
     workspaceFiles?.pendingFilePath,
