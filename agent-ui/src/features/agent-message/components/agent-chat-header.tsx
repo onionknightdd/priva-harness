@@ -251,28 +251,18 @@ export function AgentChatHeader() {
     void rename(activeSession.sessionId, nextTitle)
   }
 
-  // A draft keeps the view toggle visible, with Terminal disabled until the
-  // first Chat message starts the session.
-  if (!activeSession) {
-    return (
-      <div ref={headerRef} className={headerClass}>
-        <SessionViewToggle className="ml-auto" />
-      </div>
-    )
-  }
-
   const label = t("agentMessage.details.title")
   const toggle = (
     <Button type="button" variant="ghost" size="icon-sm" aria-label={label}
       aria-expanded={details.open}
       className="h-[26px] w-7 rounded-md aria-expanded:bg-tabs-background"
-      onClick={details.mode === "inline" ? () => details.setOpen(!details.open) : undefined}>
+      onClick={details.mode === "inline" ? (event) => details.setOpen(!details.open, event.detail === 0) : undefined}>
       <SquareMenuIcon aria-hidden="true" />
     </Button>
   )
   return (
     <div ref={headerRef} className={headerClass}>
-      {editing && activeSession ? (
+      {!activeSession ? null : editing ? (
         <motion.div
           className="grid w-fit max-w-full min-w-0 items-center"
           initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.98 }}
@@ -317,15 +307,8 @@ export function AgentChatHeader() {
             <h1
               ref={titleRef}
               aria-label={title}
-              className={cn(
-                "relative w-fit max-w-[160px] min-w-0 truncate text-sm font-medium",
-                activeSession && "cursor-text"
-              )}
+              className="relative w-fit max-w-[160px] min-w-0 cursor-text truncate text-sm font-medium"
               onDoubleClick={() => {
-                if (!activeSession) {
-                  return
-                }
-
                 skipBlurCommitRef.current = false
                 setDraft(title)
                 setEditing(true)
@@ -339,9 +322,9 @@ export function AgentChatHeader() {
           </TooltipHint>
         </div>
       )}
-      {activeSession && !editing ? (
+      {!editing && (activeSession || (details.available && details.mode === "sheet")) ? (
         <div className="flex shrink-0 items-center">
-          {isMobile || compact ? null : (
+          {!activeSession || isMobile || compact ? null : (
             <SessionIdCopyButton sessionId={activeSession.sessionId} />
           )}
           <DropdownMenu onOpenChange={(open) => {
@@ -392,24 +375,24 @@ export function AgentChatHeader() {
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
               )}
-              {isMobile || compact ? (
+              {activeSession && (isMobile || compact) ? (
                 <>
                   <SessionIdCopyMenuItem sessionId={activeSession.sessionId} />
                   <DropdownMenuSeparator />
                 </>
               ) : null}
-              <SessionMenuItems session={activeSession} />
+              {activeSession && <SessionMenuItems session={activeSession} />}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
       ) : null}
       <div className="ml-auto flex shrink-0 items-center gap-2">
-        {details.mode !== "sheet" && (
+        {details.available && details.mode !== "sheet" && (
           <TooltipHint content={label}>
             {details.mode === "inline" ? toggle : <PopoverTrigger handle={details.handle} render={toggle} />}
           </TooltipHint>
         )}
-        {!compact && <SessionViewToggle />}
+        {(!details.available || !compact) && <SessionViewToggle />}
       </div>
     </div>
   )

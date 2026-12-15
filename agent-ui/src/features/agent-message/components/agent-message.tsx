@@ -6,6 +6,7 @@ import type { ComposerAttachment } from "../composer-attachments"
 import {
   AnimatePresence,
   motion,
+  MotionConfig,
   useReducedMotion,
 } from "motion/react"
 import { useTranslation } from "react-i18next"
@@ -133,15 +134,17 @@ export function AgentMessage({
   const wasHidden = useRef(hidden)
   const composerShellRef = useRef<HTMLDivElement>(null)
   const composerEditorRef = useRef<ComposerEditorHandle>(null)
-  const { activeSession, forkError, runCwd, runSessionId } = useActiveSession()
+  const { activeSession, conversationKey, forkError, runCwd, runSessionId } = useActiveSession()
   const { setDraftCwd } = useChatSessionActions()
   const workspaceFiles = useOptionalWorkspaceFiles()
   const { setView, history, details } = useSessionView()
-  const inlineDetails = activeSession && details.open && details.mode === "inline"
+  const isEmpty = messages.length === 0 && activeSession === null
+  const showDetails = !isEmpty && details.available
+  const inlineDetails = showDetails && details.open && details.mode === "inline"
   const plan = useMemo(() => foldThreadTaskPlan(messages), [messages])
   const git = useProjectGitStatus({
-    cwd: runCwd, sessionId: runSessionId, isStreaming,
-    enabled: !hidden || details.open, summary: details.open,
+    cwd: runCwd, conversationKey, isStreaming,
+    enabled: !hidden || (showDetails && details.open), summary: showDetails && details.open,
   })
   const shouldReduceMotion = Boolean(useReducedMotion())
   useLayoutEffect(() => {
@@ -164,7 +167,6 @@ export function AgentMessage({
     }
     hadInteraction.current = Boolean(pending)
   }, [pending])
-  const isEmpty = messages.length === 0 && activeSession === null
   // Every inline file reference subscribes to the selection action, so keep
   // its identity stable while the draft and connection state change.
   const selectionContext = useRef({ draft, onDraftChange })
@@ -259,10 +261,15 @@ export function AgentMessage({
 
   return (
     <>
-    {activeSession && <SessionDetails key={activeSession.sessionId} plan={plan} git={git} modelReference={modelReference} />}
+    {showDetails && (
+      <MotionConfig reducedMotion="user">
+        <SessionDetails key={conversationKey} plan={plan} git={git} modelReference={modelReference} />
+      </MotionConfig>
+    )}
     <section
       ref={sectionRef}
       data-details-inline={inlineDetails || undefined}
+      data-details-instant={details.instant || undefined}
       aria-label={t("agentMessage.contentLabel")}
       className={cn("group/session @container/agent-message flex min-h-0 flex-1 flex-col overflow-hidden pr-5 pb-4 pl-4", hidden && "hidden")}
       style={{ marginTop: -AGENT_CHAT_HEADER_HEIGHT, paddingTop: AGENT_CHAT_HEADER_HEIGHT }}

@@ -3705,11 +3705,15 @@ Diff -> inline or split rows -> measured chunks -> visible chunks + overscan
 ### 会话详情
 
 2026-12-15 · [会话详情](../agent-ui/src/features/agent-message/components/session-details.tsx)
-使用顶栏 `SquareMenu` 图标。会话获得 ID 后才显示入口。宽屏聊天中，工作区关闭且可用宽度
-达到 72.5rem 时，右上角默认常驻 17.5rem 宽的卡片。按会话记住本次页面内的收起偏好。
-正文、跟随按钮和输入框保持同一中心线，留足右侧空间后保持居中。
+使用顶栏 `SquareMenu` 图标。空白页和未发送的草稿都隐藏入口。首次发送后立即可用。
+仅在工作区关闭且聊天可用宽度达到 72.5rem 时，右上角自动展开 17.5rem 宽的卡片。
+草稿和绑定后的会话共用 `conversationKey`，收到 ID 时保留当前开合状态和已加载的 Git 摘要。
+按会话记住本次页面内的收起偏好。正文、跟随按钮和输入框保持同一中心线。
 
 ```text
+空白页 -> 首次发送 +-> 宽屏聊天 -> 自动展开 --+
+                   +-> 窄屏手机 -> 手动打开 --+-> 收到会话 ID -> 保留开合状态
+
 [会话标题] [更多]              [详情] [聊天 | 终端] [工作区]
                               +------------------------------+
        消息和输入框           | priva-harness          [文件] |
@@ -3727,14 +3731,19 @@ Diff -> inline or split rows -> measured chunks -> visible chunks + overscan
 
 - 文件夹定位到当前工作目录，后台任务打开本会话列表，变更行打开工作区的 Git 变更列表。
   工作区保留文件标签。切换会话、切换布局或打开工作区入口时关闭临时弹层。
-- 常驻时在卡内展开任务清单，收起后恢复原任务浮钮。任务和 Git 分组按数据显隐。
-  指标使用等宽数字和 `TextCascade`。状态错误可重试，部分统计用星号说明。
+- 常驻卡片从右上方淡入并轻微放大，展开 180ms，收起 125ms。正文与输入框同步平移。
+  收起期间禁用卡片交互，允许再次点击顶栏反向展开。键盘切换常驻卡片时立即生效。
+- 常驻时在卡内展开任务清单，收起后恢复原任务浮钮。任务和 Git 分组随数据淡入淡出，
+  其余行平移让位。用 `ActionSwapText` 切换标题，`StableText` 和 `TextCascade` 滚动变化的
+  数值，保留正负号、单位和未变化的数字。系统启用减少动态效果时直接更新。
+  状态错误可重试，部分统计用星号说明。
 - 文件数和增删行数覆盖整个工作树。统计口径和刷新时机见
   [Git 状态](architecture/project-git-status.md#会话详情的工作树摘要)，
   设计依据见 [T3 Code 对照](research/t3code-session-details.md)。
 - 从仓库根目录运行以下回归测试。开发服务器的
   `/tests/features/project-directory/project-directory-browser.html?zh` 中点击
-  **Run project directory checks**，验证会话绑定、项目目录、分支、文件数和增删行数。
+  **Run project directory checks**，分别在宽屏、窄屏和减少动态效果下验证首次发送、会话绑定、
+  快速开合、后台任务插入、项目目录、分支、文件数和增删行数。
 
 ```sh
 ./services/agent-runner/ts/node_modules/.bin/tsx --tsconfig agent-ui/tsconfig.app.json --test agent-ui/tests/features/git/*.test.ts agent-ui/tests/features/git/*.test.tsx agent-ui/tests/features/file-browser/*.test.ts agent-ui/tests/features/file-browser/*.test.tsx agent-ui/tests/features/agent-message/session-git-indicator.test.tsx agent-ui/tests/features/agent-message/session-view-context.test.tsx agent-ui/tests/features/agent-message/session-view.test.ts agent-ui/tests/features/agent-message/task-plan.test.ts agent-ui/tests/features/workspace/*.test.tsx

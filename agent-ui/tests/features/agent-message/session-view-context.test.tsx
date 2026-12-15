@@ -129,6 +129,51 @@ test("Pi exposes the same Chat / Terminal switch after a session is created", as
   } finally { await view.close() }
 })
 
+test("the first send opens inline details before binding and the ID preserves a manual close", async () => {
+  const view = await mount({ chatKey: "1", sessionId: null })
+  const details = () => view.value().details
+  try {
+    await act(async () => details().setLayout("inline"))
+    await act(async () => details().setOpen(true))
+    assert.equal(details().available, false)
+    assert.equal(details().open, false)
+    await act(async () => details().start())
+    assert.equal(details().open, true)
+    assert.equal(view.value().canOpenTerminal, false)
+    await act(async () => details().setOpen(false))
+    await act(async () => details().start())
+    assert.equal(details().open, false)
+    await view.update({ chatKey: "1", sessionId: "started" })
+    assert.equal(details().open, false)
+    await view.update({ chatKey: "2", sessionId: null })
+    assert.equal(details().available, false)
+    await act(async () => details().start())
+    assert.equal(details().open, true)
+    await view.update({ chatKey: "3", sessionId: null })
+    assert.equal(details().open, false)
+    await view.update({ chatKey: "4", sessionId: "started" })
+    assert.equal(details().open, false)
+  } finally { await view.close() }
+})
+
+test("starting a conversation leaves narrow and mobile overlays closed", async () => {
+  for (const mode of ["popover", "sheet"] as const) {
+    const view = await mount({ chatKey: "1", sessionId: null })
+    const details = () => view.value().details
+    try {
+      await act(async () => details().setLayout(mode))
+      await act(async () => details().start())
+      assert.equal(details().open, false)
+      await view.update({ chatKey: "1", sessionId: "started" })
+      assert.equal(details().open, false)
+      await act(async () => details().setOpen(true))
+      assert.equal(details().open, true)
+      await view.update({ chatKey: "2", sessionId: null })
+      assert.equal(details().open, false)
+    } finally { await view.close() }
+  }
+})
+
 test("session details remember wide layout choices and close overlays across conversations and views", async () => {
   const view = await mount({ chatKey: "1", sessionId: null })
   const details = () => view.value().details

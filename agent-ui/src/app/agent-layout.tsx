@@ -96,7 +96,7 @@ export function AgentLayout({
 }) {
   const { setOpenMobile } = useSidebar()
   const { t } = useTranslation()
-  const { activeSession, runSessionId } = useActiveSession()
+  const { activeSession, runSessionId, conversationKey } = useActiveSession()
   const viewedSessionId = activeSession?.sessionId ?? runSessionId
   const isFileBrowser = activeView === "file-browser"
   const isResource = activeView === "skills" || activeView === "mcp"
@@ -113,7 +113,7 @@ export function AgentLayout({
         : null
 
   return (
-    <SessionViewProvider chatKey={String(agentMessageSessionKey)} sessionId={viewedSessionId}>
+    <SessionViewProvider chatKey={String(conversationKey)} sessionId={viewedSessionId}>
     <WorkspaceShell workspaceEnabled={workspaceEnabled} onShowChat={onShowChat}>
       <header
         data-slot={isChat ? "agent-chat-header" : undefined}

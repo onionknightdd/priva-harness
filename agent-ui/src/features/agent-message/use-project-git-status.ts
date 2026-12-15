@@ -5,7 +5,7 @@ import { readGitStatus, type GitStatus } from "@/lib/api/git-status"
 
 export type ProjectGitStatusOptions = {
   cwd: string
-  sessionId: string | null
+  conversationKey: number
   isStreaming: boolean
   enabled?: boolean
   summary?: boolean
@@ -13,12 +13,13 @@ export type ProjectGitStatusOptions = {
 
 type State = {
   cwd: string
-  sessionId: string | null
-  status: GitStatus | GitSummary | null
+  conversationKey: number
+  status: GitStatus | null
+  summary: GitSummary | null
   error: string | null
 }
 
-export function useProjectGitStatus({ cwd, sessionId, isStreaming, enabled = true, summary = false }: ProjectGitStatusOptions) {
+export function useProjectGitStatus({ cwd, conversationKey, isStreaming, enabled = true, summary = false }: ProjectGitStatusOptions) {
   const [state, setState] = useState<State | null>(null)
   const [revision, setRevision] = useState(0)
   const rootRef = useRef<{ cwd: string; root: string | null } | null>(null)
@@ -35,14 +36,23 @@ export function useProjectGitStatus({ cwd, sessionId, isStreaming, enabled = tru
       controller = request
       const read = summary ? readGitSummary : readGitStatus
       void read(cwd, request.signal).then(
-        (status) => {
+        (status: GitStatus | GitSummary) => {
           if (!request.signal.aborted) {
             rootRef.current = { cwd, root: status.root }
-            setState({ cwd, sessionId, status, error: null })
+            setState((previous) => {
+              // Keep the current numbers through an overlay's exit and re-open.
+              // The next full read refreshes them in place, without a loading flash.
+              const last = previous?.cwd === cwd && previous.conversationKey === conversationKey ? previous.summary : null
+              const sameHead = last && last.root === status.root && last.branch === status.branch && last.commit === status.commit
+              return {
+                cwd, conversationKey, status, error: null,
+                summary: "files" in status ? status : sameHead ? last : null,
+              }
+            })
           }
         },
         (error: unknown) => {
-          if (!request.signal.aborted) setState({ cwd, sessionId, status: null, error: error instanceof Error ? error.message : String(error) })
+          if (!request.signal.aborted) setState({ cwd, conversationKey, status: null, summary: null, error: error instanceof Error ? error.message : String(error) })
         }
       )
     }
@@ -61,13 +71,13 @@ export function useProjectGitStatus({ cwd, sessionId, isStreaming, enabled = tru
       window.removeEventListener(GIT_UPDATED_EVENT, gitUpdated)
       document.removeEventListener("visibilitychange", refresh)
     }
-  }, [cwd, sessionId, isStreaming, enabled, revision, summary])
+  }, [cwd, conversationKey, isStreaming, enabled, revision, summary])
 
   useEffect(() => {
     const previous = previousScopeRef.current
-    previousScopeRef.current = { cwd, sessionId, isStreaming, enabled }
+    previousScopeRef.current = { cwd, conversationKey, isStreaming, enabled }
     if (!enabled || !cwd || !previous) return
-    if (previous.cwd === cwd && previous.sessionId === sessionId && previous.isStreaming === isStreaming && previous.enabled === enabled) return
+    if (previous.cwd === cwd && previous.conversationKey === conversationKey && previous.isStreaming === isStreaming && previous.enabled === enabled) return
     // Agent runs can change files or branches outside the Git panel. Notify the
     // other views only on lifecycle transitions, never in response to a read.
     notifyingRef.current = true
@@ -76,13 +86,13 @@ export function useProjectGitStatus({ cwd, sessionId, isStreaming, enabled = tru
     } finally {
       notifyingRef.current = false
     }
-  }, [cwd, sessionId, isStreaming, enabled])
+  }, [cwd, conversationKey, isStreaming, enabled])
 
   // Do not show the previous project's branch while the next request loads.
-  const current = enabled && state?.cwd === cwd && state.sessionId === sessionId ? state : null
+  const current = enabled && state?.cwd === cwd && state.conversationKey === conversationKey ? state : null
   return {
     status: current?.status ?? null,
-    summary: summary && current?.status && "files" in current.status ? current.status : null,
+    summary: current?.summary ?? null,
     error: current?.error ?? null,
     retry: () => setRevision((value) => value + 1),
   }

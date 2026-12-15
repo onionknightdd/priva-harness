@@ -37,7 +37,7 @@ export function SessionViewProvider({
   children,
 }: SessionViewIdentity & { children: React.ReactNode }) {
   const [state, setState] = React.useState<SessionViewState>(initialSessionViewState)
-  const details = useSessionDetails(sessionId, state.view)
+  const details = useSessionDetails({ chatKey, sessionId }, state.view)
   const history = React.useRef<QuestionHistory | null>(null)
   const reboundSession = React.useRef<string | null>(null)
   // Derived-from-props reset during render (React's "information from previous

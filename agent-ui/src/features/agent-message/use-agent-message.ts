@@ -40,7 +40,7 @@ const AWAITING_NATIVE_EFFORT_LEVELS: readonly AgentRunEffort[] = []
 export function useAgentMessage({ onComputerToolStarted, onDesignPreview, onMotionPreview, onWhiteboardToolActivity }: { onDesignPreview?: (target: Target) => void; onMotionPreview?: (projectId: string, sessionId: string) => void; onComputerToolStarted?: () => void; onWhiteboardToolActivity?: (activity: WhiteboardNavigation & { sessionId: string | null; cwd: string }) => void } = {}) {
   const { t } = useTranslation()
   const { resolvedTheme } = useTheme()
-  const { preserveViewForSession, setView } = useSessionView()
+  const { preserveViewForSession, setView, details: { start: startDetails } } = useSessionView()
   const { runHarnessId } = useHarness()
   const { queueBehavior, inputSuggestions, enabledPluginIds, setEnabledPluginIds: storeEnabledPluginIds, setLastModelReference } = useAgentPreferences()
   const { threadMessages, messagesStatus, transcriptEpoch } = useChatThread()
@@ -346,6 +346,7 @@ export function useAgentMessage({ onComputerToolStarted, onDesignPreview, onMoti
     setDraft(""); setSlashCommand(null); clearAttachments()
     setSuggestion(null)
     setMessages((current) => [...current, user, assistant])
+    if (!connection.sessionId) startDetails()
     const generation = generationRef.current
     // Queue only model turns. Detached tasks have their own lifecycle and stop action.
     const failed = (error: unknown) => {
@@ -370,7 +371,7 @@ export function useAgentMessage({ onComputerToolStarted, onDesignPreview, onMoti
         cwd: runCwd.trim(), ...selection, promptSuggestions: inputSuggestions,
         theme: resolvedTheme === "dark" ? "dark" : "light" }, assistant.id).catch(failed)
     }).catch(failed)
-  }, [activeRunId, stop, sessionReady, dispatchSelection, interactions.length, attachments, imageInputModels, slashCommand, draft, modelReference, runHarnessId, runCwd, ensureConnection, setLastModelReference, clearAttachments, queueBehavior, inputSuggestions, resolvedTheme, runMode, setRunModePending, t])
+  }, [activeRunId, stop, sessionReady, dispatchSelection, interactions.length, attachments, imageInputModels, slashCommand, draft, modelReference, runHarnessId, runCwd, ensureConnection, startDetails, setLastModelReference, clearAttachments, queueBehavior, inputSuggestions, resolvedTheme, runMode, setRunModePending, t])
 
   const respondPermission = React.useCallback((response: InteractionResponse) => {
     const connection = connectionRef.current

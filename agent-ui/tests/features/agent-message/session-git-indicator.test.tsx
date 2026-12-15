@@ -55,7 +55,7 @@ async function mount(initial: Partial<ProjectGitStatusOptions> = {}) {
   await i18n.changeLanguage("en")
   const host = document.body.appendChild(document.createElement("div"))
   const root = createRoot(host)
-  let options: ProjectGitStatusOptions = { cwd: "/workspace/project & demo", sessionId: null, isStreaming: false, ...initial }
+  let options: ProjectGitStatusOptions = { cwd: "/workspace/project & demo", conversationKey: 0, isStreaming: false, ...initial }
   const update = async (next: Partial<ProjectGitStatusOptions>) => {
     options = { ...options, ...next }
     await act(async () => root.render(<React.StrictMode><I18nextProvider i18n={i18n}><MotionConfig reducedMotion="always"><TooltipProvider>
@@ -67,7 +67,7 @@ async function mount(initial: Partial<ProjectGitStatusOptions> = {}) {
 }
 
 test("visible session details share one Git request with the branch indicator", async () => {
-  const view = await mount({ sessionId: "one" })
+  const view = await mount({ conversationKey: 1 })
   try {
     const branchRequest = latest()
     assert.equal(branchRequest.path, "/api/sandbox/git/status")
@@ -80,13 +80,34 @@ test("visible session details share one Git request with the branch indicator", 
     await respond(latest(), data)
     assert.ok(view.host.querySelector('[aria-label="Git branch: main"]'))
     assert.equal(view.host.querySelector("output")?.textContent, "128/32")
-    await view.update({ sessionId: "two" })
+    await view.update({ conversationKey: 2 })
     assert.equal(view.host.textContent, "")
     const pending = latest()
     await view.update({ summary: false })
     assert.equal(pending.signal.aborted, true)
     assert.equal(latest().path, "/api/sandbox/git/status")
     await respond(pending, data)
+    assert.equal(view.host.querySelector("output"), null)
+  } finally { await view.close() }
+})
+
+test("an exiting and reopening summary keeps its numbers only for the same project and HEAD", async () => {
+  const view = await mount({ summary: true })
+  try {
+    const data = { ...status(latest().cwd, "main"), files: 3, additions: 128, deletions: 32 }
+    await respond(latest(), data)
+    await view.update({ summary: false })
+    assert.equal(view.host.querySelector("output")?.textContent, "128/32")
+    assert.equal(latest().path, "/api/sandbox/git/status")
+    await respond(latest(), status(data.cwd, "main"))
+    await view.update({ summary: true })
+    assert.equal(latest().path, "/api/sandbox/git/summary")
+    assert.equal(view.host.querySelector("output")?.textContent, "128/32")
+    const updated = { ...data, additions: 129 }
+    await respond(latest(), updated)
+    assert.equal(view.host.querySelector("output")?.textContent, "129/32")
+    await view.update({ summary: false })
+    await respond(latest(), status(data.cwd, "main", "bada55e"))
     assert.equal(view.host.querySelector("output"), null)
   } finally { await view.close() }
 })
@@ -111,7 +132,7 @@ test("a draft displays the branch and refreshes after a run, focus, and a sessio
     await respond(latest(), status(latest().cwd, null))
     assert.ok(view.host.querySelector('[aria-label="Detached HEAD: a1b2c3d"]'))
     const beforeSwitch = latest()
-    await view.update({ sessionId: "another-session" })
+    await view.update({ conversationKey: 3 })
     assert.notEqual(latest(), beforeSwitch)
     await respond(latest(), status(latest().cwd, "another-branch"))
     assert.equal(view.host.textContent, "another-branch")
@@ -214,7 +235,7 @@ test("Agent lifecycle transitions notify Git views once and never from status re
     await act(async () => view.host.querySelector<HTMLButtonElement>('[aria-label="Retry Git status"]')!.click())
     assert.equal(notifications.length, 2)
     await respond(latest(), status("/workspace/repo/nested", "recovered"))
-    await view.update({ sessionId: "another-session" })
+    await view.update({ conversationKey: 3 })
     assert.equal(notifications.length, 3)
     await view.update({ enabled: false })
     assert.equal(notifications.length, 3)

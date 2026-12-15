@@ -23,7 +23,7 @@ export function selectSessionView(state: SessionViewState, view: SessionView): S
 }
 
 export type SessionViewIdentity = {
-  /** Bumps whenever a new chat is started from the sidebar. */
+  /** Stable from the first local send through session binding, changes when switching conversations. */
   chatKey: string
   /** Session shown on screen, or null for a conversation that has not started. */
   sessionId: string | null

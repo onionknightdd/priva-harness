@@ -70,6 +70,9 @@ TMPDIR=/tmp npm test -- tests/integration/transport/http/git-status.test.ts
 `GET /api/sandbox/git/summary?cwd=...` 复用文件浏览器的仓库校验、只读命令和取消机制。
 摘要与 Git 变更页都覆盖当前目录所在的整个工作树。此接口无须读取提交历史或传输文件内容。
 会话详情展开、Git 操作完成和分支状态刷新时重新读取，输入框和卡片共享结果。
+首次发送与会话 ID 绑定使用同一个 `conversationKey`。收起时切回轻量查询。
+同一会话内，工作目录、仓库、分支和提交均未变时，重新展开先保留上次统计，
+再用新请求的结果更新数字。切换会话或目录时立即隐藏上一份统计。
 
 - `cwd / root / branch / commit` 与仓库接口一致，`commit` 为完整 SHA。无仓库时 `root=null`。
   `upstream / ahead / behind` 来自本地跟踪状态，不访问远端。

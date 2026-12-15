@@ -13,6 +13,7 @@ export function installProjectDirectoryFixtures() {
   scrollFolders.forEach((name) => directories.set(`/workspace/work/existing/${name}`, []))
   const failures = new Map([["/workspace/work/denied", "Permission denied"]])
   const requests: string[] = []
+  const gitSummary = { files: 5, conflicts: 0, additions: 128, deletions: 32, partial: false }
   const unexpected: string[] = []
   const held = new Map<string, { resolve: (response: Response) => void; signal?: AbortSignal | null }>()
   const holdPaths = new Set<string>()
@@ -48,7 +49,7 @@ export function installProjectDirectoryFixtures() {
       const branch = new URLSearchParams(location.search).get("git-branch") ?? "main"
       if (url.pathname.endsWith("/summary")) return Response.json({
         cwd, root: cwd, branch, commit: "a1b2c3d", upstream: "origin/main", ahead: 2, behind: 0,
-        files: 5, conflicts: 0, additions: 128, deletions: 32, partial: false,
+        ...gitSummary,
       })
       return Response.json({ cwd, root: cwd, branch, commit: "a1b2c3d" })
     }
@@ -145,7 +146,7 @@ export function installProjectDirectoryFixtures() {
   window.XMLHttpRequest = MockUpload as unknown as typeof XMLHttpRequest
 
   return {
-    directories, failures, requests, unexpected, held, holdPaths, listing, sockets, uploads,
+    directories, failures, requests, gitSummary, unexpected, held, holdPaths, listing, sockets, uploads,
     restore() { window.fetch = originalFetch; window.WebSocket = originalSocket; window.XMLHttpRequest = originalUpload },
   }
 }

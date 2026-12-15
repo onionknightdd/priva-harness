@@ -156,6 +156,11 @@ async function runChecks() {
     check("image paste uploads in the current cwd and blocks sending until completion", fixtures.uploads[3].body.get("directory") === "/workspace/work/other" && (fixtures.uploads[3].body.get("file") as File).type === "image/png" && button(t("agentMessage.send"), host).disabled && fixtures.sockets.length === 0)
     await act(async () => { fixtures.uploads[3].complete() })
     await settle()
+    const header = host.querySelector<HTMLElement>('[data-slot="agent-chat-header"]')!
+    const cardSelector = '[data-slot="session-details"]'
+    const wide = header.clientWidth >= 72.5 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
+    check("an unsent draft keeps the summary closed", !host.querySelector(cardSelector)
+      && !fixtures.requests.some((request) => request.includes("/git/summary?")))
     await click(button(t("agentMessage.send"), host))
     const socket = fixtures.sockets[0]
     const init = socket.sent[0]
@@ -163,10 +168,15 @@ async function runChecks() {
     check("first send retains absolute paths from uploads before and after the directory change", String(init.text).includes("/workspace/work/new-project/.priva-attachments/ready.txt") && String(init.text).includes("/workspace/work/new-project/.priva-attachments/pending.txt") && String(init.text).includes("/workspace/work/other/.priva-attachments/later.txt"))
     check("the pasted image is sent through the existing attachment manifest", String(init.text).includes("/workspace/work/other/.priva-attachments/screenshot.png") && String(init.text).includes("MIME: image/png") && !String(init.text).includes("example.invalid"))
     check("cwd is locked as soon as the first message is sent", !host.querySelector('button[aria-label^="' + t("directoryPicker.change") + '"]'))
-    check("the draft has no session details before binding", !host.querySelector('[data-slot="session-details"]'))
+    const firstCard = document.querySelector(cardSelector)
+    check("only wide chat opens session details immediately, before the server assigns an ID", Boolean(firstCard) === wide)
+    const summaryReads = () => fixtures.requests.filter((request) => request.includes("/git/summary?")).length
+    const reads = summaryReads()
+    check("the first send requests a summary only for visible details", wide ? reads > 0 : reads === 0)
     let sessionId = ""
     await act(async () => { sessionId = socket.bindSession() })
     await settle()
+    check("binding keeps the same panel and Git result", document.querySelector(cardSelector) === firstCard && summaryReads() === reads)
     check("the first session creates its project group in the sidebar", host.querySelector('[data-sidebar="sidebar"]')?.textContent?.includes("other") === true)
     await act(async () => {
       socket.reply({ v: 2, type: "run.completed", sessionId, runId: init.runId, streamId: `stream-${sessionId}`, seq: 2 })
@@ -182,11 +192,42 @@ async function runChecks() {
       check("the changes row includes file count, additions and deletions",
         ["5", "+128", "−32"].every((text) => changes.textContent?.includes(text)))
       check("the complete changes row fits inside the card", changes.scrollWidth <= changes.clientWidth && card.scrollWidth <= card.clientWidth)
-      if (!initiallyOpen) await click(details)
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      await act(async () => {
+        fixtures.gitSummary.additions = 129
+        window.dispatchEvent(new Event("focus"))
+      })
+      const rolling = changes.getAnimations({ subtree: true }).some(({ effect }) =>
+        effect instanceof KeyframeEffect && effect.target?.textContent === "9")
+      check("a changed count rolls in place unless motion is reduced",
+        changes.isConnected && changes.textContent?.includes("+129") === true && rolling === !reduced)
+      await act(async () => {
+        socket.reply({ v: 2, type: "tasks.snapshot", sessionId, streamId: `stream-${sessionId}`, seq: 3,
+          tasks: [{ taskId: "test", kind: "bash", status: "running", description: "Run checks" }] })
+      })
+      await settle()
+      check("adding background work keeps the Git controls mounted",
+        card.textContent?.includes(t("agentMessage.details.tasks")) === true && changes.isConnected)
+      if (initiallyOpen) {
+        const toggle = () => act(async () => { details.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })) })
+        await toggle()
+        check("the closing card becomes inert immediately, or unmounts with reduced motion",
+          reduced ? !card.isConnected : card.isConnected && card.inert)
+        await toggle()
+        await settle()
+        check("reversing a close leaves a single interactive card", document.querySelectorAll(cardSelector).length === 1
+          && !document.querySelector<HTMLElement>(cardSelector)!.inert)
+        await toggle()
+        await settle()
+        check("the closed card is removed after its exit", !document.querySelector(cardSelector))
+      } else {
+        await click(details)
+      }
     }
     const existingProject = [...host.querySelectorAll<HTMLElement>('[data-slot="collapsible"]')].find((item) => item.textContent?.includes("Existing conversation") && item.querySelector('button[aria-label="' + t("sidebar.projects.createSession") + '"]') && !item.textContent?.includes("New conversation"))
     if (!existingProject) throw new Error("Missing existing project group")
     await click(button(t("sidebar.projects.createSession"), existingProject))
+    check("a new empty draft clears the previous session details", !document.querySelector(cardSelector))
     check("existing project plus starts a clean draft in that project's cwd", Boolean(indicator("/workspace/work/existing")) && draft().textContent === "" && fixtures.sockets.length === 1)
 
     await click(indicator("/workspace/work/existing"))
