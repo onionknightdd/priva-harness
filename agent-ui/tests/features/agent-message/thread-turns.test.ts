@@ -7,7 +7,6 @@ import {
   REVEAL_BATCH_TURNS,
   groupThreadTurns,
   initialRevealWindow,
-  markRevealPrepared,
   nextRevealWindow,
   revealNextBatch,
   reuseThreadTurns,
@@ -214,36 +213,20 @@ describe("reveal window", () => {
     assert.equal(other.from, 20 - INITIAL_REVEALED_TURNS)
   })
 
-  it("clamps the pending range when the thread shrinks", () => {
-    const window = nextRevealWindow(initialRevealWindow([]), turnsOf(20))
+  it("keeps the newest turns visible if a snapshot shortens the transcript during reveal", () => {
+    const window = initialRevealWindow(turnsOf(20))
     const shrunk = nextRevealWindow(window, turnsOf(10))
 
-    assert.equal(shrunk.from, 10)
-    assert.equal(revealNextBatch(shrunk).from, 2)
-  })
-})
-
-describe("reveal preparation", () => {
-  const turnsOf = (count: number) =>
-    groupThreadTurns(
-      Array.from({ length: count }, (_, index) => message(`u${index}`, "user", `q${index}`))
-    )
-
-  it("holds a freshly arrived transcript until its references are prepared", () => {
-    const empty = initialRevealWindow([])
-    assert.equal(empty.preparing, false)
-
-    const loaded = nextRevealWindow(empty, turnsOf(20))
-    assert.equal(loaded.preparing, true)
-
-    const prepared = markRevealPrepared(loaded)
-    assert.equal(prepared.preparing, false)
-    assert.equal(prepared.from, loaded.from)
-    assert.equal(markRevealPrepared(prepared), prepared)
+    assert.equal(shrunk.from, 10 - INITIAL_REVEALED_TURNS)
+    assert.equal(revealNextBatch(shrunk).from, 0)
+    assert.equal(nextRevealWindow(window, turnsOf(2)).from, 0)
   })
 
-  it("does not re-prepare while the same thread streams", () => {
-    const prepared = markRevealPrepared(nextRevealWindow(initialRevealWindow([]), turnsOf(20)))
-    assert.equal(nextRevealWindow(prepared, turnsOf(21)).preparing, false)
+  it("keeps the visible range across a repeated snapshot during and after backfill", () => {
+    const partial = revealNextBatch(initialRevealWindow(turnsOf(20)))
+    assert.equal(nextRevealWindow(partial, turnsOf(20)), partial)
+    const full = revealNextBatch(partial)
+    assert.equal(full.from, 0)
+    assert.equal(nextRevealWindow(full, turnsOf(20)), full)
   })
 })

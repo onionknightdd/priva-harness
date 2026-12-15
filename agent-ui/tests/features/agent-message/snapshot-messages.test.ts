@@ -20,14 +20,23 @@ function message(
 }
 
 describe("mergeSnapshotMessages", () => {
-  it("keeps the current object for messages the snapshot reproduces exactly", () => {
+  it("keeps the current array and messages for an identical snapshot", () => {
     const current = [message("a", "one"), message("b", "two")]
     const snapshot = [message("a", "one"), message("b", "two")]
 
     const merged = mergeSnapshotMessages(current, snapshot)
 
+    assert.equal(merged, current)
     assert.equal(merged[0], current[0])
     assert.equal(merged[1], current[1])
+  })
+
+  it("does not discard a reordered snapshot with identical messages", () => {
+    const current = [message("a", "one"), message("b", "two")]
+    const merged = mergeSnapshotMessages(current, [message("b", "two"), message("a", "one")])
+    assert.notEqual(merged, current)
+    assert.equal(merged[0], current[1])
+    assert.equal(merged[1], current[0])
   })
 
   it("takes the snapshot object when any field differs", () => {

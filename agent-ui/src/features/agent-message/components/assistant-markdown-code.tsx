@@ -66,6 +66,7 @@ export function AssistantMarkdownCode({
   return (
     <StreamdownMarkdownCode
       className={cn(!isBlock && assistantInlineCodeClassName, className)}
+      deferHighlight
       {...props}
     >
       {children}

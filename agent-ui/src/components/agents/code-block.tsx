@@ -80,8 +80,16 @@ export function CodeBlock({
   const { t } = useTranslation()
   const reduce = useReducedMotion() ?? false
   const viewportRef = useRef<HTMLDivElement>(null)
-  const highlightRef = useRef<HTMLDivElement>(null)
-  const nearViewport = useInView(highlightRef, { once: true, margin: "200px" })
+  const highlightRef = useRef<Element>(null)
+  const scrollRoot = useRef<Element>(null)
+  const observeHighlight = useCallback((block: HTMLDivElement | null) => {
+    // A reply is exported as a whole, including blocks above its actions.
+    // Resolve the margin against the nested chat viewport when present.
+    const reply = block?.closest("[data-reply-scope]")
+    highlightRef.current = reply ?? block
+    scrollRoot.current = reply?.closest('[data-slot="message-scroller-viewport"]') ?? null
+  }, [])
+  const nearViewport = useInView(highlightRef, { root: scrollRoot, once: true, margin: "200px" })
   const copyTimer = useRef<number | undefined>(undefined)
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle")
   const [overflow, setOverflow] = useState(false)
@@ -91,7 +99,10 @@ export function CodeBlock({
   const [internalWrap, setInternalWrap] = useState(false)
   const wrap = controlledWrap ?? internalWrap
   const streaming = status === "streaming"
-  const highlighted = useAgentShikiHighlight(code, language, { enabled: !deferHighlight || nearViewport })
+  const highlighted = useAgentShikiHighlight(code, language, {
+    enabled: !deferHighlight || streaming || nearViewport,
+    preserveSelection: deferHighlight ? viewportRef : undefined,
+  })
   const emphasized = useMemo(
     () => new Set(highlightLines),
     [highlightLines]
@@ -203,7 +214,7 @@ export function CodeBlock({
 
   return (
     <div
-      ref={deferHighlight ? highlightRef : undefined}
+      ref={deferHighlight ? observeHighlight : undefined}
       data-slot="agent-code-block"
       data-state={status}
       aria-busy={streaming}

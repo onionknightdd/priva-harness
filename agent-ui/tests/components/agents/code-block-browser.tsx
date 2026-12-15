@@ -4,6 +4,7 @@ import i18next from "i18next"
 import { I18nextProvider, initReactI18next } from "react-i18next"
 
 import { captureReplyImage } from "../../../src/features/agent-message/reply-download"
+import { highlightAgentCode } from "../../../src/components/agents/agent-shiki"
 import { CodeBlock } from "../../../src/components/agents/code-block"
 import { MessageResponse } from "../../../src/components/ai-elements/message"
 import { TooltipProvider } from "../../../src/components/ui/tooltip"
@@ -180,6 +181,18 @@ async function runChecks() {
     const bounds = section("message").getBoundingClientRect()
     check("header actions remain visible in a narrow code block", copy.getBoundingClientRect().right <= bounds.right && wrapButton().getBoundingClientRect().left >= bounds.left)
     check("narrow wrapped code stays inside its viewport", isWrapped() && viewport().scrollWidth <= viewport().clientWidth + 1)
+
+    const code = crypto.randomUUID()
+    const first = await highlightAgentCode(code, "text")
+    check("a repeated highlight reuses its tokens", first !== null && first === await highlightAgentCode(code, "text"))
+    await Promise.all(Array.from({ length: 32 }, (_, index) => highlightAgentCode(code + index, "text")))
+    check("old entries leave the bounded token cache", first !== await highlightAgentCode(code, "text"))
+    const large = code + "a".repeat(70_000)
+    const largeTokens = await highlightAgentCode(large, "text")
+    await highlightAgentCode(large + "b", "text")
+    check("the source size budget also evicts large entries", largeTokens !== await highlightAgentCode(large, "text"))
+    check("eviction preserves mounted highlights and text", contentLines().join("\n") === appendedCode &&
+      Boolean(section("message").querySelector('.line span[style*="--shiki-light"]')))
 
     results.textContent = `PASS (${passed.length})\n${passed.join("\n")}`
   } catch (error) {

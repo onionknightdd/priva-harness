@@ -65,7 +65,7 @@ type ScrollWrite = { kind: "animation" | "library"; from: number; to: number; be
 
 // Real React components and the installed scroller run against controlled
 // geometry and animation frames; no production scrolling logic is duplicated.
-async function mount(options: { mounted?: boolean; reduce?: boolean } = {}) {
+async function mount(options: { mounted?: boolean; reduce?: boolean; history?: boolean } = {}) {
   frames.clear()
   resetExpandAnchor()
   reducedMotion = options.reduce ?? false
@@ -74,6 +74,7 @@ async function mount(options: { mounted?: boolean; reduce?: boolean } = {}) {
   let mounted = options.mounted ?? true
   let rows: Row[] = mounted ? [{ id: "assistant", height: 1000 }] : []
   let messages = [message()]
+  if (options.history) messages[0].status = "complete"
   let top = 0
   let pendingScroll = false
   let viewport: HTMLElement
@@ -161,7 +162,16 @@ async function mount(options: { mounted?: boolean; reduce?: boolean } = {}) {
     },
     async reveal() { mounted = true; rows = [{ id: "assistant", height: 1000 }]; await render(); await resize() },
     async appendUser() { rows = [...rows, { id: "user", height: 200 }]; messages = [...messages, message("user", "user")]; await render(); await resize() },
-    async prepend() { rows = [{ id: "older", height: 800 }, ...rows]; await render(); await resize() },
+    async prepend(lateGrowth = 0) {
+      rows = [{ id: "older", height: 800 }, ...rows]
+      await render()
+      if (lateGrowth) {
+        // A chart finishes after the prepend restore, before the resize notification.
+        rows.at(-1)!.height += lateGrowth
+        await act(async () => scrollEvent())
+      }
+      await resize()
+    },
     async pause(position: number) {
       await act(async () => {
         viewport.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, deltaY: -100 }))
@@ -200,7 +210,7 @@ test("streaming growth uses intermediate frames without an instant jump or rever
   } finally { await view.close() }
 })
 
-test("preparation does not consume the immediate first history position", async () => {
+test("an empty viewport does not consume the immediate first history position", async () => {
   const view = await mount({ mounted: false })
   try {
     await view.resize()
@@ -212,6 +222,34 @@ test("preparation does not consume the immediate first history position", async 
     await view.grow(1200, [message()])
     await view.frame()
     assert.ok(view.top > 600 && view.top < 800)
+  } finally { await view.close() }
+})
+
+test("history stays pinned through prepends and late chart sizes until the reader scrolls up", async () => {
+  const view = await mount({ history: true })
+  try {
+    await view.prepend(48)
+    assert.equal(view.top, view.end())
+    await view.frame()
+    await view.grow(1300)
+    assert.equal(view.top, view.end())
+    await view.frame()
+    await view.pause(240)
+    await view.grow(1500)
+    await view.frame()
+    assert.equal(view.top, 240)
+    await view.clickLatest()
+    await view.frame(100)
+    assert.ok(view.top > 240 && view.top < view.end())
+  } finally { await view.close() }
+})
+
+test("live output still glides after the initial history settles", async () => {
+  const view = await mount({ history: true })
+  try {
+    await view.grow(1400, [message()])
+    await view.frame(80)
+    assert.ok(view.top > 600 && view.top < view.end())
   } finally { await view.close() }
 })
 
@@ -279,6 +317,21 @@ test("prepending history preserves the already visible message position", async 
     assert.equal(view.top, 1400)
     assert.equal(current.getBoundingClientRect().top, before)
     monotonic(view.writes)
+  } finally { await view.close() }
+})
+
+test("a running glide moves with the viewport when older turns are inserted", async () => {
+  const view = await mount()
+  try {
+    await view.grow(1200, [message()])
+    await view.frame(80)
+    await view.prepend()
+    const anchor = view.top
+    assert.ok(anchor >= 1400)
+    await view.frame()
+    assert.ok(view.top >= anchor && view.top < view.end())
+    for (let index = 0; index < 35; index++) await view.frame()
+    assert.equal(view.top, view.end())
   } finally { await view.close() }
 })
 

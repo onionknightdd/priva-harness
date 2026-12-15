@@ -60,6 +60,9 @@ export function FilePathLink({
     "text-left font-normal leading-normal",
     wrap ? "inline whitespace-normal wrap-anywhere" : "inline-flex max-w-full min-w-0 items-center gap-0.5 align-middle"
   )
+  // Inline code supplies chip padding. Override it for both states so the
+  // label and surrounding lines stay in place as the link becomes clickable.
+  const linkClassName = cn(linkBox, className, "bg-transparent p-0")
 
   const content = canOpen ? (
     <MotionFileButton
@@ -77,10 +80,9 @@ export function FilePathLink({
       whileTap={wrap || shouldReduceMotion ? undefined : { scale: 0.98 }}
       transition={{ duration: shouldReduceMotion ? 0 : 0.16 }}
       className={cn(
-        linkBox,
+        linkClassName,
         "pointer-events-auto outline-none",
-        className,
-        "cursor-pointer bg-transparent p-0 underline-offset-2",
+        "cursor-pointer underline-offset-2",
         wrap && "transition-opacity duration-150 active:opacity-80 motion-reduce:transition-none",
         focusRing,
         variant === "code"
@@ -92,9 +94,7 @@ export function FilePathLink({
       {text}
     </MotionFileButton>
   ) : exists === undefined ? (
-    // Same box as the button, so a transcript full of references does not
-    // reflow line by line as the existence checks resolve.
-    <span className={cn(linkBox, className)}>
+    <span className={linkClassName}>
       {icon}
       {text}
     </span>

@@ -10,8 +10,8 @@ const TOOL_PATH_KEYS = ["file_path", "path", "notebook_path"] as const
 /**
  * Paths the transcript will render as file references: inline code spans
  * that look like paths (see AssistantMarkdownCode), user file annotations,
- * and the file arguments of tool calls (see ToolFileName). Resolving them before the turns mount
- * lets every reference render in its final form instead of settling later.
+ * and the file arguments of tool calls (see ToolFileName). Prefetch them in
+ * the same batch as the mounted links while the reader sees the latest turn.
  */
 export function collectThreadFilePaths(
   messages: readonly AgentThreadMessage[],

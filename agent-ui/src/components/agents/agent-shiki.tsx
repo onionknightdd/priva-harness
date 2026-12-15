@@ -3,6 +3,7 @@
 import {
   type CSSProperties,
   type ReactNode,
+  type RefObject,
   startTransition,
   useEffect,
   useState,
@@ -33,7 +34,12 @@ const notationDiffTransformer = transformerNotationDiff({
 
 let highlighterPromise: Promise<Highlighter> | undefined
 const languageLoads = new Map<string, Promise<void>>()
+// Bound both entry count and retained source size. Mounted code blocks
+// hold their own highlights, so eviction does not change their appearance.
 const highlightCache = new Map<string, AgentShikiHighlight>()
+const MAX_HIGHLIGHTS = 32
+const MAX_HIGHLIGHT_CHARS = 128 * 1024
+let cachedChars = 0
 
 type HastElement = {
   type: "element"
@@ -280,39 +286,54 @@ export async function highlightAgentCode(
     code,
     lines: extractShikiLines(root),
   }
-  highlightCache.set(key, result)
+  if (code.length <= MAX_HIGHLIGHT_CHARS) {
+    for (const [oldKey, old] of highlightCache) {
+      if (highlightCache.size < MAX_HIGHLIGHTS && cachedChars + code.length <= MAX_HIGHLIGHT_CHARS) break
+      cachedChars -= old.code.length
+      highlightCache.delete(oldKey)
+    }
+    highlightCache.set(key, result)
+    cachedChars += code.length
+  }
   return result
 }
 
 export function useAgentShikiHighlight(
   code: string,
   language: AgentCodeLanguage,
-  options?: { notationDiff?: boolean; enabled?: boolean }
+  options?: { notationDiff?: boolean; enabled?: boolean; preserveSelection?: RefObject<Element | null> }
 ) {
   const enabled = options?.enabled ?? true
+  const preserveSelection = options?.preserveSelection
   const notationDiff = options?.notationDiff === true
   const resolvedLanguage = resolveAgentCodeLanguage(language) ?? "text"
   const key = highlightCacheKey(code, resolvedLanguage, notationDiff)
-  const cached = highlightCache.get(key)
   const [result, setResult] = useState<AgentShikiHighlight | null>(
-    cached ?? null
+    () => enabled ? highlightCache.get(key) ?? null : null
   )
 
   useEffect(() => {
     if (!enabled) return
-    const current = highlightCache.get(key)
-    if (current) {
-      setResult(current)
-      return
-    }
-
     let cancelled = false
+    let resume: (() => void) | undefined
 
     highlightAgentCode(code, language, { notationDiff })
       .then((next) => {
-        if (!cancelled) {
+        if (cancelled) return
+        // Replacing plain text with token spans destroys a native find or
+        // copy selection. Keep the original nodes until the reader is done.
+        const show = () => {
+          const block = preserveSelection?.current
+          const selection = block && document.getSelection()
+          if (block && selection && !selection.isCollapsed && selection.containsNode(block, true)) {
+            resume = show
+            document.addEventListener("selectionchange", show)
+            return
+          }
+          if (resume) document.removeEventListener("selectionchange", show)
           startTransition(() => setResult(next))
         }
+        show()
       })
       .catch(() => {
         if (!cancelled) {
@@ -322,8 +343,9 @@ export function useAgentShikiHighlight(
 
     return () => {
       cancelled = true
+      if (resume) document.removeEventListener("selectionchange", resume)
     }
-  }, [code, key, language, notationDiff, enabled])
+  }, [code, language, notationDiff, enabled, preserveSelection])
 
   if (!enabled) return null
   if (result?.key === key) {

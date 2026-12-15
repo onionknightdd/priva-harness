@@ -105,18 +105,18 @@ export function parseStreamFrame(raw: unknown): StreamFrame | undefined {
 
 /**
  * A session snapshot usually repeats the transcript the thread already shows.
- * Keep the existing object for every message it reproduces exactly, so the
- * memoized message tree does not re-render the whole thread on connect.
+ * Reuse identical messages and, when order and membership also match, the
+ * array itself so a reconnect skips regrouping and re-indexing the thread.
  * A native snapshot can replace provisional IDs; retain the mounted identity
  * using the explicit renderId supplied by the terminal projection.
  */
 export function mergeSnapshotMessages(
-  current: readonly AgentThreadMessage[],
+  current: AgentThreadMessage[],
   snapshot: readonly AgentThreadMessage[]
 ): AgentThreadMessage[] {
   const byId = new Map(current.map((message) => [message.id, message]))
   const byRenderId = new Map(current.map((message) => [message.renderId ?? message.id, message]))
-  return snapshot.map((rawMessage) => {
+  const merged = snapshot.map((rawMessage) => {
     const message = restoreUserMessageAttachments(rawMessage)
     const existing = byId.get(message.id) ?? byRenderId.get(message.renderId ?? message.id) ?? (message.renderId ? byId.get(message.renderId) : undefined)
     if (!existing) return message
@@ -129,6 +129,9 @@ export function mergeSnapshotMessages(
     if (compact !== message.compact) next = { ...next, compact }
     return dequal(existing, next) ? existing : next
   })
+  return merged.length === current.length && merged.every((message, index) => message === current[index])
+    ? current
+    : merged
 }
 
 export function applyThreadStreamFrame(

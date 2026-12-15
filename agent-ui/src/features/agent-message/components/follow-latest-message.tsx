@@ -33,7 +33,7 @@ export function FollowLatestMessage({
   releaseRef,
 }: {
   messages: AgentThreadMessage[]
-  /** Turns mount one commit after the messages arrive; re-pin on that commit. */
+  /** Leave the initial scroll position untouched until the first turn mounts. */
   mounted: boolean
   /** A rail jump calls this so a glide in flight does not pull the viewport back. */
   releaseRef?: RefObject<(() => void) | null>
@@ -44,6 +44,7 @@ export function FollowLatestMessage({
   const previousOutput = useRef<AgentThreadMessage | undefined>(undefined)
   const pinnedRef = useRef(true)
   const programmaticRef = useRef(false)
+  const restoringHistory = useRef(false)
   const previousIdsRef = useRef<string[] | null>(null)
   const followFrameRef = useRef(0)
   const instantFollowRef = useRef(true)
@@ -87,10 +88,10 @@ export function FollowLatestMessage({
     if (followFrameRef.current) return
 
     const destination = () => Math.max(0, viewport.scrollHeight - viewport.clientHeight)
-    const from = viewport.scrollTop
+    let from = viewport.scrollTop
     const distance = destination() - from
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    const instant = instantFollowRef.current
+    const instant = instantFollowRef.current || restoringHistory.current
     instantFollowRef.current = false
     if (reduce || Math.abs(distance) < 1 || instant) {
       programmaticRef.current = true
@@ -103,6 +104,7 @@ export function FollowLatestMessage({
 
     const duration = followDuration(distance)
     const start = performance.now()
+    let lastWrite = from
     programmaticRef.current = true
     const step = (now: number) => {
       if (!pinnedRef.current) {
@@ -110,9 +112,13 @@ export function FollowLatestMessage({
         programmaticRef.current = false
         return
       }
+      // The scroller restores the visible turn when history is inserted
+      // above it. Move the glide's origin by that same amount.
+      from += viewport.scrollTop - lastWrite
       const t = Math.min(1, (now - start) / duration)
       const dest = destination()
       viewport.scrollTop = from + (dest - from) * easeInOutSine(t)
+      lastWrite = viewport.scrollTop
       if (t < 1) {
         followFrameRef.current = requestAnimationFrame(step)
         return
@@ -127,6 +133,7 @@ export function FollowLatestMessage({
   useLayoutEffect(() => {
     setPinned(true)
     previousIdsRef.current = null
+    restoringHistory.current = true
     instantFollowRef.current = true
     if (followFrameRef.current) {
       cancelAnimationFrame(followFrameRef.current)
@@ -143,6 +150,12 @@ export function FollowLatestMessage({
         break
       }
     }
+    // History prepends and late diagram sizes are layout corrections.
+    // Keep the normal glide for new output and explicit navigation.
+    const previous = previousIdsRef.current
+    if (latest?.status === "streaming" || (previous && messages.length > previous.length)) {
+      restoringHistory.current = false
+    }
     const before = previousOutput.current
     previousOutput.current = latest
     if (!pinnedRef.current && latest && before && (
@@ -150,7 +163,6 @@ export function FollowLatestMessage({
       latest.workflows !== before.workflows || latest.nestedAgents !== before.nestedAgents
     )) setUnread(true)
     const ids = messages.map((message) => message.renderId ?? message.id)
-    const previous = previousIdsRef.current
     previousIdsRef.current = ids
     // A composer send appends a user message. Re-pin even if reading earlier
     // history had paused follow.
@@ -178,11 +190,16 @@ export function FollowLatestMessage({
       return
     }
 
+    let lastTop = viewport.scrollTop
     const onScroll = () => {
+      const movedDown = viewport.scrollTop > lastTop
+      lastTop = viewport.scrollTop
       if (programmaticRef.current) {
         return
       }
-
+      // A prepend can move scrollTop down before ResizeObserver sees a
+      // diagram grow in the same frame. Only scrolling up can leave the end.
+      if (pinnedRef.current && movedDown) return
       setPinned(isScrolledToEnd(viewport))
     }
 
@@ -277,6 +294,7 @@ export function FollowLatestMessage({
         // Keep the button on the same glide as streaming updates. The library's
         // native smooth scroll would otherwise compete with the animation.
         event.preventDefault()
+        restoringHistory.current = false
         instantFollowRef.current = event.detail === 0
         event.currentTarget.blur()
         resetExpandAnchor()

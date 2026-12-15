@@ -74,18 +74,24 @@ export async function runFilePathLinkChecks(check: (name: string, condition: boo
         <StrictMode><I18nextProvider i18n={i18n}><TooltipProvider key={path}>
           <SidebarProvider className="block min-h-0" stateCookieName={false} widthCookieName={false}>
             <WorkspaceFilesProvider>
-              <AssistantFileReference path={path} label={`${scenario}.ts`} />
+              <AssistantFileReference path={path} label={`${scenario}.ts`} className="bg-muted/70 px-1 py-0.5 text-[0.92em]" />
               <OpenedFile />
             </WorkspaceFilesProvider>
           </SidebarProvider>
         </TooltipProvider></I18nextProvider></StrictMode>
       ))
       const initialTrigger = trigger()
+      const pendingBox = initialTrigger.getBoundingClientRect()
       if (scenario === "resolved-during-hover") {
         await hover(initialTrigger)
         await wait(100)
       }
       if (scenario !== "cached") await resolve(path, scenario !== "missing")
+      if (scenario === "resolved-before-hover" || scenario === "resolved-during-hover") {
+        const box = trigger().getBoundingClientRect()
+        check(`${scenario}: enabling the link preserves the pending box`,
+          box.width === pendingBox.width && box.height === pendingBox.height)
+      }
       if (scenario !== "resolved-during-hover") await hover(trigger())
       await wait(1100)
       check(`${scenario}: hover shows the absolute path`, hint()?.textContent === path)

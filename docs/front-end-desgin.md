@@ -440,7 +440,10 @@ sine in-out 滑过去，大约 480–860ms，起止都放慢；滚动中的内�
 [`FollowLatestMessage`](../agent-ui/src/features/agent-message/components/follow-latest-message.tsx)
 控制，继续使用上述平滑曲线。消息列表关闭组件库的 `autoScroll`，turn 不再设置
 `scrollAnchor`，避免组件库先跳到底或重定位新 turn，下一帧又被动画拉回。
-首次定位等到正文挂载再执行。上滚、选择正文或展开详情暂停跟随，展开时保留触发位置。
+首次挂载时直接定位。历史向上补齐、图表异步变高时，保持最新回复贴近原来的阅读位置。
+补入历史时滚动容器会自动增大 `scrollTop`，它可能早于同一帧的尺寸通知。此时仍保持
+跟随。若正在平滑滚动，动画起点随容器同步移动，保留原有进度和曲线。上滚、
+选择正文或展开详情暂停跟随，展开时保留触发位置。
 暂停时下箭头用于定位，收到新输出才增加「有新内容」。鼠标和触屏点击平滑返回，
 键盘激活直接返回。发送新消息后恢复跟随。StickyFreeze 的吸附布局独立于滚动锚点。
 
@@ -570,8 +573,8 @@ hover / focus 进入侧栏行 ──► 占位按钮 → Popover / DropdownMenu
   `renderMessage` / 每条消息的 `forkDisabledReason` prop，整个线程重渲染；现在
   `ForkContext`（`fork-context.ts`）只让 45 个 fork 按钮更新。
 - **`session.snapshot` 复用已有消息对象。** `mergeSnapshotMessages` 用 `dequal`
-  比较快照里每条消息与当前对象，完全一致时保留原对象，`AgentMessageItem` 的 memo
-  才能命中。
+  比较快照里每条消息与当前对象，完全一致时保留原对象。消息成员和顺序也相同时复用
+  原数组，跳过重复的轮次分组和提问索引计算。
 - **稳定线程下的 context 值。** `AgentMessage.onSelectionAction` 用 `latest` ref 变为
   稳定回调（242 个文件引用订阅它）；`AgentMessageThread` 的 `MotionConfig`
   `transition` 用 `useMemo`；线程与空态之间的 `AnimatePresence` 设
@@ -604,11 +607,12 @@ Oniguruma 引擎”中解决）。回归页 `tooltip-browser.html` 新增
 
 - 一次到达超过 `INITIAL_REVEALED_TURNS`（6）个 turn，或首个 turn 的 id 变化（切换会话），
   视为整批到达，只挂最后 6 个 turn；视口本来就钉在底部，首帧内容不变。
-- 首帧绘制后（`requestAnimationFrame`），用 `startTransition` 每次再向前挂
-  `REVEAL_BATCH_TURNS`（8）个，直到 `from === 0`。React 在 transition 里可以让出
-  主线程，每片的提交只有 8 个 turn。
+- 每次通过 `startTransition` 向前补 `REVEAL_BATCH_TURNS`（8）轮。距已挂载范围顶部
+  不到一屏时下一帧就补，更早的内容用 `requestIdleCallback` 调度，每批最多等 120ms
+  再发起。不支持该接口时按帧调度。即使用户没有上滚，也一直补到 `from === 0`，
+  保留全文查找、跨轮选区和复制。
 - 同一线程内的流式更新（turn 数不变或 +1）不进入这条路径，窗口原样保留；线程变短时
-  只把 `from` 夹到新长度。窗口在渲染期间派生（`setState` during render），整批到达
+  至少保留最新 6 轮，短会话直接显示全部。窗口在渲染期间派生（`setState` during render），整批到达
   与它的第一片在同一次提交里落地。
 - 向上补挂的 turn 由 `@shadcn/react/message-scroller` 的 `preserveScrollOnPrepend`
   处理：钉底时继续钉底，用户已经上滚时保持原可见项位置（跨片时可能有一次 ~30px 的
@@ -616,7 +620,7 @@ Oniguruma 引擎”中解决）。回归页 `tooltip-browser.html` 新增
 
 ```text
 messages 到达 ──► turns(45) ──► nextRevealWindow ──► from=39 ──► 首帧挂 6 个 turn（钉底）
-                                    │ rAF + startTransition
+                                    │ 近屏 rAF / 远处 idle + startTransition
                                     └─► from=31 → 23 → 15 → 7 → 0，每片 8 个，prepend 到上方
 streaming +1 turn ──► 窗口不变（无分片）
 ```
@@ -738,20 +742,22 @@ isEmpty: false ─► spacer flexGrow=0（贴底，瞬时）  useLayoutEffect �
 - `useFileExists` 改为三态（`undefined` 待定 / `true` / `false`），`FilePathLink`
   在待定时用与按钮相同的盒子（`inline-flex` + 图标 + 单行截断）渲染成不可点击的
   `<span>`，解析后只换颜色和交互；文件不存在时才换成 `<code>` 芯片。
-- 整批到达的 transcript 先不挂 turn（`RevealWindow.preparing`），
-  `collectThreadFilePaths` 从 assistant 文本的行内代码（跳过围栏代码块）和 tool_use 的
-  `file_path` / `path` / `notebook_path` 收集路径，一次 `checkFileExists` 批量解析后再挂
-  第一片，上限 400ms（超时则退回逐条解析）。`FollowLatestMessage` 在 turn 真正挂上的那次
-  提交重新钉底。
+- 首片正文随消息一起挂载。`collectThreadFilePaths` 收集行内路径、用户文件批注和工具的
+  文件参数，与已挂载链接的 `checkFileExists` 请求合并。文件检查耗时不影响正文显示，
+  同一会话的重复快照不会重新等待文件检查。
 
 ```text
-messages 到达 ──► collectThreadFilePaths ──► POST /files/exists（一次）
-                                                │ ≤400ms
-                                                └─► preparing=false ──► 首片挂载，引用直接是最终形态
-流式新增引用 ──► 待定态与按钮同盒 ──► 解析后只变颜色，不回流
+messages -> 最新 6 轮 + 完整提问索引 -> 近屏优先 -> 空闲补齐全文
+         -> 文件批量检查 -> 返回后启用可打开的文件链接
 ```
 
-实测（dev 构建，冷态打开长会话）：逐帧监测 45 个 turn 的高度与末项底边，改动前每片
+回复里的代码在离屏时保留源码和行号。整条回复接近聊天视口时，一次启用其中所有代码块
+的高亮，图片和 PDF 导出可包含同一回复里上方的代码。流式代码直接高亮。查找或复制
+选区涉及某个代码块时，等选区移开再替换该块的文本节点，避免清空选区。Shiki 共享缓存
+最多保留 32 项，累计源码长度不超过 131072 个 UTF-16 码元。淘汰不影响仍在显示的代码。
+完整看板定义出现时再并行加载 A2UI 编译客户端和视图模块，沿用现有的加载和错误提示。
+
+早期分片方案的实测（dev 构建，冷态打开长会话）逐帧监测了 45 个 turn 的高度与末项底边，改动前每片
 有 6–13px×N 的高度变化、底边最多偏移 107px 再回弹；改动后高度变化 0、底边偏移 0，
 热态同样为 0。`project-directory-browser.html` 的 fixtures 补了 `POST /api/sandbox/files/exists`
 的模拟（行内文件引用批量探测存在性）。该页里「existing project plus starts a clean
@@ -5036,10 +5042,14 @@ DOM 用例使用 jsdom 模拟事件，不承担浏览器布局或视觉验收：
 后端文件系统与 HTTP 回归覆盖 1–3 MiB、3 MiB 边界、UTF-8 字节数、无扩展名文本、
 二进制分类与超限后的下载，包含在 Runner 的 `npm test` 中。
 
+长会话回归在开发服务器打开 `/tests/features/agent-message/thread-loading-browser.html`，
+点击 **Run thread loading checks**。文件检查保持待定，检查首片、提问索引、自动补齐、
+末条回复持续可见、离屏代码原文、跳转时保留选区和取消选择后恢复高亮。
+
 CodeBlock 自动换行浏览器回归：在开发服务器打开
 `/tests/components/agents/code-block-browser.html`，点击 **Run code block checks**。
 覆盖顶部留白、短内容 / 双向滚动的末行与滚动条间距、状态图标、长行 / 连续长字符串、原始行号与复制内容、各代码块独立切换、流式追加与完成、
-受控状态和窄栏；追加 `?dark=1&zh=1` 检查深色与中文。用 Tab 聚焦自动换行按钮，
+受控状态、窄栏及高亮缓存淘汰。追加 `?dark=1&zh=1` 检查深色与中文。用 Tab 聚焦自动换行按钮，
 按 Space / Enter 检查键盘切换和 inset 焦点框。
 
 悬浮提示计时回归：打开 `/tests/components/ui/tooltip-browser.html`，点击

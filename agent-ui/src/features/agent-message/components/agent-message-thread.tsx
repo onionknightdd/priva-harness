@@ -3,6 +3,7 @@ import {
   startTransition,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -54,7 +55,6 @@ import { collectThreadFilePaths } from "../thread-file-paths"
 import {
   groupThreadTurns,
   initialRevealWindow,
-  markRevealPrepared,
   nextRevealWindow,
   revealNextBatch,
   reuseThreadTurns,
@@ -74,10 +74,6 @@ import { WorkingStatusLine } from "./working-status-line"
 
 const MotionScrollerViewport = motion.create(MessageScrollerViewport)
 const MotionScrollerItem = motion.create(MessageScrollerItem)
-
-// Upper bound on holding a transcript for its file-existence batch; a slow
-// server degrades to the per-reference settling instead of a blank thread.
-const FILE_PREFETCH_TIMEOUT_MS = 400
 
 export function AgentMessageThread({
   messages,
@@ -149,37 +145,30 @@ export function AgentMessageThread({
     setReveal(revealWindow)
   }
   const revealFrom = revealWindow.from
-  const preparing = revealWindow.preparing
-  // A freshly arrived transcript first resolves its file references in one
-  // batch; otherwise each slice would mount as pending text and reflow when
-  // the answers land, nudging the pinned viewport several times.
+  // Recent links join the same microtask batch as the older turns. A slow
+  // filesystem or a repeated snapshot must never hold back the first paint.
+  const prefetchFiles = useEffectEvent(() => {
+    for (const path of collectThreadFilePaths(visibleMessages, runCwd)) {
+      void checkFileExists(path)
+    }
+  })
   useEffect(() => {
-    if (!preparing) {
-      return
-    }
-    let cancelled = false
-    const paths = collectThreadFilePaths(visibleMessages, runCwd)
-    const timeout = new Promise<void>((resolve) => {
-      setTimeout(resolve, FILE_PREFETCH_TIMEOUT_MS)
-    })
-    void Promise.race([Promise.all(paths.map((path) => checkFileExists(path))), timeout]).then(() => {
-      if (!cancelled) setReveal(markRevealPrepared)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [preparing, runCwd, visibleMessages])
+    if (revealWindow.firstTurnId !== null) prefetchFiles()
+  }, [revealWindow.firstTurnId, runCwd])
+
   useEffect(() => {
-    if (preparing || revealFrom === 0) {
-      return
+    if (revealFrom === 0) return
+    const viewport = threadRowRef.current?.querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')
+    const prepend = () => startTransition(() => setReveal(revealNextBatch))
+    // Keep a screen ahead of the reader. Farther history can wait for idle
+    // time, with a deadline so find and selection still reach the whole thread.
+    if (!viewport || !window.requestIdleCallback || viewport.scrollTop <= viewport.clientHeight) {
+      const frame = requestAnimationFrame(prepend)
+      return () => cancelAnimationFrame(frame)
     }
-    // Let the current slice paint, then build the next one as a transition so
-    // React can yield while rendering the older turns.
-    const frame = requestAnimationFrame(() => {
-      startTransition(() => setReveal(revealNextBatch))
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [preparing, revealFrom])
+    const idle = window.requestIdleCallback(prepend, { timeout: 120 })
+    return () => window.cancelIdleCallback(idle)
+  }, [revealFrom, revealWindow.firstTurnId])
 
   // Fork reads the current transcript through a ref so the callback, and with
   // it every message's props, stays stable while messages stream in.
@@ -231,12 +220,11 @@ export function AgentMessageThread({
     releaseFollowRef.current?.()
     // Mount the destination before scrolling. The scroller's prepend restore
     // runs as a microtask, so the jump itself waits until after that.
-    if (preparing || entry.turnIndex < revealFrom) {
+    if (entry.turnIndex < revealFrom) {
       flushSync(() => {
         setReveal((current) => ({
           ...current,
           from: Math.min(current.from, entry.turnIndex),
-          preparing: false,
         }))
       })
     }
@@ -247,7 +235,7 @@ export function AgentMessageThread({
         requestAnimationFrame(() => scrollUserMessageTurnIntoView(viewport, entry.id))
       }
     })
-  }, [preparing, revealFrom])
+  }, [revealFrom])
 
   useLayoutEffect(() => {
     if (!history) return
@@ -289,7 +277,7 @@ export function AgentMessageThread({
                 {/* Fixed layout dependencies keep streaming updates immediate;
                     the disclosure's LayoutGroup coordinates position changes. */}
                 {turns.map((turn, index) =>
-                  preparing || index < revealFrom ? null : (
+                  index < revealFrom ? null : (
                     <ThreadTurnItem
                       key={turn.id}
                       isLast={index === turns.length - 1}
@@ -309,7 +297,7 @@ export function AgentMessageThread({
           <div className={`${agentColumnClassName} flex justify-center`}>
             <div className="pointer-events-auto flex items-center gap-2">
               <TaskPlanPopover plan={taskPlan ?? null} />
-              <FollowLatestMessage messages={messages} mounted={!preparing} releaseRef={releaseFollowRef} />
+              <FollowLatestMessage messages={messages} mounted={turns.length > 0} releaseRef={releaseFollowRef} />
             </div>
           </div>
         </div>
