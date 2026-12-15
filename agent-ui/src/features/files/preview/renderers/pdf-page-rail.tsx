@@ -47,7 +47,7 @@ function PageList({ reader, target, horizontal, onSelect }: {
   const { t } = useTranslation()
   const viewport = React.useRef<HTMLDivElement>(null)
   const count = reader.scroll.getTotalPages()
-  const size = horizontal ? 116 : 192
+  const size = horizontal ? 92 : 132
   const list = useVirtualizer({
     count, horizontal, getScrollElement: () => viewport.current,
     estimateSize: () => size, overscan: 2,
@@ -59,7 +59,7 @@ function PageList({ reader, target, horizontal, onSelect }: {
 
   return (
     <div ref={viewport} data-pdf-pages="" className={cn("min-h-0 overscroll-contain",
-      horizontal ? "h-40 overflow-x-auto overflow-y-hidden" : "flex-1 overflow-x-hidden overflow-y-auto")}
+      horizontal ? "h-32 overflow-x-auto overflow-y-hidden" : "flex-1 overflow-x-hidden overflow-y-auto")}
       onKeyDown={(event) => {
         const index = Number((event.target as HTMLElement).dataset.index)
         const next = event.key === "Home" ? 0 : event.key === "End" ? count - 1
@@ -115,7 +115,8 @@ export function PdfPageRail({ reader, target, onTargetChange }: {
   // Sample long documents across the whole range. Keep the current page exact
   // and let the virtualized list expose every page between ticks.
   const available = Math.max(0, layout.height - 32)
-  const count = Math.min(total, Math.max(3, Math.floor(available / (layout.horizontal ? 22 : 12))))
+  const tickSpacing = layout.horizontal ? 22 : 9
+  const count = Math.min(total, Math.max(3, Math.floor(available / tickSpacing)))
   const active = target ?? current
   const tick = active === 1 ? 0 : active === total ? count - 1
     : Math.min(count - 2, Math.max(1, Math.round((active - 1) * (count - 1) / (total - 1))))
@@ -140,7 +141,7 @@ export function PdfPageRail({ reader, target, onTargetChange }: {
             className={cn("pointer-events-auto absolute z-10 flex max-h-full flex-col bg-popover p-2 text-popover-foreground shadow-lg ring-1 ring-foreground/10 outline-none",
               layout.horizontal
                 ? cn("inset-x-0 bottom-0 rounded-t-xl data-starting-style:translate-y-full data-ending-style:translate-y-full", sheetMotion)
-                : cn("inset-y-3 left-7 w-44 origin-left rounded-xl", popupMotion))}>
+                : cn("inset-y-3 left-7 w-36 origin-left rounded-xl", popupMotion))}>
             <div className="mb-1 flex shrink-0 items-center justify-between pl-2">
               <Dialog.Title className="text-xs font-medium">{t("filePreview.pdf.pages")}</Dialog.Title>
               <Dialog.Close render={<Button variant="ghost" size="icon-xs" aria-label={t("common.close")} />}>
