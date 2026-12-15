@@ -18,7 +18,7 @@ type FoldableMessage = {
   role: "user" | "assistant"
   content: string
   attachments?: readonly unknown[]
-  status: "streaming" | "complete" | "error"
+  status: "streaming" | "complete" | "error" | "queued"
   blocks?: readonly unknown[]
   nestedAgents?: readonly unknown[]
   workflows?: readonly unknown[]

@@ -92,7 +92,7 @@ export default function ApprovalCard({ questions, labels, disabled = false, subm
           : <MessageCircleQuestionMark aria-hidden className="mt-1 size-4 shrink-0 text-muted-foreground" />}
         <span aria-live="polite" className="shrink-0 text-xs leading-6 tabular-nums text-muted-foreground">{qi + 1} / {questions.length}</span>
         <h3 key={question.id} ref={focusHeading} id={headingId} tabIndex={-1}
-          className={cn("min-w-0 flex-1 text-sm leading-6 font-medium outline-none", open ? "max-h-[25dvh] overflow-y-auto whitespace-pre-wrap break-words" : "truncate")}>{question.q}</h3>
+          className={cn("min-w-0 flex-1 text-ui leading-6 font-semibold outline-none", open ? "max-h-[25dvh] overflow-y-auto whitespace-pre-wrap break-words" : "truncate")}>{question.q}</h3>
         <CollapsibleTrigger data-interaction-toggle aria-label={open ? labels.collapse : labels.expand}
           render={<Button size="icon-xs" variant="outline" className="shrink-0 text-foreground" />}>
           <ChevronDownIcon aria-hidden strokeWidth={2.5} className={cn("size-4 transition-transform duration-200 ease-out motion-reduce:transition-none", open && "rotate-180", (reduce || collapseKeyboard) && "transition-none")} />
@@ -112,11 +112,11 @@ export default function ApprovalCard({ questions, labels, disabled = false, subm
                   const on = selected.selected.includes(option.label)
                   return <button key={option.label} type="button" data-menu-row aria-pressed={on} disabled={locked}
                     onClick={(event) => toggle(index, event.detail === 0)}
-                    className="relative z-10 flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-60">
+                    className="relative z-10 flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-60">
                     <span aria-hidden="true" className={`mt-0.5 flex size-4 shrink-0 items-center justify-center border transition-colors duration-150 motion-reduce:transition-none ${question.type === "radio" ? "rounded-full" : "rounded"} ${on ? "border-primary bg-primary text-primary-foreground" : "border-input text-transparent"}`}>
                       {question.type === "radio" ? <span className={`size-1.5 rounded-full ${on ? "bg-primary-foreground" : "bg-transparent"}`} /> : <CheckIcon className="size-3" />}
                     </span>
-                    <span className="min-w-0 text-sm leading-5 break-words">{option.label}{option.description ? <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">{option.description}</span> : null}</span>
+                    <span className="min-w-0 text-sm leading-5 font-medium break-words">{option.label}{option.description ? <span className="mt-0.5 block text-[13px] leading-5 font-normal text-muted-foreground">{option.description}</span> : null}</span>
                   </button>
                 })}
                 {question.allowCustom !== false ? <div className="relative z-10 mt-1 px-1">

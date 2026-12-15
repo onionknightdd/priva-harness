@@ -8,12 +8,13 @@
   content: attr(data-placeholder);
   position: absolute;
   inset-inline: 0;
-  color: color-mix(in oklab, var(--muted-foreground) 60%, transparent);
+  color: var(--muted-foreground);
   font-size: var(--text-sm);
   line-height: inherit;
   pointer-events: none;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .composer-editor .composer-selection-node {

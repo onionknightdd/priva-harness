@@ -55,7 +55,7 @@ export function TraceGroupView({ group, live, atEnd, renderTool }: Props) {
       {multiple && (
         <button type="button" aria-expanded={open} aria-controls={panelId}
           onClick={() => setExpanded(!open)}
-          className={cn("flex w-fit max-w-full min-w-0 items-end gap-1 rounded-md py-0.5 text-left text-ui leading-5 text-muted-foreground/70 hover:text-muted-foreground", focusRing)}>
+          className={cn("flex w-fit max-w-full min-w-0 items-end gap-1 rounded-md py-0.5 text-left text-[13px] leading-5 text-muted-foreground hover:text-foreground", focusRing)}>
           {swap ? (
             <ToolWheel tools={tools} atEnd={atEnd} />
           ) : (

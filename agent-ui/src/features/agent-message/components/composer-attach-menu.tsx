@@ -16,15 +16,18 @@ import {
 import { InputGroupButton } from "@/components/ui/input-group"
 import { CreativityIcon } from "@/features/creativity-3d/creativity-icon"
 import { cn } from "@/lib/utils"
+import { AgentDashboardIcon } from "./agent-dashboard-icon"
 import { MotionProjectIcon } from "./motion-project-icon"
 
-const COMPOSER_ATTACH_MENU_WIDTH_CLASS = "w-52 min-w-52 text-sm"
+const COMPOSER_ATTACH_MENU_WIDTH_CLASS = "w-52 min-w-52 max-h-[min(45dvh,var(--available-height))] overscroll-contain text-sm"
 const COMPOSER_ATTACH_LABEL_CLASS =
   "px-2 py-1.5 text-xs font-medium text-muted-foreground"
 
 export function ComposerAttachMenu({
   onFilesSelected,
   computerUseEnabled = false,
+  dashboardEnabled = false,
+  onDashboardEnabledChange,
   pluginChangePending = false,
   onComputerUseEnabledChange,
   motionEnabled = false,
@@ -37,6 +40,8 @@ export function ComposerAttachMenu({
   creativityEnabled?: boolean
   onMotionEnabledChange?: (active: boolean) => void
   onCreativityEnabledChange?: (active: boolean) => void
+  dashboardEnabled?: boolean
+  onDashboardEnabledChange?: (active: boolean) => void
   computerUseEnabled?: boolean
   /** The runner has not confirmed the last plugin change yet. */
   pluginChangePending?: boolean
@@ -70,7 +75,7 @@ export function ComposerAttachMenu({
             <InputGroupButton
               type="button"
               size="icon-xs"
-              className="rounded-full"
+              className="rounded-full @max-[540px]/agent-message:size-10"
             />
           }
         >
@@ -101,7 +106,7 @@ export function ComposerAttachMenu({
               {t("agentMessage.attachUpload")}
             </MenuItem>
           </MenuGroup>
-          {onComputerUseEnabledChange ? (
+          {onComputerUseEnabledChange || onDashboardEnabledChange || onMotionEnabledChange || onCreativityEnabledChange ? (
             <>
               <MenuSeparator />
               <MenuGroup>
@@ -109,14 +114,23 @@ export function ComposerAttachMenu({
                   {t("agentMessage.attachPluginGroup")}
                 </MenuGroupLabel>
                 {/* The check follows the runner's confirmation, not the click. */}
-                <MenuCheckboxItem
+                {onDashboardEnabledChange && <MenuCheckboxItem
+                  data-slot="dashboard-plugin-toggle"
+                  checked={dashboardEnabled}
+                  disabled={pluginChangePending}
+                  onCheckedChange={onDashboardEnabledChange}
+                  closeOnClick={false}
+                >
+                  <AgentDashboardIcon /> Dashboard
+                </MenuCheckboxItem>}
+                {onComputerUseEnabledChange && <MenuCheckboxItem
                   checked={computerUseEnabled}
                   disabled={pluginChangePending}
                   onCheckedChange={(checked) => onComputerUseEnabledChange(checked)}
                 >
                   <MonitorIcon />
                   {t("agentMessage.computerUsePlugin")}
-                </MenuCheckboxItem>
+                </MenuCheckboxItem>}
                 {onCreativityEnabledChange && <MenuCheckboxItem
                   checked={creativityEnabled}
                   disabled={pluginChangePending}

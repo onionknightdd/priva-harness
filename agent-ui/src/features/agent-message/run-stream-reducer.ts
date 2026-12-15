@@ -123,6 +123,8 @@ export function mergeSnapshotMessages(
     let next = existing.renderId || message.renderId || existing.id !== message.id
       ? { ...message, renderId: existing.renderId ?? existing.id }
       : message
+    if (existing.aborted && message.status === "complete") next = { ...next, aborted: true }
+    if (existing.stopping && message.status === "streaming") next = { ...next, stopping: true }
     const compact = reconcileCompactMarker(existing.compact, message.compact)
     if (compact !== message.compact) next = { ...next, compact }
     return dequal(existing, next) ? existing : next
@@ -157,6 +159,13 @@ export function applyThreadStreamFrame(
   if (frame.type === "run.started") {
     const next = [...messages]
     if (frame.userMessage && !next.some((message) => message.id === frame.userMessage?.id)) next.push(restoreUserMessageAttachments(frame.userMessage))
+    const queued = next.findIndex((message) => message.id === targetId && message.status === "queued")
+    if (queued >= 0) {
+      next[queued] = {
+        ...next[queued], status: "streaming", queueBehavior: undefined,
+        createdAt: new Date(frameAtMs(frame)).toISOString(),
+      }
+    }
     if (!frame.userMessage && !frame.replyTo) return applyThreadCompactFrame(next, assistantId, frame)
     if (!next.some((message) => message.id === targetId)) next.push(emptyAssistant(targetId, frame))
     return applyThreadCompactFrame(next.map((message) => message.id === targetId ? { ...message, status: "streaming" } : message), assistantId, frame)
@@ -223,7 +232,7 @@ function applyStreamContent(
     return { ...withSettledDuration(message, frame), content: errorText, status: "error", workflows: settleForegroundWorkflows(message, "failed") }
   }
   if (frame.type === "run.aborted") {
-    return { ...withSettledDuration(message, frame), status: "complete", workflows: settleForegroundWorkflows(message, "cancelled") }
+    return { ...withSettledDuration(message, frame), status: "complete", aborted: true, stopping: false, workflows: settleForegroundWorkflows(message, "cancelled") }
   }
   if (frame.type === "run.completed") {
     return { ...withSettledDuration(message, frame), status: "complete" }

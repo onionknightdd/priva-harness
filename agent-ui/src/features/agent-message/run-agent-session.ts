@@ -35,7 +35,7 @@ export function connectAgentSession(target: { harness: AgentRunHarness; sessionI
   let connectionEpoch = 0
   let cursor: { streamId: string; seq: number } | undefined
   let activeRunId: string | undefined
-  const pending = new Map<string, Waiter>()
+  const pending = new Map<string, Waiter & { abortOnStart?: boolean }>()
   const replies = new Map<string, Waiter>()
   const idleWaiters: Array<() => void> = []
   const toolWaiters: Array<() => void> = []
@@ -121,6 +121,10 @@ export function connectAgentSession(target: { harness: AgentRunHarness; sessionI
         activeRunId = frame.runId
         const waiter = frame.runId ? pending.get(frame.runId) : undefined
         if (waiter && frame.driver === "terminal") waiter.acknowledged = true
+        if (waiter?.abortOnStart && sessionId) {
+          waiter.abortOnStart = false
+          send({ type: "run.abort", harness: target.harness, sessionId, runId: activeRunId })
+        }
       }
       if (frame.type === "tool.started" && frame.id) tools.add(frame.id)
       if (frame.type === "tool.completed" && frame.id) tools.delete(frame.id)
@@ -202,7 +206,18 @@ export function connectAgentSession(target: { harness: AgentRunHarness; sessionI
     },
     waitForIdle: () => activeRunId || pending.size ? new Promise<void>((resolve) => idleWaiters.push(resolve)) : Promise.resolve(),
     waitForTools: () => tools.size ? new Promise<void>((resolve) => toolWaiters.push(resolve)) : Promise.resolve(),
-    abort: () => { if (sessionId) send({ type: "run.abort", harness: target.harness, sessionId, ...(activeRunId ? { runId: activeRunId } : {}) }) },
+    abort() {
+      // Only dispatched turns are in pending. Never abort a queued follow-up
+      // or send an untargeted abort after waitForTools has already gone idle.
+      const runId = activeRunId ?? pending.keys().next().value
+      if (!runId) return
+      if (sessionId) send({ type: "run.abort", harness: target.harness, sessionId, runId })
+      else {
+        const waiter = pending.get(runId)
+        if (waiter) waiter.abortOnStart = true
+      }
+      return runId
+    },
     stopTask: (taskId: string) => { if (sessionId) send({ type: "task.stop", harness: target.harness, sessionId, taskId }) },
     disconnect: () => {
       closed = true

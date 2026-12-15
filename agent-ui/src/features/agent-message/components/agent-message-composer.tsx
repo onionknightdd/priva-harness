@@ -1,6 +1,6 @@
 import type { ContextWindow } from "../model-context"
 import * as React from "react"
-import { ArrowUpIcon, SquareIcon } from "lucide-react"
+import { ArrowUpIcon, SquareIcon, XIcon } from "lucide-react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { useTranslation } from "react-i18next"
 
@@ -29,7 +29,8 @@ import {
 import { useComposerMentionListing } from "../use-composer-mention"
 import { useSlashCommandCatalog } from "../use-slash-command-catalog"
 import { ComposerAttachMenu } from "./composer-attach-menu"
-import { DashboardPluginSwitch } from "./dashboard-plugin-switch"
+import { AgentDashboardIcon } from "./agent-dashboard-icon"
+import { useAgentPreferences } from "@/features/settings/agent-preferences-context"
 import { ComposerAttachmentChips } from "./composer-attachment-chips"
 import { ComposerModelSelector, COMPOSER_MODEL_TRIGGER_MAX_CLASS, type ComposerEffort } from "./composer-model-selector"
 import { ComposerMentionMenu } from "./composer-mention-menu"
@@ -41,12 +42,11 @@ import { TooltipHint } from "@/components/ui/tooltip"
 import "./composer-editor.css"
 
 export const composerDockTransition = {
-  duration: 0.4,
+  duration: 0.22,
   ease: [0.16, 1, 0.3, 1],
 } as const
 
-// Scale the footer's vertical padding while keeping its 32px controls intact.
-const COMPOSER_FOOTER_HEIGHT = 32 + (8 * 2) / 3
+const COMPOSER_FOOTER_HEIGHT = 44
 const COMPOSER_MULTI_PAD_X = 14
 const COMPOSER_MULTI_PAD_TOP = 8
 const COMPOSER_SINGLE_PAD_Y = (7 * 2) / 3
@@ -81,7 +81,7 @@ function measureTextWidth(text: string, source: HTMLElement) {
 }
 
 /** Below this composer width the single-line layout truncates the placeholder. */
-const COMPOSER_SINGLE_LINE_MIN_WIDTH = 480
+const COMPOSER_SINGLE_LINE_MIN_WIDTH = 540
 
 function useOffsetWidth(
   ref: React.RefObject<HTMLElement | null>,
@@ -189,6 +189,7 @@ function useLineOverflow(
 
 function ComposerControls({
   action,
+  isStreaming,
   canSubmit,
   modelReady,
   modelReference,
@@ -206,6 +207,7 @@ function ComposerControls({
   onContextWindowChange,
 }: {
   action: "send" | "stop"
+  isStreaming: boolean
   canSubmit: boolean
   modelReady: boolean
   modelReference: string | null
@@ -226,7 +228,7 @@ function ComposerControls({
   const actionLabel = stopping ? stopLabel : sendLabel
 
   return (
-    <div className="flex min-w-0 items-center gap-2">
+    <div className="flex min-w-0 items-center gap-1 @min-[540px]/agent-message:gap-2">
       <div
         className={cn(
           COMPOSER_MODEL_TRIGGER_MAX_CLASS,
@@ -251,12 +253,26 @@ function ComposerControls({
         orientation="vertical"
         className="mx-0.5 h-4 data-vertical:self-center"
       />
+      {isStreaming && !stopping && (
+        <TooltipHint content={stopLabel}>
+          <InputGroupButton
+            type="button"
+            variant="secondary"
+            size="icon-xs"
+            className="shrink-0 rounded-full @max-[540px]/agent-message:size-10"
+            aria-label={stopLabel}
+            onClick={onStop}
+          >
+            <SquareIcon className="size-2.5 fill-current" />
+          </InputGroupButton>
+        </TooltipHint>
+      )}
       <TooltipHint content={stopping ? stopLabel : modelReady ? sendLabel : modelRequired}>
         <InputGroupButton
           type={stopping ? "button" : "submit"}
           variant="default"
           size="icon-xs"
-          className="relative z-10 shrink-0 rounded-full"
+          className="relative z-10 shrink-0 rounded-full @max-[540px]/agent-message:size-10"
           disabled={!stopping && !canSubmit}
           aria-label={actionLabel}
           onClick={
@@ -357,6 +373,7 @@ export function AgentMessageComposer({
   onComputerUseEnabledChange?: (active: boolean) => void
 }) {
   const { t } = useTranslation()
+  const { queueBehavior } = useAgentPreferences()
   const shouldReduceMotion = Boolean(useReducedMotion())
   const localShellRef = React.useRef<HTMLDivElement>(null)
   const shellRef = shellRefProp ?? localShellRef
@@ -412,9 +429,9 @@ export function AgentMessageComposer({
   // itself is too narrow to leave the placeholder room beside the controls
   // (a phone, or a chat column squeezed by the sidebar and Workspace).
   const shellWidth = useOffsetWidth(shellRef)
-  const narrow = shellWidth > 0 && shellWidth < COMPOSER_SINGLE_LINE_MIN_WIDTH
+  const narrow = shellWidth < COMPOSER_SINGLE_LINE_MIN_WIDTH
   const singleLine =
-    compact && attachments.length === 0 && !overflowsLine && !narrow &&
+    compact && !dashboardEnabled && attachments.length === 0 && !overflowsLine && !narrow &&
     !draftParts.some(part => part.type === "motion_project" || part.type === "design_selection")
   const promptId = React.useId()
   const slashMenuId = React.useId()
@@ -576,6 +593,17 @@ export function AgentMessageComposer({
             editorRef.current?.focus()
           }}
         >
+          {dashboardEnabled && onDashboardEnabledChange && (
+            <div className="flex px-3 pt-2">
+              <TooltipHint content={t("agentMessage.dashboardPluginDetail")}>
+                <Button type="button" size="xs" variant="secondary" className="gap-1.5 rounded-full"
+                  disabled={configurationPending} onClick={() => onDashboardEnabledChange(false)}
+                  aria-label={t("agentMessage.dashboardRemove")}>
+                  <AgentDashboardIcon className="size-3.5" /> Dashboard <XIcon className="size-3" />
+                </Button>
+              </TooltipHint>
+            </div>
+          )}
           <ComposerAttachmentChips
             attachments={attachments}
             onRemove={onAttachmentRemove}
@@ -660,7 +688,7 @@ export function AgentMessageComposer({
                   draft={draft}
                   placeholder={
                     visibleSuggestion ? "" : (slashCommand?.argumentHint ??
-                    t("agentMessage.promptPlaceholder"))
+                    t(shellWidth < 320 ? "agentMessage.activity.shortPlaceholder" : compact ? "agentMessage.activity.followUp" : "agentMessage.activity.placeholder"))
                   }
                   aria-description={visibleSuggestion ? t("agentMessage.promptSuggestionHint", { suggestion: visibleSuggestion }) : undefined}
                   aria-label={t("agentMessage.promptLabel")}
@@ -818,7 +846,7 @@ export function AgentMessageComposer({
                     transition={{ duration: shouldReduceMotion ? 0 : 0.15 }}>
                     <Button type="button" variant="ghost" size="sm"
                       data-prompt-suggestion="true"
-                      className="h-8 w-full min-w-0 justify-start gap-2 px-0 font-normal text-muted-foreground/60 hover:bg-transparent hover:text-muted-foreground"
+                      className="h-8 w-full min-w-0 justify-start gap-2 px-0 font-normal text-muted-foreground hover:bg-transparent hover:text-muted-foreground"
                       aria-label={t("agentMessage.acceptPromptSuggestion", { suggestion: visibleSuggestion })}
                       title={visibleSuggestion}
                       onPointerDown={(event) => event.preventDefault()}
@@ -845,7 +873,7 @@ export function AgentMessageComposer({
               ref={leftRef}
               layout="position"
               transition={transition}
-              className="pointer-events-auto flex h-8 items-center pr-1 pl-2.5"
+              className="pointer-events-auto flex h-10 shrink-0 items-center pr-1 pl-1.5 @min-[540px]/agent-message:pl-2.5"
             >
               <ComposerAttachMenu
                 onFilesSelected={onFilesSelected}
@@ -856,20 +884,20 @@ export function AgentMessageComposer({
                 computerUseEnabled={computerUseEnabled}
                 pluginChangePending={configurationPending}
                 onComputerUseEnabledChange={onComputerUseEnabledChange}
+                dashboardEnabled={dashboardEnabled}
+                onDashboardEnabledChange={onDashboardEnabledChange}
               />
-              {onDashboardEnabledChange ? (
-                <DashboardPluginSwitch active={dashboardEnabled} pending={configurationPending} onChange={onDashboardEnabledChange} />
-              ) : null}
             </motion.div>
             <div className="min-w-0 flex-1" />
             <motion.div
               ref={rightRef}
               layout="position"
               transition={transition}
-              className="pointer-events-auto flex h-8 min-w-0 shrink-0 items-center pr-2.5"
+              className="pointer-events-auto flex h-10 min-w-0 items-center pr-1.5 @min-[540px]/agent-message:pr-2.5"
             >
               <ComposerControls
                 action={primaryAction}
+                isStreaming={isStreaming}
                 canSubmit={canSubmit}
                 modelReady={modelReady}
                 modelReference={modelReference}
@@ -878,7 +906,7 @@ export function AgentMessageComposer({
                 effortLevels={effortLevels}
                 contextWindow={contextWindow}
                 configurationPending={configurationPending}
-                sendLabel={t("agentMessage.send")}
+                sendLabel={isStreaming ? t(`agentMessage.activity.${queueBehavior}`) : t("agentMessage.send")}
                 stopLabel={t("agentMessage.stop")}
                 modelRequired={t("agentMessage.modelRequired")}
                 onStop={onStop}

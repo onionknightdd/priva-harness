@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { CheckIcon, CopyIcon, MoreHorizontalIcon, SquareMenuIcon } from "lucide-react"
+import { CheckIcon, CopyIcon, HistoryIcon, MessagesSquareIcon, MoreHorizontalIcon, SquareMenuIcon, SquareTerminalIcon } from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
 import { useTranslation } from "react-i18next"
 
@@ -14,6 +14,9 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  DropdownMenuSub,
+  DropdownMenuSubTrigger,
+  DropdownMenuSubContent,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import {
@@ -27,7 +30,10 @@ import {
   useActiveSession,
   useSessionList,
 } from "@/features/chat-session"
+import { useHarness } from "@/features/sidebar/header/harness-context"
+import { harnessSupportsTerminal } from "../session-view"
 import { useSessionView } from "../session-view-context"
+import type { UserMessageRailEntry } from "../user-message-rail"
 import { SessionViewToggle } from "./session-view-toggle"
 import { sessionDisplayTitle } from "@/features/sidebar/content/session-projects"
 import { writeClipboardText } from "@/lib/clipboard"
@@ -42,8 +48,6 @@ import { playControlPop } from "@/lib/motion-effects"
 // When the panel is docked, drop that offset: the header ends at the divider
 // and the existing 16px inset matches the button's right-4 edge margin.
 const VIEW_TOGGLE_CLOSED_OFFSET = "mr-10"
-const viewToggleMotion =
-  "ml-auto transition-[margin] duration-200 ease-linear motion-reduce:transition-none"
 
 const renameTransition = {
   type: "spring" as const,
@@ -150,13 +154,13 @@ export function AgentChatHeader() {
   const { t } = useTranslation()
   const { isMobile, state } = useSidebar()
   const workspaceDocked = !isMobile && state === "expanded"
-  const viewToggleClassName = cn(
-    viewToggleMotion,
-    workspaceDocked ? "mr-0" : VIEW_TOGGLE_CLOSED_OFFSET
-  )
-  const { details } = useSessionView()
+  const [entries, setEntries] = React.useState<UserMessageRailEntry[]>([])
+  const { runHarnessId } = useHarness()
+  const { setView, view, canOpenTerminal, history, details } = useSessionView()
   const { setLayout } = details
   const headerRef = React.useRef<HTMLDivElement>(null)
+  const [compact, setCompact] = React.useState(false)
+  const headerClass = cn("flex min-w-0 flex-1 items-center gap-2", !workspaceDocked && VIEW_TOGGLE_CLOSED_OFFSET)
   const shouldReduceMotion = Boolean(useReducedMotion())
   const { activeSession } = useActiveSession()
   const { rename } = useSessionList()
@@ -169,6 +173,7 @@ export function AgentChatHeader() {
     if (!header) return
     const measure = () => {
       const narrow = header.clientWidth < 260
+      setCompact(narrow)
       // 4rem rail + 48rem conversation + 2rem gap + 17.5rem card + 1rem inset.
       const width = header.closest("header")?.clientWidth ?? header.clientWidth
       const fits = width >= 72.5 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
@@ -250,8 +255,8 @@ export function AgentChatHeader() {
   // first Chat message starts the session.
   if (!activeSession) {
     return (
-      <div className="flex min-w-0 flex-1 items-center">
-        <SessionViewToggle className={viewToggleClassName} />
+      <div ref={headerRef} className={headerClass}>
+        <SessionViewToggle className="ml-auto" />
       </div>
     )
   }
@@ -266,7 +271,7 @@ export function AgentChatHeader() {
     </Button>
   )
   return (
-    <div ref={headerRef} className="flex min-w-0 flex-1 items-center gap-2">
+    <div ref={headerRef} className={headerClass}>
       {editing && activeSession ? (
         <motion.div
           className="grid w-fit max-w-full min-w-0 items-center"
@@ -336,16 +341,21 @@ export function AgentChatHeader() {
       )}
       {activeSession && !editing ? (
         <div className="flex shrink-0 items-center">
-          {isMobile ? null : (
+          {isMobile || compact ? null : (
             <SessionIdCopyButton sessionId={activeSession.sessionId} />
           )}
-          <DropdownMenu>
+          <DropdownMenu onOpenChange={(open) => {
+            if (!open) return
+            const current = history.current
+            setEntries(current && view === "chat" && !current.railVisible() ? current.entries : [])
+          }}>
             <DropdownMenuTrigger
               render={
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon-xs"
+                  className="size-10 md:size-7"
                   aria-label={t("common.more")}
                 />
               }
@@ -358,7 +368,31 @@ export function AgentChatHeader() {
                   <SquareMenuIcon /> {label}
                 </DropdownMenuItem>
               )}
-              {isMobile ? (
+              {compact && harnessSupportsTerminal(runHarnessId) && (
+                <>
+                  <DropdownMenuItem onClick={() => setView("chat")}>
+                    <MessagesSquareIcon /> {t("agentMessage.view.chat")} {view === "chat" && <CheckIcon className="ml-auto" />}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem disabled={!canOpenTerminal} onClick={() => setView("terminal")}>
+                    <SquareTerminalIcon /> {t("agentMessage.view.terminal")} {view === "terminal" && <CheckIcon className="ml-auto" />}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                </>
+              )}
+              {entries.length > 1 && (
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger><HistoryIcon /> {t("agentMessage.activity.questions")}</DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="max-h-[60dvh] w-60 max-w-[80vw] overflow-y-auto">
+                    {entries.map((entry, index) => (
+                      <DropdownMenuItem key={entry.id} onClick={() => history.current?.jump(entry)}>
+                        <span className="text-xs text-muted-foreground tabular-nums">{index + 1}</span>
+                        <span className="truncate">{entry.label || t("agentMessage.promptLabel")}</span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+              )}
+              {isMobile || compact ? (
                 <>
                   <SessionIdCopyMenuItem sessionId={activeSession.sessionId} />
                   <DropdownMenuSeparator />
@@ -369,13 +403,13 @@ export function AgentChatHeader() {
           </DropdownMenu>
         </div>
       ) : null}
-      <div className={cn("flex shrink-0 items-center gap-2", viewToggleClassName)}>
+      <div className="ml-auto flex shrink-0 items-center gap-2">
         {details.mode !== "sheet" && (
           <TooltipHint content={label}>
             {details.mode === "inline" ? toggle : <PopoverTrigger handle={details.handle} render={toggle} />}
           </TooltipHint>
         )}
-        <SessionViewToggle />
+        {!compact && <SessionViewToggle />}
       </div>
     </div>
   )

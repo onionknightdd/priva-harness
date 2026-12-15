@@ -6,6 +6,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next"
 
 import { LiveTextScope, StableText } from "../../../src/components/motion/stable-text"
 import type { AgentThreadMessage, StreamBlock } from "../../../src/features/agent-message/agent-message-data"
+import { ProcessStatusText } from "../../../src/features/agent-message/components/process-status-text"
 import { WorkingStatusLine } from "../../../src/features/agent-message/components/working-status-line"
 import { processActivityPieces } from "../../../src/features/agent-message/process-status"
 import { joinStatusText } from "../../../src/features/agent-message/status-pieces"
@@ -60,9 +61,13 @@ export function Fixtures() {
     <MotionConfig reducedMotion={reducedMotion ? "always" : "user"}>
       <div className="space-y-5">
         <section className="space-y-2">
-          <h2 className="text-sm text-muted-foreground">WorkingStatusLine · actual component</h2>
-          <div id="working-host" className="rounded border p-2" style={{ width: narrow ? 240 : "100%", maxWidth: "100%" }}>
+          <h2 className="text-sm text-muted-foreground">WorkingStatusLine · current action</h2>
+          <div id="action-host" style={{ width: 228 }}>
             <WorkingStatusLine message={message} />
+          </div>
+          <h2 className="text-sm text-muted-foreground">ProcessStatusText · cumulative summary</h2>
+          <div id="working-host" className="rounded border p-2" style={{ width: narrow ? 240 : "100%", maxWidth: "100%" }}>
+            <div className="flex min-w-0 text-ui"><ProcessStatusText message={message} isStreaming /></div>
           </div>
         </section>
         <section className="space-y-2">
@@ -147,6 +152,9 @@ async function runChecks() {
     await nextFrame()
     await nextFrame()
     const line = host.querySelector('[data-slot="working-status-line"]')!
+    const action = host.querySelector<HTMLElement>("#action-host")!
+    const actionClock = action.querySelector(".tabular-nums")
+    check("same kind uses one action before the clock", accessibleText(action).trim().startsWith(t("agentMessage.activity.read")))
     const clock = clockNode()!
     check("initial status and clock are visible", Boolean(line && clock && visibility(clock) > 0.9))
 
@@ -194,6 +202,9 @@ async function runChecks() {
     await sample("240px container", () => updateState(3))
     await sample("narrow simultaneous completion", () => updateState(5), workingHost(), 1_200)
     const expected = (clock.textContent ?? "") + joinStatusText(processActivityPieces(message.blocks ?? [], true, t))
+    check("ends without stale foreground tools", accessibleText(action).trim().startsWith(t("agentMessage.activity.working")))
+    check("action clock stays mounted", actionClock === action.querySelector(".tabular-nums"))
+    check("narrow action does not overflow", action.scrollWidth <= action.clientWidth + 1)
     check("exiting tool text is removed after settling", visibleText(workingHost()).replace(/\s/g, "") === expected.replace(/\s/g, ""))
     check("accessible status contains exactly the current sentence", accessibleText(workingHost()) === expected)
     check("accessible literal contains exactly its current value", accessibleText(literalHost()) === literal)

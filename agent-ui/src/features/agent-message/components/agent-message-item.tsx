@@ -14,6 +14,7 @@ import {
   MessageActions,
   MessageContent,
 } from "@/components/ai-elements/message"
+import { Button } from "@/components/ui/button"
 import { Marker, MarkerContent } from "@/components/ui/marker"
 import {
   Tooltip,
@@ -26,6 +27,7 @@ import { EASE_OUT } from "@/lib/ease"
 import { formatSessionRelativeTime, useSharedNow } from "@/lib/relative-time"
 
 import {
+  answerTextBlock,
   type AgentThreadMessage,
 } from "../agent-message-data"
 import { PopupsArmedContext } from "@/components/ui/popups-armed-context"
@@ -46,7 +48,7 @@ import { playControlPop } from "@/lib/motion-effects"
 
 const MotionMessageActions = motion.create(MessageActions)
 
-function AgentMessageCopyAction({ text }: { text: string }) {
+function AgentMessageCopyAction({ text, label }: { text: string; label?: string }) {
   const { t } = useTranslation()
   const [copyState, setCopyState] = React.useState<
     "idle" | "copied" | "failed"
@@ -66,7 +68,7 @@ function AgentMessageCopyAction({ text }: { text: string }) {
       ? t("agentMessage.copied")
       : copyState === "failed"
         ? t("agentMessage.copyFailed")
-        : t("agentMessage.copy")
+        : label ?? t("agentMessage.copy")
 
   return (
     <MessageAction
@@ -176,7 +178,7 @@ function AgentMessageRelativeTime({ createdAt }: { createdAt: string }) {
       <TooltipTrigger render={<span className="inline-flex" />}>
         <motion.time
           dateTime={relativeTime.dateTime}
-          className="ml-1 px-1 text-sm leading-none text-muted-foreground/50"
+          className="ml-1 px-1 text-xs leading-4 text-muted-foreground"
           initial={shouldReduceMotion ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: shouldReduceMotion ? 0 : 0.2 }}
@@ -196,7 +198,9 @@ function AgentMessageRelativeTime({ createdAt }: { createdAt: string }) {
 export const AgentMessageItem = React.memo(function AgentMessageItem({
   message,
   hideProcessHeader = false,
+  onEditQuestion,
 }: {
+  onEditQuestion?: () => void
   message: AgentThreadMessage
   hideProcessHeader?: boolean
 }) {
@@ -209,6 +213,12 @@ export const AgentMessageItem = React.memo(function AgentMessageItem({
   // reaches this message; see PopupsArmedContext.
   const [popupsArmed, setPopupsArmed] = React.useState(false)
   const armPopups = () => setPopupsArmed(true)
+
+  if (message.status === "queued") {
+    return <div role="status" className="mx-auto w-full max-w-3xl text-[13px] leading-5 text-muted-foreground">
+      {t("agentMessage.activity.queued")} · {t(`agentMessage.activity.${message.queueBehavior ?? "follow-up"}`)}
+    </div>
+  }
 
   if (message.role === "user" && !message.attachments?.length) {
     if (message.modelChange) return <ModelChangeCard change={message.modelChange} />
@@ -246,14 +256,25 @@ export const AgentMessageItem = React.memo(function AgentMessageItem({
   const replyText = message.role === "assistant" && message.status === "complete"
     ? assistantTimeline(message).map((section) => section.message.content).filter(Boolean).join("\n\n")
     : ""
+  // A failed run can have a complete, useful answer before the terminal error.
+  // Some terminal drivers echo that same text as the failure reason.
+  const failedBlocks = isError && message.role === "assistant" ? message.blocks : undefined
+  const answer = failedBlocks && answerTextBlock(failedBlocks)
+  const partial = answer && answer.text.trim() === message.content.trim()
+    ? failedBlocks?.filter((block) => block !== answer)
+    : failedBlocks
   const body = (
     <PopupsArmedContext.Provider value={popupsArmed}>
     <Message
       from={message.role}
+      className="pl-0"
       data-reply-scope={message.role === "assistant" ? "" : undefined}
       onPointerEnter={armPopups}
       onFocusCapture={armPopups}
     >
+      {partial?.length ? (
+        <AssistantStreamBody message={{ ...message, blocks: partial, content: "" }} isStreaming={false} hideProcessHeader />
+      ) : null}
       {isError ? (
         <motion.div
           className={cn("flex flex-col items-start gap-1", message.role === "assistant" ? "mx-auto w-full max-w-3xl" : "w-fit max-w-full")}
@@ -267,7 +288,7 @@ export const AgentMessageItem = React.memo(function AgentMessageItem({
               className="size-3.5"
               strokeWidth={1.75}
             />
-            {t("agentMessage.errorLabel")}
+            {t(message.role === "assistant" ? "agentMessage.activity.failed" : "agentMessage.errorLabel")}
           </div>
           {message.role === "user" ? (
             <UserMessageContent key={message.renderId ?? message.id} content={message.content} attachments={message.attachments} isError />
@@ -277,6 +298,14 @@ export const AgentMessageItem = React.memo(function AgentMessageItem({
           >
             <QuoteSelectable messageRole={message.role}>{message.content}</QuoteSelectable>
           </MessageContent>}
+          {message.role === "assistant" && (
+            <MessageActions>
+              <AgentMessageCopyAction text={message.content} label={t("agentMessage.activity.copyError")} />
+              {onEditQuestion && <Button type="button" variant="ghost" size="xs" onClick={onEditQuestion}>
+                {t("agentMessage.activity.editRetry")}
+              </Button>}
+            </MessageActions>
+          )}
         </motion.div>
       ) : (
         <>
@@ -293,6 +322,7 @@ export const AgentMessageItem = React.memo(function AgentMessageItem({
               hideProcessHeader={hideProcessHeader}
             />
           </MessageContent>}
+          {message.aborted && <p className="mx-auto w-full max-w-3xl text-[13px] leading-5 text-muted-foreground">{t("agentMessage.activity.aborted")}</p>}
           {replyText.trim() ? (
             <div className="mx-auto w-full max-w-3xl"><MotionMessageActions data-slot="assistant-actions" layout="position" layoutDependency={false}>
               <AgentMessageCopyAction text={replyText} />

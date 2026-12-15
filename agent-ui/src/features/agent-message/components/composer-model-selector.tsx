@@ -753,7 +753,7 @@ export function ComposerModelSelector({
               size="xs"
               className={cn(
                 COMPOSER_MODEL_TRIGGER_MAX_CLASS,
-                "w-max min-w-0 max-w-full shrink justify-start cursor-pointer overflow-hidden border-0 bg-transparent px-1.5 shadow-none hover:bg-muted/40 dark:bg-transparent dark:hover:bg-muted/30",
+                "w-max min-w-0 max-w-full shrink justify-start @max-[540px]/agent-message:h-10 cursor-pointer overflow-hidden border-0 bg-transparent px-1.5 shadow-none hover:bg-muted/40 dark:bg-transparent dark:hover:bg-muted/30",
                 COMPOSER_TEXT_CLASS
               )}
             />

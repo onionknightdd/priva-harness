@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react"
 import {
   LayoutGroup,
@@ -15,6 +16,9 @@ import {
   motion,
   useReducedMotionConfig,
 } from "motion/react"
+import { ChevronDownIcon } from "lucide-react"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Button } from "@/components/ui/button"
 import { flushSync } from "react-dom"
 import { useTranslation } from "react-i18next"
 
@@ -33,6 +37,7 @@ import { TickingNowProvider, useTickingNow } from "@/lib/relative-time"
 import { cn } from "@/lib/utils"
 
 import type { AgentThreadMessage } from "../agent-message-data"
+import type { QuestionHistory } from "../session-view-context"
 import { AGENT_CHAT_HEADER_HEIGHT, agentColumnClassName } from "../agent-chat-layout"
 import {
   captureExpandTrigger,
@@ -56,7 +61,7 @@ import {
   turnStickyParts,
   type ThreadTurn,
 } from "../thread-turns"
-import { isUserMessageBubble, scrollUserMessageTurnIntoView, userMessageRailEntries, type UserMessageRailEntry } from "../user-message-rail"
+import { isUserMessageBubble, scrollUserMessageTurnIntoView, userRailLabel, userMessageRailEntries, type UserMessageRailEntry } from "../user-message-rail"
 import { AgentMessageItem } from "./agent-message-item"
 import { FollowLatestMessage } from "./follow-latest-message"
 import { UserMessageRail } from "./user-message-rail"
@@ -77,10 +82,16 @@ const FILE_PREFETCH_TIMEOUT_MS = 400
 export function AgentMessageThread({
   messages,
   taskPlan,
+  history,
+  waiting,
+  onEditQuestion,
   onSelectionAction,
 }: {
   messages: AgentThreadMessage[]
   taskPlan?: TaskPlan | null
+  history?: RefObject<QuestionHistory | null>
+  waiting?: "question" | "tool"
+  onEditQuestion?: (text: string) => void
   onSelectionAction?: OnQuoteInChat
 }) {
   const { t } = useTranslation()
@@ -191,12 +202,13 @@ export function AgentMessageThread({
   )
 
   const renderMessage = useCallback(
-    (message: AgentThreadMessage, hideProcessHeader = false) => {
+    (message: AgentThreadMessage, hideProcessHeader = false, question?: string) => {
       const item = (
         <ThreadMessageColumn key={message.renderId ?? message.id}>
           <AgentMessageItem
             message={message}
             hideProcessHeader={hideProcessHeader}
+            onEditQuestion={question && onEditQuestion ? () => onEditQuestion(question) : undefined}
           />
         </ThreadMessageColumn>
       )
@@ -211,7 +223,7 @@ export function AgentMessageThread({
         </motion.div>
       )
     },
-    []
+    [onEditQuestion]
   )
 
   const jumpToUserMessage = useCallback((entry: UserMessageRailEntry) => {
@@ -237,13 +249,23 @@ export function AgentMessageThread({
     })
   }, [preparing, revealFrom])
 
+  useLayoutEffect(() => {
+    if (!history) return
+    history.current = {
+      entries: railEntries,
+      jump: jumpToUserMessage,
+      railVisible: () => Boolean(threadRowRef.current?.querySelector<HTMLElement>('[data-slot="user-message-rail"]')?.offsetWidth),
+    }
+    return () => { history.current = null }
+  }, [history, railEntries, jumpToUserMessage])
+
   return (
     <QuoteInChatContext.Provider value={onSelectionAction ?? null}>
     <ForkContext.Provider value={forkAvailability}>
     <TickingNowProvider value={now}>
     {/* FollowLatestMessage owns streaming and explicit follow animations. */}
     <MessageScrollerProvider autoScroll={false} scrollMargin={AGENT_CHAT_HEADER_HEIGHT}>
-      <div ref={threadRowRef} className="flex h-full min-h-0">
+      <div ref={threadRowRef} className="relative flex h-full min-h-0">
         <UserMessageRail entries={railEntries} onJump={jumpToUserMessage} scrollRootRef={threadRowRef} />
         <div className="min-h-0 min-w-0 flex-1">
       <MessageScroller>
@@ -273,6 +295,7 @@ export function AgentMessageThread({
                       isLast={index === turns.length - 1}
                       renderMessage={renderMessage}
                       turn={turn}
+                      waiting={waiting}
                     />
                   )
                 )}
@@ -311,46 +334,52 @@ function ThreadMessageColumn({ children }: { children: ReactNode }) {
   )
 }
 
+const PINNED_QUESTION_HEIGHT = 36
+
+function PinnedQuestion({ message, working }: { message: AgentThreadMessage; working: boolean }) {
+  const { t } = useTranslation()
+  const label = userRailLabel(message.content, message.attachments)
+  return (
+    // Overlap the bottom of the original bubble without adding to the turn height.
+    <StickyFreeze top={AGENT_CHAT_HEADER_HEIGHT} question
+      className={cn("group/question pointer-events-none", working ? "-mt-11" : "-mt-[60px]")}>
+      <ThreadMessageColumn>
+        <div data-pinned-question className="invisible flex h-9 justify-end group-data-pinned/question:visible">
+          <Popover>
+            <PopoverTrigger render={
+              <Button variant="secondary" size="sm" className="pointer-events-auto max-w-full rounded-2xl font-normal"
+                aria-label={t("agentMessage.activity.expand")} />
+            }>
+              <span className="truncate">{label}</span>
+              <ChevronDownIcon className="size-3.5 shrink-0" />
+            </PopoverTrigger>
+            <PopoverContent align="end" className="max-h-[45dvh] w-96 max-w-[85vw] overflow-auto text-sm leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {message.content || label}
+            </PopoverContent>
+          </Popover>
+        </div>
+      </ThreadMessageColumn>
+    </StickyFreeze>
+  )
+}
+
 const ThreadTurnItem = memo(function ThreadTurnItem({
   isLast,
+  waiting,
   renderMessage,
   turn,
 }: {
   isLast: boolean
+  waiting?: "question" | "tool"
   renderMessage: (
     message: AgentThreadMessage,
-    hideProcessHeader?: boolean
+    hideProcessHeader?: boolean,
+    question?: string
   ) => ReactNode
   turn: ThreadTurn
 }) {
   const { user, working } = turnStickyParts(turn)
-  const userRenderId = user?.renderId ?? user?.id
   const freezeTurn = user !== null || working !== null
-  const userRef = useRef<HTMLDivElement>(null)
-  const [userHeight, setUserHeight] = useState(0)
-  const hasWorking = working !== null
-
-  // The user bar height only positions the working line below it, so measure
-  // only while a reply is streaming. Reading it for every historical turn
-  // forced layout of each content-visibility:auto item and queued a second
-  // render per turn when a long transcript mounted.
-  useLayoutEffect(() => {
-    const userBar = userRef.current
-    if (!userBar || !hasWorking) {
-      setUserHeight(0)
-      return
-    }
-
-    const syncHeight = () => {
-      // Preserve fractional pixels so the stacked sticky backgrounds meet.
-      setUserHeight(userBar.getBoundingClientRect().height)
-    }
-
-    syncHeight()
-    const observer = new ResizeObserver(syncHeight)
-    observer.observe(userBar)
-    return () => observer.disconnect()
-  }, [hasWorking, userRenderId])
 
   return (
     <MotionScrollerItem
@@ -370,26 +399,23 @@ const ThreadTurnItem = memo(function ThreadTurnItem({
         </div>
       ) : null}
       {user ? (
-        <StickyFreeze
-          ref={userRef}
-          className={working ? "mt-2" : "mt-6"}
-          top={AGENT_CHAT_HEADER_HEIGHT}
-        >
-          {renderMessage(user)}
-        </StickyFreeze>
+        <>
+          <div className={working ? "mt-2" : "mt-6"}>{renderMessage(user)}</div>
+          <PinnedQuestion message={user} working={Boolean(working)} />
+        </>
       ) : null}
       {working ? (
         <StickyFreeze
           className="mt-2"
-          top={AGENT_CHAT_HEADER_HEIGHT + (user ? userHeight : 0)}
+          top={AGENT_CHAT_HEADER_HEIGHT + (user ? PINNED_QUESTION_HEIGHT : 0)}
         >
           <ThreadMessageColumn>
-            <WorkingStatusLine message={working} />
+            <WorkingStatusLine key={working.id} message={working} waiting={waiting} />
           </ThreadMessageColumn>
         </StickyFreeze>
       ) : null}
       {turn.replies.map((message) =>
-        renderMessage(message, message.status === "streaming")
+        renderMessage(message, message.status === "streaming", message.status === "error" ? user?.content : undefined)
       )}
     </MotionScrollerItem>
   )

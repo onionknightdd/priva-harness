@@ -92,8 +92,7 @@ export function activeUserMessageTurnId(viewport: HTMLElement): string | null {
 }
 
 function userMessageTurnTop(turn: HTMLElement): number {
-  // The first child is the user StickyFreeze. Its margin remains in normal
-  // flow even when its rendered box sticks to the header or leaves the turn.
+  // The original question stays in flow while its one-line summary is pinned.
   const userBar = turn.firstElementChild as HTMLElement
   return layoutTop(turn) + Number.parseFloat(getComputedStyle(userBar).marginTop)
 }
@@ -122,7 +121,7 @@ export function isUserMessageBubble(message: AgentThreadMessage): boolean {
   return userMessageSurface(message.content, message.compact) === "bubble"
 }
 
-function userRailLabel(content: string, attachments?: readonly MessageAttachment[]): string {
+export function userRailLabel(content: string, attachments?: readonly MessageAttachment[]): string {
   const text = content.trim()
   const names = (attachments ?? []).map((file) => file.name).filter((name) => name !== "")
   return collapseRailText(text ? motionMessagePreview(text) : names.join(", "))

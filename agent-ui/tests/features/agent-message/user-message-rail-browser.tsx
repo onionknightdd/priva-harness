@@ -38,8 +38,8 @@ let selected = ""
 export function Fixture() {
   const row = useRef<HTMLDivElement>(null)
   return <I18nextProvider i18n={i18n}><MotionConfig reducedMotion={reduced ? "always" : "never"}>
-    <div className="@container/agent-message w-[800px]">
-      <div ref={row} id="vertical" className="flex h-[320px]">
+    <div className="@container/agent-message w-[960px]">
+      <div ref={row} id="vertical" className="relative flex h-[320px]">
         <UserMessageRail entries={entries} scrollRootRef={row} onJump={(entry) => { selected = entry.id }} />
       </div>
     </div>

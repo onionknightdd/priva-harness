@@ -43,7 +43,7 @@ const { act } = React
 const { createRoot } = await import("react-dom/client")
 const { I18nextProvider, initReactI18next } = await import("react-i18next")
 const i18n = (await import("i18next")).createInstance()
-await i18n.use(initReactI18next).init({ lng: "en", resources: { en: { translation: { agentMessage: { scrollToLatest: "Scroll to latest" } } } } })
+await i18n.use(initReactI18next).init({ lng: "en", resources: { en: { translation: { agentMessage: { scrollToLatest: "Scroll to latest", activity: { latest: "New content" } } } } } })
 const {
   MessageScrollerProvider, MessageScroller, MessageScrollerViewport,
   MessageScrollerContent, MessageScrollerItem,
@@ -170,7 +170,12 @@ async function mount(options: { mounted?: boolean; reduce?: boolean } = {}) {
       })
       writes.length = 0
     },
-    async clickLatest() { await act(async () => host.querySelector<HTMLButtonElement>('[data-slot="message-scroller-button"]')!.click()) },
+    async clickLatest(detail = 1) {
+      await act(async () => {
+        host.querySelector<HTMLButtonElement>('[data-slot="message-scroller-button"]')!
+          .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail }))
+      })
+    },
     async close() { await act(async () => root.unmount()); host.remove(); resetExpandAnchor() },
   }
 }
@@ -231,6 +236,21 @@ test("manual scrolling pauses follow and the button resumes the same glide durin
     assert.equal(view.top, 1200)
     monotonic(view.writes)
     assert.equal(view.writes.some(({ kind }) => kind === "library"), false)
+  } finally { await view.close() }
+})
+
+test("only new output gets a badge and keyboard activation resumes immediately", async () => {
+  const view = await mount()
+  try {
+    const button = view.host.querySelector<HTMLButtonElement>('[data-slot="message-scroller-button"]')!
+    await view.pause(150)
+    await view.grow(1250, [message()])
+    assert.doesNotMatch(button.textContent ?? "", /New content/)
+    await view.grow(1400, [{ ...message(), content: "Example with an update" }])
+    assert.match(button.textContent ?? "", /New content/)
+    await view.clickLatest(0)
+    assert.equal(view.top, view.end())
+    assert.doesNotMatch(button.textContent ?? "", /New content/)
   } finally { await view.close() }
 })
 

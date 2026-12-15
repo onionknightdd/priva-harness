@@ -49,7 +49,7 @@ export function ComposerSlashMenu({
           <>
             <span className="flex min-w-0 flex-1 items-center gap-2">
               <span className="shrink-0">{command.name}</span>
-              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground/70">
+              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
                 {command.description}
               </span>
             </span>

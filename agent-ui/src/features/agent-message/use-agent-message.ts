@@ -315,6 +315,14 @@ export function useAgentMessage({ onComputerToolStarted, onDesignPreview, onMoti
     }
   }, [runHarnessId, modelReference, effort, contextWindow, enabledPluginIds, t])
 
+  const stop = React.useCallback(() => {
+    const id = connectionRef.current?.abort()
+    if (!id) return
+    setMessages((current) => current.map((item) =>
+      item.status === "streaming" && (item.id === id || item.renderId === id)
+        ? { ...item, stopping: true } : item))
+  }, [])
+
   const submit = React.useCallback(() => {
     const uploaded = readyComposerAttachments(attachments)
     const acceptsImages = modelReference !== null && imageInputModels.has(modelReference)
@@ -324,7 +332,9 @@ export function useAgentMessage({ onComputerToolStarted, onDesignPreview, onMoti
     const content = (slashCommand ? composeSlashMessage(slashCommand.name, draft) : draft).trim()
     if (!sessionReady || configurationRequestRef.current || interactions.length || !uploaded || (!content && !uploaded.length) || !modelReference || !runHarnessId || !runCwd.trim()) return
     const connection = ensureConnection()
-    const assistant = createAgentThreadMessage("assistant", "", "streaming")
+    const queued = Boolean(activeRunId || pendingIdsRef.current.size)
+    const assistant = createAgentThreadMessage("assistant", "", queued ? "queued" : "streaming")
+    if (queued) assistant.queueBehavior = queueBehavior
     const user = { ...createAgentThreadMessage("user", content), id: `${assistant.id}:user`,
       ...(uploaded.length ? { attachments: uploaded } : {}),
       ...(!uploaded.length && isCompactCommandUserMessage(content) ? { compact: { phase: "queued" as const } } : {}) }
@@ -347,9 +357,9 @@ export function useAgentMessage({ onComputerToolStarted, onDesignPreview, onMoti
     }
     submitChainRef.current = submitChainRef.current.catch(() => undefined).then(async () => {
       if (generation !== generationRef.current) return
-      if (queueBehavior !== "follow-up") {
+      if (queued && queueBehavior !== "follow-up") {
         if (queueBehavior === "steer") await connection.waitForTools()
-        connection.abort()
+        if (generation === generationRef.current) stop()
       }
       await connection.waitForIdle()
       if (generation !== generationRef.current) return
@@ -359,7 +369,7 @@ export function useAgentMessage({ onComputerToolStarted, onDesignPreview, onMoti
         cwd: runCwd.trim(), ...selection, promptSuggestions: inputSuggestions,
         theme: resolvedTheme === "dark" ? "dark" : "light" }, assistant.id).catch(failed)
     }).catch(failed)
-  }, [sessionReady, dispatchSelection, interactions.length, attachments, imageInputModels, slashCommand, draft, modelReference, runHarnessId, runCwd, ensureConnection, setLastModelReference, clearAttachments, queueBehavior, inputSuggestions, resolvedTheme, runMode, setRunModePending, t])
+  }, [activeRunId, stop, sessionReady, dispatchSelection, interactions.length, attachments, imageInputModels, slashCommand, draft, modelReference, runHarnessId, runCwd, ensureConnection, setLastModelReference, clearAttachments, queueBehavior, inputSuggestions, resolvedTheme, runMode, setRunModePending, t])
 
   const respondPermission = React.useCallback((response: InteractionResponse) => {
     const connection = connectionRef.current
@@ -418,14 +428,14 @@ export function useAgentMessage({ onComputerToolStarted, onDesignPreview, onMoti
     setContextWindow(next)
     synchronizeSelection(modelReference, effort, next)
   }, [modelReference, effort, synchronizeSelection])
-  const stop = React.useCallback(() => connectionRef.current?.abort(), [])
   const sendFollowUp = React.useCallback((text: string) => {
     const content = text.trim()
     if (!sessionReady || configurationRequestRef.current || !content || !modelReference || !runHarnessId || !runCwd.trim()) {
       return Promise.reject(new Error(t("agentMessage.visualActionUnavailable")))
     }
     const connection = ensureConnection()
-    const assistant = createAgentThreadMessage("assistant", "", "streaming")
+    const queued = Boolean(activeRunId || pendingIdsRef.current.size)
+    const assistant = createAgentThreadMessage("assistant", "", queued ? "queued" : "streaming")
     const user = restoreUiActionMessage({ ...createAgentThreadMessage("user", content), id: `${assistant.id}:user` })
     if (runHarnessId === "claude") setRunModePending(true)
     pendingIdsRef.current.add(assistant.id)
@@ -456,7 +466,7 @@ export function useAgentMessage({ onComputerToolStarted, onDesignPreview, onMoti
         }, assistant.id).then(resolve, rejectAction)
       }).catch(rejectAction)
     })
-  }, [sessionReady, dispatchSelection, modelReference, runHarnessId, runCwd, ensureConnection, inputSuggestions, resolvedTheme, runMode, setRunModePending, t])
+  }, [activeRunId, sessionReady, dispatchSelection, modelReference, runHarnessId, runCwd, ensureConnection, inputSuggestions, resolvedTheme, runMode, setRunModePending, t])
   const dismissPromptSuggestion = React.useCallback(() => setSuggestion((current) =>
     current && !current.dismissed ? { ...current, dismissed: true } : current), [])
   const updateDraft = React.useCallback((value: string) => {

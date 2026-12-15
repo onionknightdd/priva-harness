@@ -105,8 +105,8 @@ npx shadcn add @beui/switch
 旧短语可见 -> 旧短语淡出 + 新短语级联进入 -> 仅新短语
 ```
 
-2026-10-18：Agent progress 的时钟由 `ProcessElapsedText` 独立更新，隐藏过程标题时
-不创建计时器。统计仅在工具名称、状态或后台任务状态变化时重算；正文和工具输出
+主聊天的 `TurnClock` 和过程摘要的 `ProcessElapsedText` 各自独立更新时钟。隐藏过程标题时
+不创建摘要计时器。统计仅在工具名称、状态或后台任务状态变化时重算。正文和工具输出
 流式更新不触发统计渲染，统计计数不再排序。`TextCascade` 静止时保留普通文本，
 切换时临时拆成字符，由浏览器执行位移、透明度和模糊动画，结束后释放字符节点。
 保持原有弹簧、错峰时间和新旧文字重叠；连续更新不重启已退出中的文字，恢复动态
@@ -263,10 +263,10 @@ Harness 菜单项逐个入场                 playEnter（stagger 45ms）
 按用户确认的线框实现，桌面布局不变。
 
 ```text
-A. Chat 输入框：外壳宽度 < 480px 时固定两行（手机，或被侧栏 / Workspace 挤窄的聊天列）
+A. Chat 输入框外壳宽度 < 540px 时固定两行，手机和分栏使用同一条件
 +----------------------------------+
-| 输入你的问题，输入 / 使用技能…    |
-| + ▦            deepseek-flash  ⬆ |
+| 继续追问…                        |
+| +             模型 v    停止  发送 |
 +----------------------------------+
 
 B. 用量概览（< md）：首张卡片独占一行，日期区间占满宽度
@@ -440,16 +440,18 @@ sine in-out 滑过去，大约 480–860ms，起止都放慢；滚动中的内�
 [`FollowLatestMessage`](../agent-ui/src/features/agent-message/components/follow-latest-message.tsx)
 控制，继续使用上述平滑曲线。消息列表关闭组件库的 `autoScroll`，turn 不再设置
 `scrollAnchor`，避免组件库先跳到底或重定位新 turn，下一帧又被动画拉回。
-首次会话定位等到正文真正挂载再执行；展开内容仍保留触发位置，上滚后暂停跟随，
-发出新的用户消息重新跟随。StickyFreeze 的吸附布局不依赖组件库的滚动锚点。
+首次定位等到正文挂载再执行。上滚、选择正文或展开详情暂停跟随，展开时保留触发位置。
+暂停时下箭头用于定位，收到新输出才增加「有新内容」。鼠标和触屏点击平滑返回，
+键盘激活直接返回。发送新消息后恢复跟随。StickyFreeze 的吸附布局独立于滚动锚点。
 
 ```text
-内容增长 / 新用户消息 / 回到底部按钮
+内容增长 / 新用户消息 / 点击回到底部
                   |
                   v
        FollowLatestMessage -> 同一次平滑滚动
                   ^
-            用户上滚：暂停
+            上滚 / 选区 / 展开 -> 暂停 -> 新输出 -> 有新内容
+键盘回到底部 -> 立即定位 -> 恢复跟随
 ```
 
 滚动回归（仓库根目录）：
@@ -563,9 +565,7 @@ hover / focus 进入侧栏行 ──► 占位按钮 → Popover / DropdownMenu
   armed 后重挂，`Tooltip` 通过 `HeldFocusContext` 记住触发元素是否持有焦点并把焦点
   放回去。消息之外默认值为 `true`，行为不变。`Root.children` 为 payload 渲染函数时
   不延迟。
-- **`ThreadTurnItem.syncHeight` 只在有流式回复时测量。** 用户气泡高度只用于把
-  工作状态行贴在它下面，历史 turn 不再逐个 `getBoundingClientRect`（会强制布局
-  `content-visibility:auto` 的项）也不再各排一次 `setState`。
+- 用户提问的吸顶摘要为固定高度。历史 turn 无需逐个测量气泡或调度状态更新。
 - **fork 可用性改为 context。** `runSessionId` 在连接后才有值，之前它改变了
   `renderMessage` / 每条消息的 `forkDisabledReason` prop，整个线程重渲染；现在
   `ForkContext`（`fork-context.ts`）只让 45 个 fork 按钮更新。
@@ -630,7 +630,7 @@ streaming +1 turn ──► 窗口不变（无分片）
 2026-10-17：从第二条用户气泡起，消息区左侧使用
 [BeUI Preview Rail](https://beui.dev/components/motion/preview-rail)。一条刻度对应一条
 画成用户气泡的消息。悬停卡片沿用 Preview Rail 原卡片：用户文本单行，助手回复为
-`text-xs`、`text-muted-foreground/60` 的三级文本，最多两行，超出以 `......` 结尾，
+`text-xs`、`text-muted-foreground` 的三级文本，最多两行，超出以 `......` 结尾，
 卡片使用原组件的 `bg-card`，不再单独铺用户气泡底色。点击把该轮滚到顶栏下方。
 
 ```text
@@ -641,10 +641,12 @@ foldCommandSurfaces -> groupThreadTurns（消息区只分组一次）-> 用户�
 滚动停下后 -> 按轮次静态锚点点亮当前刻度
 ```
 
-刻度左边距与顶栏标题文字一致，最短保留 6px，向当前刻度每级增长前一级的 1/3。
+刻度放在阅读列左侧的空白里，最短保留 6px，向当前刻度每级增长前一级的 1/3。
 压缩标记、会话重置、模型或力度变更不进入刻度。行高在 24px 到 4px 之间按可用高度
-压缩，使刻度落在顶栏下沿和「跳到最新消息」按钮上沿之间。容器宽度小于 640px 时隐藏
-刻度，composer 左侧的 48px 占位一起隐藏，阅读列与输入框保持对齐。安装入口是
+压缩，使刻度落在顶栏下沿和「跳到最新消息」按钮上沿之间。聊天容器内容宽度小于
+864px 时隐藏刻度，通过「更多 → 历史提问」跳到同一位置。刻度绝对定位，第二轮
+出现时正文和输入框保持对齐。顶栏剩余宽度小于 260px 时，已建立会话的 Chat /
+Terminal 切换也收进「更多」。Workspace 按钮预留独立空间，取消额外边距动画。安装入口是
 `npx shadcn add @beui/preview-rail`；本地 `src/lib/ease.ts` 保留现有弹簧参数。
 
 悬停切换复用一张卡片，正文立即更新，位置与刻度通过共享弹簧追随；切换不重挂载，
@@ -723,7 +725,7 @@ WAAPI `element.animate` 做 `translateY(旧 − 新 → 0)` 的 FLIP，时长和
 isEmpty: true ──► spacer flexGrow=1（居中）      RO 记录 top₀
       │ 打开会话
 isEmpty: false ─► spacer flexGrow=0（贴底，瞬时）  useLayoutEffect 量 top₁
-                  composer 列 animate(translateY(top₀−top₁) → 0, 400ms, [0.16,1,0.3,1])
+                  composer 列 animate(translateY(top₀−top₁) → 0, 220ms, [0.16,1,0.3,1])
                   └─ 合成器线程跑，主线程同时挂载 turn 分片
 ```
 
@@ -1114,12 +1116,29 @@ Vite :15173 -> node_modules/.vite-15173
 [Be UI Agent Progress](https://beui.dev/components/agents/loading-states/agent-progress)
 的 3 × 3 方格。共享入口为 `components/ui/loading-state.tsx`，图案大小 16 × 16px，
 继承状态行文字颜色。九格依次间隔 140ms，缩放与透明度的循环时长为 1550ms。
-文案复用现有工作状态与工具活动摘要，图案置于文字滚动动画之外；回复结束时随状态行
-一同移除。系统或 MotionConfig 要求减少动态效果时，图案保持静态。
+图案置于文字滚动动画之外，回复结束时随状态行一同移除。系统或 MotionConfig
+要求减少动态效果时，九宫格与文字均保持静态。
 `ThinkingItem` 思考详情标题保持纯文字。
 
-流式输出时，工作状态吸附在用户消息下方，偏移使用用户消息的实际测量高度，
-保留小数像素，避免高度取整后两层背景之间出现缝隙。
+2026-12-15 更新。运行中使用 `current-activity.ts` 选择前台动作。同类并行沿用短语，
+混合并行显示前台调用数。排除后台任务、子工具和任务面板更新。`command-activity.ts`
+使用程序和明确子命令识别测试、构建、Git 等，未知或复合命令显示「正在运行命令」。
+短语变化沿用文字扫光与级联过渡，合并 120ms 内的短暂变化。计时靠右，随本轮持续更新。
+
+```text
+提问 -> 当前动作 + 本轮计时 -> 用时和累计过程摘要 -> 回答及操作
+                |-> 问题 / 审批 -> 等待你的回复 / 等待授权 -> 恢复当前动作
+                |-> 停止 -> 正在停止 -> 已停止
+                +-> 失败 -> 保留输出 + 原因 -> 复制错误 / 编辑后继续
+追问 -> 排队和发送策略 -> run.started -> 开始本轮计时
+```
+
+有待发送的草稿时，停止和发送同时可见。发送提示沿用现有队列偏好，停止只作用于
+已分发的本轮，草稿和附件不变。编辑后继续把原提问文字追加到草稿，等待用户发送。
+上下文用量达到 70% 后在环旁显示百分比，90% 时使用警示色。
+
+原始提问留在正常文档流。提问滚出后，同一位置用 36px 高的单行摘要吸顶，
+点击可查看原文。下一轮进入视口后撤下旧摘要。运行状态吸附在摘要下方。
 
 重新加载会话时，`ThreadGlass` 在消息挂载和滚动位置恢复后、首帧绘制前读取
 原生吸附位置，让玻璃与渐变遮罩同时出现。未吸附时，背景只覆盖 Header。
@@ -1127,7 +1146,7 @@ Vite :15173 -> node_modules/.vite-15173
 2026-09-16：用户消息吸附背景采用
 [Glassmorphism Navbar](https://www.shadcn.io/blocks/navbar-glassmorphism) 的材质：
 `bg-background/60` 和 `backdrop-blur-[20px]`（20px）。玻璃层各边均不画边框或阴影，
-气泡尺寸不变，工作状态条仍紧接用户消息的实际下沿。
+原气泡尺寸不变，工作状态条紧接吸顶摘要的下沿。
 用户气泡保留 `user-message` 底色，毛玻璃覆盖聊天面板整行宽度，包含正文左右留白。
 滚动视口与 turn 使用全宽，`ThreadMessageColumn` 在背景内保留左 16px / 右 20px
 留白及居中的 `max-w-3xl` 阅读列。线程视口向外覆盖 `AgentMessage` 的水平内边距，
@@ -1184,7 +1203,7 @@ Thinking  2.3s  v
 主聊天和 Workspace 子 Agent 的「执行过程」共用 `groupTraceBlocks` 和
 `TraceGroupView`，Workflow 详情沿用原来的展示。正文由 `assistantPieces`
 一次划分。过程中的相邻文本按块逐条显示，最后的回答在总 Trace 外。流式运行时
-总摘要仍吸顶，完成后默认收起，有在途后台任务时沿用原来的展开规则。
+当前动作吸顶，完成后累计摘要带有常显箭头，默认收起，有在途后台任务时沿用原来的展开规则。
 
 ```text
 WorkingStatusLine
@@ -3385,8 +3404,8 @@ Agent dashboard 作为随源码分发的 Skill 加载。模型在 Markdown 中�
 A2UI Express 代码块；前端在引用处绘制，不再从工具结果提取看板。所有看板与正文共用
 对话阅读列，完整定义到达前显示准备状态，编译错误提供明确原因和「让助手修复」。
 
-Composer 使用彩色 Dashboard 图标与小号 BeUI Switch，Skill 过程行复用同一彩色图标。
-开关只改变 `enabledPluginIds`，不注入产品系统提示、不切换 MCP 工具。
+Dashboard 入口放在 Composer「＋ → 插件」中。启用后输入区显示可移除标签，Skill 过程行复用同一彩色图标。
+勾选只改变 `enabledPluginIds`，不注入产品系统提示、不切换 MCP 工具。
 服务端确认前保留实际状态并禁用重复点击；当前回答结束后应用排队配置，失败保留
 最近一次确认的状态。终端查看连接保持挂载，重连和切换聊天读取会话实际插件配置。
 
@@ -3402,6 +3421,7 @@ Composer 使用彩色 Dashboard 图标与小号 BeUI Switch，Skill 过程行复
 │   📎 上传附件       │
 │ ────────────────── │
 │ 插件                │
+│ ✓   Dashboard      │
 │ ✓ 🖥 Computer Use   │  未加载时无勾；应用中禁用
 │ ────────────────── │
 │ MCP                 │
@@ -3410,7 +3430,7 @@ Composer 使用彩色 Dashboard 图标与小号 BeUI Switch，Skill 过程行复
 ```
 
 ```text
-Dashboard Switch -> session.configure -> 当前回答结束 -> 原生 Skill 加载 / 卸载
+Dashboard 菜单项 -> session.configure -> 当前回答结束 -> 原生 Skill 加载 / 卸载
                          |                                  |
                          +-> 失败 -> 保留实际开关状态       +-> ACK 更新开关
 终端预览 ----------------------------------------------------> 保持查看连接
@@ -3517,7 +3537,7 @@ Pi 从磁盘加载的原生压缩记录没有保存触发原因，只有夹在
 气泡（包括附件消息）继续吸顶。
 
 ```text
-用户气泡                   -> StickyFreeze -> 工作状态排在气泡下
+用户提问                   -> 单行摘要吸顶 -> 工作状态排在摘要下
 压缩 / 重置 / 设置 marker  -> 普通文档流  -> 工作状态仍从页头下吸顶
 压缩展开：marker + 完整摘要 -> 后续回复顺排，摘要随滚动离开
 ```

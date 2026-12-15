@@ -7,12 +7,14 @@ export const StickyFreeze = React.forwardRef<
     children: React.ReactNode
     className?: string
     top?: number
+    question?: boolean
   }
 >(function StickyFreeze(
   {
     children,
     className,
     top = 0,
+    question,
   },
   forwardedRef
 ) {
@@ -20,6 +22,7 @@ export const StickyFreeze = React.forwardRef<
     <div
       ref={forwardedRef}
       data-slot="sticky-freeze"
+      data-question={question || undefined}
       className={cn("sticky z-20 w-full min-w-0", className)}
       style={{ top }}
     >

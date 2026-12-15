@@ -174,10 +174,15 @@ async function runChecks() {
     await twoFrames()
     const button = host.querySelector<HTMLButtonElement>('[data-slot="message-scroller-button"][data-direction="end"]')!
     check("return-to-end button is active before click", button?.getAttribute("data-active") === "true")
-    await follow("button click with streaming growth", () => button.click(), [
+    await follow("button click with streaming growth", () => button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })), [
       { at: 100, run: () => grow(140) }, { at: 210, run: () => grow(140) },
     ])
 
+    scrollUp(320)
+    await twoFrames()
+    button.click()
+    check("keyboard activation reaches the end synchronously", Math.abs(viewport().scrollHeight - viewport().clientHeight - viewport().scrollTop) <= 1)
+    await twoFrames()
     scrollUp(320)
     await twoFrames()
     await follow("new user turn resumes following without anchor jumps", appendTurn)

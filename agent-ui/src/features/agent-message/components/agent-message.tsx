@@ -20,7 +20,6 @@ import { foldThreadTaskPlan } from "../task-plan"
 import { useProjectGitStatus } from "../use-project-git-status"
 import type { ContextUsage } from "../context-usage"
 import { appendQuotedDraft } from "../quote-selection"
-import { hasUserMessageRail } from "../user-message-rail"
 import { serializeMessageSelections } from "../message-select-action"
 import type { OnQuoteInChat } from "../selection-actions-context"
 import type { ComposerEditorHandle } from "./composer-editor"
@@ -137,7 +136,7 @@ export function AgentMessage({
   const { activeSession, forkError, runCwd, runSessionId } = useActiveSession()
   const { setDraftCwd } = useChatSessionActions()
   const workspaceFiles = useOptionalWorkspaceFiles()
-  const { setView, details } = useSessionView()
+  const { setView, history, details } = useSessionView()
   const inlineDetails = activeSession && details.open && details.mode === "inline"
   const plan = useMemo(() => foldThreadTaskPlan(messages), [messages])
   const git = useProjectGitStatus({
@@ -166,16 +165,17 @@ export function AgentMessage({
     hadInteraction.current = Boolean(pending)
   }, [pending])
   const isEmpty = messages.length === 0 && activeSession === null
-  const showUserMessageRail = useMemo(
-    () => hasUserMessageRail(messages),
-    [messages]
-  )
   // Every inline file reference subscribes to the selection action, so keep
   // its identity stable while the draft and connection state change.
   const selectionContext = useRef({ draft, onDraftChange })
   useLayoutEffect(() => {
     selectionContext.current = { draft, onDraftChange }
   })
+  const editQuestion = useCallback((text: string) => {
+    const { draft, onDraftChange } = selectionContext.current
+    onDraftChange(draft.trim() && draft !== text ? `${draft}\n\n${text}` : text)
+    requestAnimationFrame(() => composerEditorRef.current?.focus(true))
+  }, [])
   const onSelectionAction = useCallback<OnQuoteInChat>((quote) => {
     const { draft, onDraftChange } = selectionContext.current
     if (quote.type === "selection" && composerEditorRef.current) {
@@ -298,6 +298,9 @@ export function AgentMessage({
             >
               <UiActionProvider onContinue={onContinue}>
               <AgentMessageThread
+                waiting={pending?.kind}
+                onEditQuestion={editQuestion}
+                history={history}
                 taskPlan={inlineDetails ? null : plan}
                 messages={messages}
                 onSelectionAction={onSelectionAction}
@@ -312,9 +315,6 @@ export function AgentMessage({
         ref={dockRef}
         className={cn("flex shrink-0", !isEmpty && "pt-1.5")}
       >
-        {showUserMessageRail ? (
-          <div aria-hidden className="ml-4 hidden w-12 shrink-0 @min-[640px]/agent-message:block" />
-        ) : null}
         <div className={cn("min-w-0 flex-1", agentColumnClassName)}>
         {pending && onInteractionResponse ? (
           <motion.div key={pending.requestId} ref={composerShellRef}

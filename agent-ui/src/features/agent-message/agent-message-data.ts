@@ -6,7 +6,7 @@ import { isTaskBoardTool } from "./task-plan"
 
 export type AgentMessageRole = "user" | "assistant"
 
-export type AgentMessageStatus = "streaming" | "complete" | "error"
+export type AgentMessageStatus = "streaming" | "complete" | "error" | "queued"
 
 export type ToolCardStatus = "started" | "running" | "completed"
 
@@ -121,6 +121,9 @@ export type AgentThreadMessage = {
   /** Wall-clock length of the finished run. Absent while the run is still streaming. */
   durationMs?: number
   status: AgentMessageStatus
+  queueBehavior?: import("../settings/agent-preferences").QueueBehavior
+  stopping?: boolean
+  aborted?: boolean
   transcriptUuid?: string
   modelChange?: { model?: string; output?: string }
   effortChange?: { effort?: string; output?: string }

@@ -19,7 +19,7 @@ const COMPOSER_SUGGEST_ITEM_CLASS =
   "relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none"
 // Five option rows (2rem) under the group label (1.75rem), plus the list's p-1.
 const SUGGEST_MENU_LIST_CLASS =
-  "relative max-h-[calc(1.75rem+2rem*5+0.5rem)] overflow-x-hidden overflow-y-auto overscroll-contain p-1"
+  "relative max-h-[min(45dvh,12.25rem)] overflow-x-hidden overflow-y-auto overscroll-contain p-1"
 
 const SUGGEST_MENU_ENTER = { duration: 0.18, ease: EASE_OUT } as const
 const SUGGEST_MENU_EXIT = { duration: 0.12, ease: EASE_OUT } as const
@@ -339,7 +339,7 @@ export function ComposerSuggestMenu({
             />
           </div>
           <Separator />
-          <div className="px-3 py-2 text-xs text-muted-foreground/70">
+          <div className="px-3 py-2 text-xs text-muted-foreground">
             <Trans
               i18nKey={hintKey}
               components={{

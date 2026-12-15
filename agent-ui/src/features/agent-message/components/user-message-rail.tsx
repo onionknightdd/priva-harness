@@ -101,7 +101,7 @@ export function UserMessageRail({
   return (
     <div
       data-slot="user-message-rail"
-      className="ml-4 hidden h-full w-12 shrink-0 @min-[640px]/agent-message:block"
+      className="absolute inset-y-0 left-2 z-20 hidden w-12 @min-[864px]/agent-message:block"
       style={{
         "--user-message-rail-top": `${AGENT_CHAT_HEADER_HEIGHT}px`,
         "--user-message-rail-bottom": `${USER_MESSAGE_RAIL_BOTTOM_CLEARANCE}px`,
@@ -156,7 +156,7 @@ function RailReply({ text }: { text: string }) {
   return (
     <div
       data-slot="preview-rail-description"
-      className="relative mt-[calc(0.25rem+1px)] max-h-[2lh] overflow-hidden pr-[2em] text-xs leading-5 font-medium text-muted-foreground/60 [overflow-wrap:anywhere] before:absolute before:right-0 before:bottom-0 before:content-['......'] after:absolute after:right-0 after:h-[1lh] after:w-[2em] after:bg-card after:content-['']"
+      className="relative mt-[calc(0.25rem+1px)] max-h-[2lh] overflow-hidden pr-[2em] text-xs leading-5 font-medium text-muted-foreground [overflow-wrap:anywhere] before:absolute before:right-0 before:bottom-0 before:content-['......'] after:absolute after:right-0 after:h-[1lh] after:w-[2em] after:bg-card after:content-['']"
     >
       {text}
     </div>

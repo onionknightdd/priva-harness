@@ -104,7 +104,10 @@ export function ComposerContextRing({
   const segments = showCategories ? contextUsageSegments(usage) : []
 
   return (
-    <div className={cn("flex size-6 items-center justify-center", className)}>
+    <div className={cn("flex h-6 items-center justify-center gap-1", className)}>
+      {(tone === "warn" || tone === "crit") && (
+        <span aria-hidden className={cn("text-xs tabular-nums", TONE_CLASS[tone])}>{percent}%</span>
+      )}
       <Popover open={open} onOpenChange={setOpen}>
         <Tooltip disabled={open}>
           <TooltipTrigger

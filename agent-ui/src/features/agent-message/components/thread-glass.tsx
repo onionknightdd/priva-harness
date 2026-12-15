@@ -20,6 +20,7 @@ export function ThreadGlass() {
     const clearClip = (bar: HTMLElement) => {
       const foreground = bar.firstElementChild as HTMLElement
       foreground.style.clipPath = ""
+      bar.removeAttribute("data-pinned")
     }
 
     const paint = () => {
@@ -37,7 +38,14 @@ export function ThreadGlass() {
         // change its intersection and cause repeated hide/show notifications.
         foreground.style.clipPath = clip > 0 ? `inset(${clip}px 0 0)` : ""
         const stickyTop = viewportTop + Number.parseFloat(bar.style.top)
-        if (bounds.top <= stickyTop && bounds.top < viewportBottom) {
+        const stuck = bounds.top <= stickyTop + 0.5 && bounds.top < viewportBottom
+        if (bar.dataset.question) {
+          const next = bar.closest('[data-slot="message-scroller-item"]')?.nextElementSibling
+          const nextVisible = next?.hasAttribute("data-user-message-turn") && next.getBoundingClientRect().top < viewportBottom
+          bar.toggleAttribute("data-pinned", stuck && !nextVisible)
+          if (nextVisible) continue
+        }
+        if (stuck) {
           bottom = Math.max(bottom, bounds.bottom - viewportTop)
         }
       }

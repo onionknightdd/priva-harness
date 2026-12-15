@@ -269,7 +269,7 @@ document.querySelector("#run")!.addEventListener("click", async () => {
     render("done")
     await settle()
     check(!groups().length && !!$("[data-reply]") && actions().length === 1, "finished trace collapses independently of the answer and its one action bar")
-    $("button[aria-expanded=false]").click()
+    $(".is-assistant button[aria-expanded=false]").click()
     await settle()
     check(groups()[1]?.querySelector("button")?.textContent === "已使用 3 个工具，1 个失败" && !host.querySelector("[data-trace-wheel]"), "history uses a static summary with the failed call count")
     groups()[1].querySelector("button")!.click()

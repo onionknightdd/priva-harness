@@ -81,6 +81,31 @@ for (const harness of ["claude", "pi"] as const) test(`${harness} context config
   }
 })
 
+test("stopping before a session is assigned aborts only the dispatched run once it starts", async () => {
+  const originals = ["window", "WebSocket"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const)
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { location: { protocol: "http:", host: "localhost" } } })
+  Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: Socket })
+  const connection = connectAgentSession({ harness: "claude" }, {
+    onFrame: () => {}, onError: assert.fail, onSession: () => {}, onConnection: () => {},
+  })
+  try {
+    const socket = Socket.instances.at(-1)!
+    socket.open()
+    const run = connection.start({ text: "first", cwd: "/work", model: "model", harness: "claude" }, "run")
+    assert.equal(connection.abort(), "run")
+    assert.equal(socket.sent.length, 1)
+    socket.frame({ type: "run.started", runId: "run", seq: 1 })
+    assert.deepEqual(socket.sent[1], { type: "run.abort", harness: "claude", runId: "run", sessionId: "session" })
+    socket.frame({ type: "run.aborted", runId: "run", seq: 2 })
+    await run
+    assert.equal(connection.abort(), undefined)
+    assert.equal(socket.sent.length, 2)
+  } finally {
+    connection.disconnect()
+    for (const [key, descriptor] of originals) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else Reflect.deleteProperty(globalThis, key) }
+  }
+})
+
 test("a response completion leaves the session connected for task notices and another response", async () => {
   const originals = ["window", "WebSocket"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const)
   Object.defineProperty(globalThis, "window", { configurable: true, value: { location: { protocol: "http:", host: "localhost" } } })

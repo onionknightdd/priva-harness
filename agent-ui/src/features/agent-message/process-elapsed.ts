@@ -28,7 +28,8 @@ export function settledRunDuration(
 export function useProcessElapsedLabel(
   message: ProcessElapsedMessage,
   isStreaming: boolean,
-  t: TFunction
+  t: TFunction,
+  compact = false
 ): string {
   const running = isStreaming && message.status !== "error"
   const start = Date.parse(message.createdAt)
@@ -41,6 +42,7 @@ export function useProcessElapsedLabel(
 
   if (running) {
     const ms = Number.isFinite(start) && start > 0 ? Math.max(0, now - start) : 0
+    if (compact) return formatRunClock(ms)
     return t("agentMessage.runningFor", { time: formatRunClock(ms) })
   }
   if (message.durationMs !== undefined && message.durationMs > 0) {

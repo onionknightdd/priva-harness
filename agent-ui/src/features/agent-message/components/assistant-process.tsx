@@ -223,13 +223,13 @@ export function AssistantProcess({
       >
         <CollapsibleTrigger
           className={cn(
-            "group/process-trigger flex max-w-full min-w-0 items-center gap-1 rounded-md bg-transparent px-0 py-0.5 text-left text-ui leading-snug font-medium text-muted-foreground/70 hover:text-muted-foreground/70",
+            "group/process-trigger flex max-w-full min-w-0 items-center gap-1 rounded-md bg-transparent px-0 py-0.5 text-left text-[13px] leading-5 font-medium text-muted-foreground hover:text-foreground",
             focusRing
           )}
         >
           <ProcessStatusText message={message} isStreaming={isStreaming} />
           <ChevronDownIcon
-            className="size-3.5 shrink-0 opacity-0 transition-[opacity,transform] duration-200 group-hover/process-trigger:opacity-100 group-focus-visible/process-trigger:opacity-100 group-data-open/process:rotate-180 motion-reduce:transition-none"
+            className="size-3.5 shrink-0 transition-transform duration-200 group-data-open/process:rotate-180 motion-reduce:transition-none"
           />
         </CollapsibleTrigger>
         <AgentDisclosure open={isStreaming || open} unmountOnClose overflowWhenOpen>
@@ -242,7 +242,7 @@ export function AssistantProcess({
 
 export function TextItem({ text }: { text: string }) {
   return (
-    <div className="w-full min-w-0 px-0 py-0.5 text-sm text-foreground">
+    <div className="w-full min-w-0 px-0 py-0.5 text-[13px] leading-5 text-foreground">
       <QuoteSelectable>
         <MessageResponse
           className={cn(
@@ -805,7 +805,7 @@ function ProcessItemGroup({
   return (
     <ItemGroup
       className={cn(
-        "gap-1 py-0 text-muted-foreground/70 has-data-[size=sm]:gap-1 has-data-[size=xs]:gap-1",
+        "gap-1 py-0 text-muted-foreground has-data-[size=sm]:gap-1 has-data-[size=xs]:gap-1",
         className
       )}
     >
@@ -855,7 +855,7 @@ function ProcessRow({
         </ItemMedia>
       ) : null}
       <ItemContent className="min-w-0 flex-none">
-        <ItemTitle data-tool-text={toolStatus ? true : undefined} className="text-ui font-normal">{title}</ItemTitle>
+        <ItemTitle data-tool-text={toolStatus ? true : undefined} className="text-[13px] leading-5 font-normal">{title}</ItemTitle>
       </ItemContent>
       {toolStatus === "error" ? <ToolResultStatusIndicator status="error" /> : null}
       {showActions ? (
@@ -874,7 +874,7 @@ function ProcessRow({
       <Item
         size="sm"
         data-tool-status={toolStatus}
-        className="w-fit max-w-full bg-transparent px-0 py-0.5 text-ui hover:bg-transparent"
+        className="w-fit max-w-full bg-transparent px-0 py-0.5 text-[13px] leading-5 hover:bg-transparent"
       >
         {header}
       </Item>
@@ -893,7 +893,7 @@ function ProcessRow({
       <Item
         size="sm"
         data-tool-status={toolStatus}
-        className="w-fit max-w-full cursor-pointer bg-transparent px-0 py-0.5 text-left text-ui hover:bg-transparent aria-expanded:bg-transparent"
+        className="w-fit max-w-full cursor-pointer bg-transparent px-0 py-0.5 text-left text-[13px] leading-5 hover:bg-transparent aria-expanded:bg-transparent"
         render={<CollapsibleTrigger />}
       >
         {header}

@@ -40,6 +40,8 @@ export function FollowLatestMessage({
 }) {
   const { t } = useTranslation()
   const [following, setFollowing] = useState(true)
+  const [unread, setUnread] = useState(false)
+  const previousOutput = useRef<AgentThreadMessage | undefined>(undefined)
   const pinnedRef = useRef(true)
   const programmaticRef = useRef(false)
   const previousIdsRef = useRef<string[] | null>(null)
@@ -50,6 +52,7 @@ export function FollowLatestMessage({
   const setPinned = useCallback((pinned: boolean) => {
     pinnedRef.current = pinned
     setFollowing(pinned)
+    if (pinned) setUnread(false)
   }, [])
 
   const releaseFollow = useCallback(() => {
@@ -133,6 +136,19 @@ export function FollowLatestMessage({
   }, [setPinned, threadKey])
 
   useLayoutEffect(() => {
+    let latest: AgentThreadMessage | undefined
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === "assistant" && messages[i].status !== "queued") {
+        latest = messages[i]
+        break
+      }
+    }
+    const before = previousOutput.current
+    previousOutput.current = latest
+    if (!pinnedRef.current && latest && before && (
+      latest.id !== before.id || latest.content !== before.content || latest.blocks !== before.blocks ||
+      latest.workflows !== before.workflows || latest.nestedAgents !== before.nestedAgents
+    )) setUnread(true)
     const ids = messages.map((message) => message.renderId ?? message.id)
     const previous = previousIdsRef.current
     previousIdsRef.current = ids
@@ -170,7 +186,15 @@ export function FollowLatestMessage({
       setPinned(isScrolledToEnd(viewport))
     }
 
+    const pauseForSelection = () => {
+      const selection = document.getSelection()
+      if (selection && !selection.isCollapsed && viewport.contains(selection.anchorNode)) releaseFollow()
+    }
     const stopGlide = () => {
+      if (isExpandScrollLocked()) {
+        releaseFollow()
+        return
+      }
       if (!followFrameRef.current) return
       cancelAnimationFrame(followFrameRef.current)
       followFrameRef.current = 0
@@ -178,6 +202,7 @@ export function FollowLatestMessage({
       setPinned(isScrolledToEnd(viewport))
     }
 
+    document.addEventListener("selectionchange", pauseForSelection)
     viewport.addEventListener("scroll", onScroll, { passive: true })
     viewport.addEventListener("wheel", stopGlide, { passive: true })
     viewport.addEventListener("touchmove", stopGlide, { passive: true })
@@ -229,32 +254,37 @@ export function FollowLatestMessage({
         followFrameRef.current = 0
         programmaticRef.current = false
       }
+      document.removeEventListener("selectionchange", pauseForSelection)
       viewport.removeEventListener("scroll", onScroll)
       viewport.removeEventListener("wheel", stopGlide)
       viewport.removeEventListener("touchmove", stopGlide)
       observer.disconnect()
       mutations.disconnect()
     }
-  }, [followLatest, setPinned])
+  }, [followLatest, releaseFollow, setPinned])
 
   return (
     <MessageScrollerButton
+      size={unread ? "sm" : "icon-sm"}
       className={cn(
         "relative inset-s-auto translate-x-0 rtl:translate-x-0 data-[direction=end]:bottom-auto data-[direction=end]:data-[active=false]:translate-y-0 data-[active=false]:hidden",
         // The library only knows the distance to the end; keep this control
         // hidden while our glide is already following that changing end.
+        unread && "rounded-full px-3 text-xs",
         following && "hidden"
       )}
       onClick={(event) => {
         // Keep the button on the same glide as streaming updates. The library's
         // native smooth scroll would otherwise compete with the animation.
         event.preventDefault()
+        instantFollowRef.current = event.detail === 0
         event.currentTarget.blur()
         resetExpandAnchor()
         setPinned(true)
         followLatest()
       }}
     >
+      {unread && <span>{t("agentMessage.activity.latest")}</span>}
       <ArrowDownIcon />
       <span className="sr-only">{t("agentMessage.scrollToLatest")}</span>
     </MessageScrollerButton>

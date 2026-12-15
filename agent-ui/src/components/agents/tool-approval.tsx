@@ -98,7 +98,7 @@ export function ToolApprovalCode({
       className={cn(
         // Parameter values sit in a narrow grid column with nowhere to scroll
         // on touch, so they wrap instead of clipping (as ToolResultOutput does).
-        "whitespace-pre-wrap break-all rounded-lg border border-border/50 bg-muted/30 px-2.5 py-2",
+        "whitespace-pre-wrap break-all text-[13px] leading-5",
         className,
       )}
     />
@@ -191,14 +191,14 @@ export function ToolApproval({
         className={cn(collapsePanel, (reduce || keyboard) && "transition-none")}>
         <div className="max-h-[min(50dvh,28rem)] overflow-y-auto overscroll-contain">
           {description ? <p className="px-4 pb-3 leading-5 text-muted-foreground">{description}</p> : null}
-          {parameters.length ? <dl className="mx-4 mb-4 grid gap-2 rounded-xl border border-border/50 bg-background/70 p-3">
+          {parameters.length ? <dl className="mx-4 mb-4 grid gap-2.5">
             {parameters.map((parameter) => (
               <div
                 key={parameter.id}
-                className="grid min-w-0 gap-1 text-xs sm:grid-cols-[minmax(0,7rem)_minmax(0,1fr)] sm:items-start sm:gap-3"
+                className="grid min-w-0 gap-1 text-xs @min-[440px]/agent-message:grid-cols-[minmax(0,6rem)_minmax(0,1fr)] @min-[440px]/agent-message:items-start @min-[440px]/agent-message:gap-3"
               >
-                <dt className="text-muted-foreground">{parameter.label}</dt>
-                <dd className="min-w-0 break-words font-mono text-foreground/85">
+                <dt className="leading-5 text-muted-foreground [overflow-wrap:anywhere]">{parameter.label}</dt>
+                <dd className="min-w-0 break-words font-mono text-foreground">
                   {parameter.value}
                 </dd>
               </div>
