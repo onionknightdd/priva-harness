@@ -188,6 +188,9 @@ async function runChecks() {
       if (!initiallyOpen) await click(details)
       const card = document.querySelector<HTMLElement>('[data-slot="session-details"]')!
       check("details show the current session folder and tracked branch", card.textContent?.includes("other") && card.textContent.includes("origin/main"))
+      const brand = card.querySelector('[role="img"][aria-label]')?.getAttribute("aria-label")
+      check("the harness is identified by its logo and accessible name only",
+        Boolean(brand && card.querySelector('[role="img"] img') && !card.textContent?.includes(brand)))
       const changes = card.querySelector<HTMLElement>(`button[aria-label^="${t("agentMessage.details.changes")}"]`)!
       check("the changes row includes file count, additions and deletions",
         ["5", "+128", "−32"].every((text) => changes.textContent?.includes(text)))
@@ -217,6 +220,11 @@ async function runChecks() {
         await settle()
         check("reversing a close leaves a single interactive card", document.querySelectorAll(cardSelector).length === 1
           && !document.querySelector<HTMLElement>(cardSelector)!.inert)
+        const openCard = document.querySelector<HTMLElement>(cardSelector)!
+        const panel = openCard.closest("aside")
+        await click(button("Existing conversation", host))
+        check("switching projects preserves the open panel and refreshes the directory in place",
+          panel?.isConnected === true && panel.contains(openCard) && openCard.textContent?.includes("existing") === true)
         await toggle()
         await settle()
         check("the closed card is removed after its exit", !document.querySelector(cardSelector))
@@ -226,9 +234,10 @@ async function runChecks() {
     }
     const existingProject = [...host.querySelectorAll<HTMLElement>('[data-slot="collapsible"]')].find((item) => item.textContent?.includes("Existing conversation") && item.querySelector('button[aria-label="' + t("sidebar.projects.createSession") + '"]') && !item.textContent?.includes("New conversation"))
     if (!existingProject) throw new Error("Missing existing project group")
+    const previousSockets = fixtures.sockets.length
     await click(button(t("sidebar.projects.createSession"), existingProject))
     check("a new empty draft clears the previous session details", !document.querySelector(cardSelector))
-    check("existing project plus starts a clean draft in that project's cwd", Boolean(indicator("/workspace/work/existing")) && draft().textContent === "" && fixtures.sockets.length === 1)
+    check("existing project plus starts a clean draft in that project's cwd", Boolean(indicator("/workspace/work/existing")) && draft().textContent === "" && fixtures.sockets.length === previousSockets)
 
     await click(indicator("/workspace/work/existing"))
     fixtures.holdPaths.add("/workspace/slow")

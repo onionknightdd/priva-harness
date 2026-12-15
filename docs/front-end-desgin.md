@@ -3696,7 +3696,7 @@ Diff -> inline or split rows -> measured chunks -> visible chunks + overscan
 ### 会话详情
 
 2026-12-15 · [会话详情](../agent-ui/src/features/agent-message/components/session-details.tsx)
-使用顶栏 `SquareMenu` 图标。空白页和未发送的草稿都隐藏入口。首次发送后立即可用。
+顶栏和手机「更多」菜单使用 Lucide `LayoutList` 图标。空白页和未发送的草稿都隐藏入口。首次发送后立即可用。
 仅在工作区关闭且聊天可用宽度达到 72.5rem 时，右上角自动展开 17.5rem 宽的卡片。
 草稿和绑定后的会话共用 `conversationKey`，收到 ID 时保留当前开合状态和已加载的 Git 摘要。
 按会话记住本次页面内的收起偏好。正文、跟随按钮和输入框保持同一中心线。
@@ -3708,7 +3708,7 @@ Diff -> inline or split rows -> measured chunks -> visible chunks + overscan
 [会话标题] [更多]              [详情] [聊天 | 终端] [工作区]
                               +------------------------------+
        消息和输入框           | priva-harness          [文件] |
-            |                 | Claude Agent SDK   Sonnet 4.6 |
+            |                 | [品牌图标]         Sonnet 4.6 |
             |                 +------------------------------+
             |                 | 运行回归测试          2/4 [v] |
             |                 | 后台任务         1 个运行中 > |
@@ -3730,6 +3730,11 @@ o [动态串流] 设计零件          | +--------------------------+ |
 手机 / 极窄顶栏              -> 更多 -> 会话详情 -> 底部 Sheet
 ```
 
+- 常驻卡片和 Popover 使用主题的 `shadow-md` 浅阴影。项目名和行标题用半粗体，
+  模型、说明和统计用较小的常规字。运行环境只显示品牌图标，名称保留在悬停提示和
+  无障碍标签中，模型名靠右。
+- 切换两个已展开的会话时保留卡片，避免重播入场动效。任务清单的展开状态属于当前会话。
+  同目录切换时原位刷新 Git 数据，换目录时立即移除旧数据，并为分支和变更各预留一行。
 - 在 Git 分组下方按需显示[只读串流预览](../agent-ui/src/features/desktop-app/preview.tsx)，电脑在上，应用在下，各一张。常驻卡片、Popover 和手机底部 Sheet 使用相同内容。点击预览进入相应标签，只有 Workspace 可以操作电脑、接管应用、交还和保存。
 - [侧栏会话](../agent-ui/src/features/sidebar/content/project-session-item.tsx)在标题前显示一个动态彩色 [StreamingAppsIcon](../agent-ui/src/features/desktop-app/streaming-apps-icon.tsx)，保留运行状态点和任务数。任一串流存在就保留图标，减少动态效果时用静态图标。应用标签、空窗口、摘要与历史工具行用静态版本，当前技能和工具调用沿用[工具图标规则](#agent-工具图标)。
 - 可见的摘要或 Workspace 有人在看就保持连接。最后一个观看窗口离开 10 分钟后，电脑移除预览并保留系统桌面，单应用尝试安全退出。未写回文件或保存对话框阻止退出时保留恢复入口。详见[串流服务](architecture/native-application-streaming.md)。
@@ -3747,7 +3752,7 @@ o [动态串流] 设计零件          | +--------------------------+ |
 - 从仓库根目录运行以下回归测试。开发服务器的
   `/tests/features/project-directory/project-directory-browser.html?zh` 中点击
   **Run project directory checks**，分别在宽屏、窄屏和减少动态效果下验证首次发送、会话绑定、
-  快速开合、后台任务插入、项目目录、分支、文件数和增删行数。
+  快速开合、会话切换、品牌图标、后台任务插入、项目目录、分支、文件数和增删行数。
 
 ```sh
 ./services/agent-runner/ts/node_modules/.bin/tsx --tsconfig agent-ui/tsconfig.app.json --test agent-ui/tests/features/git/*.test.ts agent-ui/tests/features/git/*.test.tsx agent-ui/tests/features/file-browser/*.test.ts agent-ui/tests/features/file-browser/*.test.tsx agent-ui/tests/features/agent-message/session-git-indicator.test.tsx agent-ui/tests/features/agent-message/session-view-context.test.tsx agent-ui/tests/features/agent-message/session-view.test.ts agent-ui/tests/features/agent-message/task-plan.test.ts agent-ui/tests/features/workspace/*.test.tsx

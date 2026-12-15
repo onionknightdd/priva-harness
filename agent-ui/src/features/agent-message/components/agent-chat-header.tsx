@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { CheckIcon, CopyIcon, HistoryIcon, MessagesSquareIcon, MoreHorizontalIcon, SquareMenuIcon, SquareTerminalIcon } from "lucide-react"
+import { CheckIcon, CopyIcon, HistoryIcon, LayoutListIcon, MessagesSquareIcon, MoreHorizontalIcon, SquareTerminalIcon } from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
 import { useTranslation } from "react-i18next"
 
@@ -257,7 +257,7 @@ export function AgentChatHeader() {
       aria-expanded={details.open}
       className="h-[26px] w-7 rounded-md aria-expanded:bg-tabs-background"
       onClick={details.mode === "inline" ? (event) => details.setOpen(!details.open, event.detail === 0) : undefined}>
-      <SquareMenuIcon aria-hidden="true" />
+      <LayoutListIcon aria-hidden="true" />
     </Button>
   )
   return (
@@ -348,7 +348,7 @@ export function AgentChatHeader() {
             <DropdownMenuContent align="start" side="bottom" className="w-fit">
               {details.mode === "sheet" && (
                 <DropdownMenuItem onClick={() => details.setOpen(true)}>
-                  <SquareMenuIcon /> {label}
+                  <LayoutListIcon /> {label}
                 </DropdownMenuItem>
               )}
               {compact && harnessSupportsTerminal(runHarnessId) && (

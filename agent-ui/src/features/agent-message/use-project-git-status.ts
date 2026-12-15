@@ -13,7 +13,6 @@ export type ProjectGitStatusOptions = {
 
 type State = {
   cwd: string
-  conversationKey: number
   status: GitStatus | null
   summary: GitSummary | null
   error: string | null
@@ -42,17 +41,17 @@ export function useProjectGitStatus({ cwd, conversationKey, isStreaming, enabled
             setState((previous) => {
               // Keep the current numbers through an overlay's exit and re-open.
               // The next full read refreshes them in place, without a loading flash.
-              const last = previous?.cwd === cwd && previous.conversationKey === conversationKey ? previous.summary : null
+              const last = previous?.cwd === cwd ? previous.summary : null
               const sameHead = last && last.root === status.root && last.branch === status.branch && last.commit === status.commit
               return {
-                cwd, conversationKey, status, error: null,
+                cwd, status, error: null,
                 summary: "files" in status ? status : sameHead ? last : null,
               }
             })
           }
         },
         (error: unknown) => {
-          if (!request.signal.aborted) setState({ cwd, conversationKey, status: null, summary: null, error: error instanceof Error ? error.message : String(error) })
+          if (!request.signal.aborted) setState({ cwd, status: null, summary: null, error: error instanceof Error ? error.message : String(error) })
         }
       )
     }
@@ -88,8 +87,8 @@ export function useProjectGitStatus({ cwd, conversationKey, isStreaming, enabled
     }
   }, [cwd, conversationKey, isStreaming, enabled])
 
-  // Do not show the previous project's branch while the next request loads.
-  const current = enabled && state?.cwd === cwd && state.conversationKey === conversationKey ? state : null
+  // Switching chats refreshes Git, but the working tree belongs to the directory.
+  const current = enabled && state?.cwd === cwd ? state : null
   return {
     status: current?.status ?? null,
     summary: current?.summary ?? null,

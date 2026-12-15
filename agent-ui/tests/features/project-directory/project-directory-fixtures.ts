@@ -91,7 +91,10 @@ export function installProjectDirectoryFixtures(liveApps = false) {
       return Response.json({ exists: Object.fromEntries((paths ?? []).map((path) => [path, true])) })
     }
     if (url.pathname === "/api/sandbox/agent/profile") return Response.json({ queue_behavior: "follow-up" })
-    if (/^\/api\/sandbox\/agent\/sessions\/new-session-\d+\/context-usage$/.test(url.pathname)) return Response.json(null)
+    if (url.pathname === "/api/sandbox/agent/sessions/existing-session/thread") {
+      return Response.json({ messages: [], add_dirs: [], run_mode: "agent", live_run_id: null })
+    }
+    if (/^\/api\/sandbox\/agent\/sessions\/(?:new-session-\d+|existing-session)\/context-usage$/.test(url.pathname)) return Response.json(null)
     if (url.pathname === "/api/sandbox/agent/sessions/running") return Response.json({ running: [], warm: [] })
     if (url.pathname === "/api/sandbox/agent/sessions") return Response.json({
       active_cwd: "/workspace/work/existing", groups: [...new Set(sessions.map((session) => session.cwd))].map((cwd) => ({

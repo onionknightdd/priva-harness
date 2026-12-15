@@ -42,12 +42,12 @@ type DetailsProps = {
   git: ReturnType<typeof useProjectGitStatus>
 }
 
-const row = "flex min-h-[33px] w-full items-center gap-2.5 px-2 text-left text-[13px] leading-5 font-medium text-foreground/90 max-md:min-h-11"
+const row = "flex min-h-[33px] w-full items-center gap-2.5 px-2 text-left text-[13px] leading-5 font-semibold text-foreground max-md:min-h-11"
 const action = cn(row, "h-auto justify-start border-0 py-1")
 const icon = "size-[17px] shrink-0 text-muted-foreground"
-const secondary = "ml-auto flex items-center gap-1.5 text-[12.5px] font-normal text-muted-foreground"
+const secondary = "ml-auto flex items-center gap-1.5 text-xs font-normal text-muted-foreground"
 const reveal = "motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out starting:opacity-0"
-const card = "w-[17.5rem] overflow-y-auto overscroll-contain rounded-2xl border bg-popover text-popover-foreground shadow-xs scrollbar-thin"
+const card = "w-[17.5rem] overflow-y-auto overscroll-contain rounded-2xl border border-border/75 bg-popover text-popover-foreground shadow-md scrollbar-thin"
 const closed = { opacity: 0, y: -4, scale: 0.97 }
 const visible = { opacity: 1, y: 0, scale: 1 }
 const enter = { duration: 0.18, ease: EASE_OUT }
@@ -124,7 +124,7 @@ function DetailsContent({ modelReference, plan, git }: DetailsProps) {
   const reduced = useReducedMotionConfig()
   const stream = useContext(DesktopAppContext)
   const { details } = useSessionView()
-  const { runCwd, runSessionId } = useActiveSession()
+  const { conversationKey, runCwd, runSessionId } = useActiveSession()
   const { runHarnessId } = useHarness()
   const files = useOptionalWorkspaceFiles()
   const { openTasks } = useWorkspaceWorkflow()
@@ -145,7 +145,7 @@ function DetailsContent({ modelReference, plan, git }: DetailsProps) {
     transition: { layout: enter, opacity: { delay: 0.045, duration: 0.135, ease: EASE_OUT } },
     exit: reduced ? undefined : { opacity: 0, transition: leave },
   } as const
-  const harness = runHarnessId && t(getHarnessOption(runHarnessId).nameKey)
+  const harness = runHarnessId ? t(getHarnessOption(runHarnessId).nameKey) : undefined
 
   function navigate(action: () => void) {
     if (details.mode !== "inline") details.setOpen(false)
@@ -158,7 +158,7 @@ function DetailsContent({ modelReference, plan, git }: DetailsProps) {
         <TooltipHint content={runCwd}>
           <div className={row}>
             <LaptopIcon className={icon} />
-            <span className="truncate font-semibold">{fileNameFromPath(runCwd) || runCwd}</span>
+            <span className="truncate text-sm">{fileNameFromPath(runCwd) || runCwd}</span>
             {files && runCwd && (
               <Button variant="ghost" size="icon-sm" className="-mr-2 ml-auto h-7 text-muted-foreground max-md:size-10"
                 aria-label={t("agentMessage.details.openFiles")}
@@ -170,17 +170,18 @@ function DetailsContent({ modelReference, plan, git }: DetailsProps) {
         </TooltipHint>
         {runHarnessId && <TooltipHint content={model ? `${harness}\n${model}` : harness}>
           <div className={row}>
-            <HarnessBrandLogo harnessId={runHarnessId} className="size-[17px] shrink-0" />
-            <span className="shrink-0">{harness}</span>
+            <span role="img" aria-label={harness} className="shrink-0">
+              <HarnessBrandLogo harnessId={runHarnessId} className="size-[17px]" />
+            </span>
             {model && <DetailLabel className={cn(secondary, "block")} text={displayModelName(model)} />}
           </div>
         </TooltipHint>}
       </motion.div>
-      <AnimatePresence initial={false} mode="popLayout">
+      <AnimatePresence key={runCwd} initial={false} mode="popLayout">
         {(plan || tasks.length > 0) && (
           <motion.div key="activity" {...sectionMotion} className="relative">
             <AnimatePresence initial={false} mode="popLayout">
-              {plan && <motion.div key="plan" {...sectionMotion}><PlanRow plan={plan} /></motion.div>}
+              {plan && <motion.div key="plan" {...sectionMotion}><PlanRow key={conversationKey} plan={plan} /></motion.div>}
               {tasks.length > 0 && (
                 <motion.div key="tasks" {...sectionMotion}>
                   <BackgroundTasksRow tasks={tasks} onOpen={() => navigate(openTasks)} />
@@ -190,7 +191,7 @@ function DetailsContent({ modelReference, plan, git }: DetailsProps) {
           </motion.div>
         )}
         {runCwd && gitState && (
-          <motion.div key={gitState} {...sectionMotion}>
+          <motion.div key="git" {...sectionMotion}>
             <GitRows git={git} onOpen={(root) => navigate(() => files?.openDirectoryInWorkspace(runCwd, root))} />
           </motion.div>
         )}
@@ -255,7 +256,12 @@ function GitRows({ git, onOpen }: { git: DetailsProps["git"]; onOpen: (root: str
       </TooltipHint>
     </div>
   )
-  if (!summary) return <div role="status" aria-label={t("common.loading")}><Skeleton className="m-2 h-4 w-1/2" /></div>
+  if (!summary) return (
+    <div role="status" aria-label={t("common.loading")}>
+      <div className={row}><Skeleton className="h-3 w-1/2" /></div>
+      <div className={row}><Skeleton className="h-3 w-3/4" /></div>
+    </div>
+  )
   const { root, branch, commit, upstream, ahead, behind, files, conflicts, additions, deletions, partial } = summary
   if (!root) return null
   const BranchIcon = branch ? GitBranchIcon : GitCommitHorizontalIcon

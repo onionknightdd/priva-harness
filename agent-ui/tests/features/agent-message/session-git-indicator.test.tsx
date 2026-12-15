@@ -80,7 +80,7 @@ test("visible session details share one Git request with the branch indicator", 
     await respond(latest(), data)
     assert.ok(view.host.querySelector('[aria-label="Git branch: main"]'))
     assert.equal(view.host.querySelector("output")?.textContent, "128/32")
-    await view.update({ conversationKey: 2 })
+    await view.update({ conversationKey: 2, cwd: "/workspace/another" })
     assert.equal(view.host.textContent, "")
     const pending = latest()
     await view.update({ summary: false })
@@ -88,6 +88,29 @@ test("visible session details share one Git request with the branch indicator", 
     assert.equal(latest().path, "/api/sandbox/git/status")
     await respond(pending, data)
     assert.equal(view.host.querySelector("output"), null)
+  } finally { await view.close() }
+})
+
+test("switching conversations in the same directory refreshes Git without clearing the previous result", async () => {
+  const view = await mount({ summary: true })
+  try {
+    const data = { ...status(latest().cwd, "main"), files: 3, additions: 128, deletions: 32 }
+    await respond(latest(), data)
+    const output = view.host.querySelector("output")!
+    const before = requests.length
+    await view.update({ conversationKey: 1 })
+    assert.equal(requests.length, before + 1)
+    assert.equal(latest().path, "/api/sandbox/git/summary")
+    assert.equal(output.isConnected, true)
+    assert.equal(output.textContent, "128/32")
+    const pending = latest()
+    await view.update({ conversationKey: 2 })
+    assert.equal(pending.signal.aborted, true)
+    const updated = { ...data, additions: 129 }
+    await respond(latest(), updated)
+    await respond(pending, data)
+    assert.equal(view.host.querySelector("output"), output)
+    assert.equal(output.textContent, "129/32")
   } finally { await view.close() }
 })
 
