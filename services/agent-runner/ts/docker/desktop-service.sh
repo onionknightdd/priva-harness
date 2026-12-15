@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Xfwm and the desktop browser each size Mesa's thread pools from the
+# host CPU count. Leave room for the streamed app in the same Pod.
+export LP_NUM_THREADS=2
+
 wait_for_display() {
   for _ in {1..150}; do
     if xdpyinfo >/dev/null 2>&1; then return; fi

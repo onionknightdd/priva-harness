@@ -26,7 +26,8 @@ def command(engine, root, interactive, document):
         # The worker still restricts files and process access before exec.
         return ["chrome", "--no-sandbox", "--no-first-run", "--no-default-browser-check",
                 "--password-store=basic", "--disable-background-networking", "--disable-sync",
-                "--disable-extensions", "--disable-gpu", "--force-renderer-accessibility", "about:blank"]
+                "--disable-extensions", "--disable-component-extensions-with-background-pages",
+                "--renderer-process-limit=2", "--disable-gpu", "--force-renderer-accessibility", "about:blank"]
     if engine == "blender":
         args = ["blender", "--factory-startup", "--disable-autoexec", "-t", "2"]
         args += ["-p", "0", "0", "1280", "800"] if interactive else ["-b"]
