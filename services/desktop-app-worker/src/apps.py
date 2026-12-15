@@ -4,6 +4,8 @@ import shutil
 APPS = {
     "mousepad": dict(name="Mousepad", kind="file", description="Read or edit plain text, Markdown, JSON or CSV.",
                      extensions=["txt", "md", "json", "csv", "log", "xml", "yaml", "yml"]),
+    "chrome": dict(name="Google Chrome", kind="file", extensions=[],
+                   description="Browse HTTP/HTTPS sites in a new temporary Chrome profile on the container network. No local files or shared desktop logins. Navigate via Ctrl+L."),
     "blender": dict(name="Blender", kind="project", description="Edit mesh assets and 3D scenes. Specify units for OBJ, STL and PLY.",
                     extensions=["blend", "glb", "gltf", "ply", "obj", "stl"]),
     "freecad": dict(name="FreeCAD", kind="project", description="Inspect and edit precise CAD parts and solids.",
@@ -19,6 +21,12 @@ def catalog():
 def command(engine, root, interactive, document):
     if engine == "mousepad" and interactive:
         return ["mousepad", "--disable-server", "--opening-mode=window"] + ([str(document)] if document else [])
+    if engine == "chrome" and interactive and not document:
+        # Like the desktop, this non-privileged Pod cannot create user namespaces.
+        # The worker still restricts files and process access before exec.
+        return ["chrome", "--no-sandbox", "--no-first-run", "--no-default-browser-check",
+                "--password-store=basic", "--disable-background-networking", "--disable-sync",
+                "--disable-extensions", "--disable-gpu", "--force-renderer-accessibility", "about:blank"]
     if engine == "blender":
         args = ["blender", "--factory-startup", "--disable-autoexec", "-t", "2"]
         args += ["-p", "0", "0", "1280", "800"] if interactive else ["-b"]

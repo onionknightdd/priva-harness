@@ -1,12 +1,12 @@
 # 桌面应用串流
 
-2026-12-15 · [会话详情与应用窗口](../front-end-desgin.md#会话详情) · [3D 工程](creativity-3d.md) · [部署](../development/debian-minikube.md#desktop-app-worker)
+2026-12-16 · [会话详情与应用窗口](../front-end-desgin.md#会话详情) · [3D 工程](creativity-3d.md) · [部署](../development/debian-minikube.md#desktop-app-worker)
 
 ## 常驻插件与应用选择
 
 ```text
-Claude / Pi -- streaming_apps_open --------+--> File binding (Mousepad) --+
-                                          |                              |
+Claude / Pi -- streaming_apps_open --------+--> File (Mousepad) ----------+
+                                          +--> Temporary window (Chrome) +
                                           +--> Project binding ----------+--> DesktopAppService
 3D workbench / creativity_3d_open_preview ----> (Blender / FreeCAD)        |        |
 Agent ------ streaming_apps_observe/act ---------------------------------+        +--> worker.sock
@@ -32,6 +32,7 @@ Session details
 | `streaming_apps_close` | 指定 id。禁止越过用户的输入租约、未完成的检查点、未写回的文件或应用保存对话框 |
 
 - [普通文件](../../services/agent-runner/ts/src/harness/desktop-app/file-binding.ts)使用经校验的私有副本。Mousepad 接受注册的常见文本扩展名，限 16 MiB，拒绝隐藏路径、链接和含 NUL 的文件。先在编辑器内按 Ctrl+S，再在应用窗口点「写回工作区」。Runner 核对原文件摘要后，用同目录的临时文件原子替换原文件。若原文件已改变，写回失败，副本仍保留在窗口中。不带 file 启动的是临时窗口。退出仅保留已写回的内容。
+- 串流浏览器使用 `streaming_apps_open({"app":"chrome"})`。Google Chrome 使用单独的临时 HOME 和浏览器配置，不接受工作区文件与启动参数。观察画面后用 Ctrl+L 输入 HTTP 或 HTTPS 地址并回车。同一会话再次打开会复用当前窗口，接管与交还不清除登录状态。关闭后删除 Cookie、缓存和下载文件。需要已有桌面标签或登录状态时，使用 Computer Use 操作桌面的 Chromium。
 - [工程适配器](../../services/agent-runner/ts/src/harness/creativity-3d/desktop-binding.ts)负责模型来源、版本、草稿与校验。通用插件打开模型时先导入一个新工程，不覆盖原始文件。未提供模型时使用 Studio 或 CAD 起始工程。编辑已有工程优先用 `creativity_3d_open_preview` 指定 desktop 和来源。手动点击 3D 原生入口会切到「应用」，复用相同来源的 Live 进程。交还时按需生成草稿，保存版本时先验证再发布。
 - [会话详情](../../agent-ui/src/features/agent-message/components/session-details.tsx)在 Git 信息下方分别显示「电脑」与「应用」预览。点击预览切换到对应的 Workspace 标签。单应用默认只读，用户显式接管后才允许输入。摘要始终只显示只读 canvas。仅摘要可见时请求服务端缩小的画面，同一目标的工作区已连接时直接复用该解码画面。[画面镜像](../../agent-ui/src/features/desktop-app/stream-surface.ts)在支持的浏览器按画面更新复制，每秒最多 10 帧。离开视口或隐藏页面时停止复制。可见的单应用预览意外断流时，按 1、2、4 秒间隔最多重试三次，隐藏或切到 Workspace 时取消。重试只申请只读画面。
 - [Computer Use 观察器](../../services/agent-runner/ts/src/harness/desktop-app/computer-activity.ts)在本机 `cua_repl` 的 `js` 或 `js_reset` 调用开始时激活预览，包括浏览器操作、环境查询和原生应用操作。只匹配实时工具名，参数更新和历史回放不会重复激活。共享电脑只标记最近一次激活的会话。通用 `node_repl` 和登记的远程电脑不触发本机预览。电脑使用独立的只读端口，配置见[电脑接口](../development/debian-minikube.md#电脑接口与配置)。
@@ -58,7 +59,7 @@ Worker 复用 Runner 镜像里 CUA 的 Linux Sky 驱动。每个调用只启动�
 {"id":"01134125-618d-4769-a745-40234e21107d","expectedEpoch":3,"action":{"type":"key","key":"s","modifiers":["ctrl"]}}
 ```
 
-用户看到 Mousepad、Blender 或 FreeCAD 及其菜单、偏好设置和文件对话框。每次原生会话创建独占的 1280 × 800 Xvfb、Xauthority、D-Bus 会话和 xfwm4，无桌面面板或文件管理器。只启动目标应用并最大化。采集整个私有显示器可以保留多个原生子窗口，避免裁切普通桌面或遗漏新的顶层窗口。多台应用同时平铺和广域网视频编码留待实测有需求后评估。
+用户看到 Mousepad、Google Chrome、Blender 或 FreeCAD 及其菜单、偏好设置和文件对话框。每次原生会话创建独占的 1280 × 800 Xvfb、Xauthority、D-Bus 会话和 xfwm4，无桌面面板或文件管理器。只启动目标应用并最大化。采集整个私有显示器可以保留多个原生子窗口，避免裁切普通桌面或遗漏新的顶层窗口。多台应用同时平铺和广域网视频编码留待实测有需求后评估。
 
 3D 对象查询、修改和保存能力由引擎桥接提供。Agent 发送受约束的业务操作，Blender 通过 `bpy.app.timers` 在主线程消费请求，FreeCAD 在 GUI 模式下通过 Qt 定时器执行。浏览器画面与用户键鼠走 RFB，Agent 的 GUI 操作走 Worker。浏览器不需要处理生成模型的 Python。精确几何来自原生引擎。
 
@@ -153,9 +154,10 @@ Personal Runner (uid 1000)              Worker (uid 1001)
 ```
 
 - [WorkerClient](../../services/agent-runner/ts/src/infrastructure/desktop-app/worker-client.ts)通过 `/run/priva-apps/worker.sock` 发送 `/health`、`/run`、`/cancel`。服务用 SO_PEERCRED 检查 UID 1000。每次工作用随机目录、固定输入输出名和受限文件类型。拒绝软链接、多硬链接、非常规文件及超限输入。接收端检查结果结构和文件后再纳入工程。
-- [部署清单](../../deploy/agent-runner/minikube.yaml)只向图形容器挂载临时卷。原生进程使用独立 HOME 和最小环境，Blender 禁用自动执行。[应用限制](../../services/desktop-app-worker/src/sandbox.py)使用 Landlock ABI 6 隔离抽象 socket、信号与文件范围，seccomp 限制非 Unix 网络和跨进程操作。缺少所需内核能力时工作容器启动失败。Pod 共享网络命名空间，生产部署不能宣称容器层完全断网。独立 Docker 探针另加 `--network none`。
+- [部署清单](../../deploy/agent-runner/minikube.yaml)只向图形容器挂载临时卷。原生进程使用独立 HOME 和最小环境，Blender 禁用自动执行。[应用限制](../../services/desktop-app-worker/src/sandbox.py)使用 Landlock ABI 6 隔离抽象 socket、信号与文件范围，seccomp 限制跨进程操作，Mousepad、Blender 和 FreeCAD 只允许 Unix 套接字。缺少所需内核能力时工作容器启动失败。Pod 共享网络命名空间，生产部署不能宣称容器层完全断网。独立 Docker 探针另加 `--network none`。
+- Chrome 直连容器网络。[浏览器策略](../../services/desktop-app-worker/chrome-policy.json)限制网页导航为 HTTP、HTTPS 及初始空白页。容器能访问的内网站点也可访问。Chrome 的子进程需要只读访问 Worker 的 `/proc`，因此部署时应保留独立的 PID 命名空间。当前 Pod 禁止提权和嵌套用户命名空间，与共享桌面的 Chromium 一样以 `--no-sandbox` 启动，依赖容器和 Worker 的文件、进程隔离。仅在受信的个人环境中使用。
 - 适用边界为受信个人 Runner。工作区用户及其同 UID 终端具有 Runner 权限。应用本身有 Python 控制台和文件对话框。单应用会话只限定显示范围，服务器端只读只保护相应 RFB 通道。不能用它替代多用户身份认证、租户隔离或恶意文件隔离，切勿把个人 Runner API 直接暴露到公网。
 
 ## 验证入口
 
-先看 [PoC 的实测与限制](../../experiments/native-app-streaming/README.md)，再按 [AGENTS.md](../../AGENTS.md)运行 [集成验证](../../services/desktop-app-worker/tests/probe.sh)。测试分别覆盖 Mousepad 会话预览、Sky 截图、拖拽中断、多行中文输入、浏览器接管和拒绝旧操作、私有文件写回、真实引擎创建和重开、同进程 Live、只读握手、单次票据、键鼠接管、掉线、人工写锁、FreeCAD 原生保存和浏览器的结果检查。Claude 本地模型和 Pi 原生扩展分别验证接管提示和工具可见性。控制权过期、阻塞与竞争还由 [Runner 单元测试](../../services/agent-runner/ts/tests/unit/harness/desktop-app)覆盖。保留 [Computer 路由回归](../../services/agent-runner/ts/tests/integration/transport/websocket/computer-route.test.ts)。
+先看 [PoC 的实测与限制](../../experiments/native-app-streaming/README.md)，再按 [AGENTS.md](../../AGENTS.md)运行 [集成验证](../../services/desktop-app-worker/tests/probe.sh)。测试分别覆盖 Chrome 在容器回环网络的网页导航与跨窗口 Cookie 清理、Mousepad 会话预览、Sky 截图、拖拽中断、多行中文输入、浏览器接管和拒绝旧操作、私有文件写回、真实引擎创建和重开、同进程 Live、只读握手、单次票据、键鼠接管、掉线、人工写锁、FreeCAD 原生保存和浏览器的结果检查。Claude 本地模型和 Pi 原生扩展分别验证接管提示和工具可见性。控制权过期、阻塞与竞争还由 [Runner 单元测试](../../services/agent-runner/ts/tests/unit/harness/desktop-app)覆盖。保留 [Computer 路由回归](../../services/agent-runner/ts/tests/integration/transport/websocket/computer-route.test.ts)。

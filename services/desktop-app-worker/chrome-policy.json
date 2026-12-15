@@ -1,0 +1,8 @@
+{
+  "URLBlocklist": ["*"],
+  "URLAllowlist": ["http://*", "https://*", "about:blank"],
+  "BrowserSignin": 0,
+  "PasswordManagerEnabled": false,
+  "BackgroundModeEnabled": false,
+  "DnsOverHttpsMode": "off"
+}

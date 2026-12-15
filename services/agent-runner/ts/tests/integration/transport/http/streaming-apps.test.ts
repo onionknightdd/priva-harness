@@ -12,7 +12,7 @@ import Fastify from 'fastify'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import type { CreativityEngine } from '../../../../src/core/contract/creativity-3d.js'
-import type { DesktopWorker } from '../../../../src/core/contract/desktop-app.js'
+import { appDefinition, type DesktopWorker } from '../../../../src/core/contract/desktop-app.js'
 import { enabledPluginMcpServers } from '../../../../src/core/plugin/plugin-mcp.js'
 import { WHITEBOARD_ENDPOINT_ENV } from '../../../../src/core/tool/whiteboard.js'
 import { ComputerActivity } from '../../../../src/harness/desktop-app/computer-activity.js'
@@ -34,6 +34,7 @@ async function setup() {
     available: () => Promise.resolve(true),
     catalog: () => Promise.resolve([
       { id: 'mousepad', name: 'Mousepad', description: 'Text', extensions: ['txt'], kind: 'file' },
+      { id: 'chrome', name: 'Google Chrome', description: 'Browser', extensions: [], kind: 'file' },
       { id: 'blender', name: 'Blender', description: 'Scene', extensions: ['blend'], kind: 'project' },
       { id: 'freecad', name: 'FreeCAD', description: 'Solid', extensions: ['fcstd'], kind: 'project' },
     ]),
@@ -78,6 +79,23 @@ async function setup() {
 const stream = z.object({ id: z.uuid(), epoch: z.number(), owner: z.string() })
 
 describe('Streaming Apps', () => {
+  it('reuses the temporary Chrome window without desktop activation or workspace files', async () => {
+    const { invoke, calls, computerActivity, cleanup } = await setup()
+    try {
+      const { apps } = z.object({ apps: z.array(appDefinition) }).parse((await invoke('list', {})).json())
+      expect(apps.find(app => app.id === 'chrome')).toMatchObject({ name: 'Google Chrome', extensions: [] })
+      expect((await invoke('open', { app: 'chrome', file: 'index.html' })).statusCode).toBe(400)
+      expect((await invoke('open', { app: 'chrome', args: ['--user-data-dir=/data'] })).statusCode).toBe(400)
+      const { id, epoch } = stream.parse((await invoke('open', { app: 'chrome' })).json())
+      expect((await invoke('open', { app: 'chrome' })).json()).toMatchObject({ id, name: 'Google Chrome' })
+      expect((await invoke('observe', { id })).statusCode).toBe(200)
+      expect((await invoke('act', { id, expectedEpoch: epoch, action: { type: 'key', key: 'l', modifiers: ['ctrl'] } })).statusCode).toBe(200)
+      expect((await invoke('close', { id })).json()).toEqual({ closed: true })
+      expect(calls).toEqual(['open', 'observe', 'act', 'release', 'quit', 'close'])
+      expect(computerActivity.scope).toBeUndefined()
+    } finally { await cleanup() }
+  })
+
   it('publishes session indicators without sending another conversation’s app metadata', async () => {
     const { session, invoke, computerActivity, cleanup, origin, headers } = await setup()
     const socket = new WebSocket(origin.replace('http:', 'ws:') + native + '/events', { headers })

@@ -3,6 +3,7 @@ from contextlib import ExitStack
 from concurrent.futures import ThreadPoolExecutor
 import base64
 from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import shutil
 import socket
 import struct
 import tempfile
+import threading
 import time
 import uuid
 from xml.etree import ElementTree
@@ -133,7 +135,58 @@ def test_mesh():
 test_mesh()
 os.umask(0o007)
 assert os.getuid() == 1000
-assert {app["id"] for app in post("/health", {})["apps"]} == {"freecad", "blender", "mousepad"}
+assert {app["id"] for app in post("/health", {})["apps"]} == {"freecad", "blender", "mousepad", "chrome"}
+
+
+def test_chrome():
+    # The probe has --network none. A page on its own loopback exercises
+    # direct HTTP and real cookies without depending on an external site.
+    visits = {}
+    visited = threading.Event()
+
+    class Page(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Set-Cookie", "visit=1; Path=/; Max-Age=3600")
+            self.end_headers()
+            self.wfile.write(b"<title>Streaming Apps</title><p>Chrome test</p>")
+            if self.path in ("/first", "/same", "/fresh"):
+                visits[self.path] = self.headers.get("Cookie")
+                visited.set()
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            for paths in (("/first", "/same"), ("/fresh",)):
+                session = uid()
+
+                def browser(action, **extra):
+                    return post("/run", dict(engine="chrome", action=action, job=uid(), session=session, **extra))
+
+                opened = browser("open")
+                try:
+                    for path in paths:
+                        visited.clear()
+                        browser("act", inputEvent=dict(type="key", modifiers=["ctrl"], key="l"))
+                        browser("act", inputEvent=dict(type="type", text=f"http://127.0.0.1:{server.server_port}{path}"))
+                        browser("act", inputEvent=dict(type="key", key="Return"))
+                        assert visited.wait(8), path
+                        assert browser("ping")["pid"] == opened["pid"]
+                        assert base64.b64decode(browser("observe")["image"]).startswith(b"\xff\xd8\xff")
+                    if "/same" in paths:
+                        browser("act", inputEvent=dict(type="key", modifiers=["ctrl"], key="n"))
+                        deadline = time.monotonic() + 5
+                        while not browser("observe")["dialog"]:
+                            assert time.monotonic() < deadline, "Expected a second browser window"
+                            time.sleep(.1)
+                    browser("quit")
+                finally:
+                    browser("close")
+                assert not (ROOT / session).exists()
+        finally:
+            server.shutdown()
+    assert visits == {"/first": None, "/same": "visit=1", "/fresh": None}, visits
 
 
 def test_editor():
@@ -190,6 +243,7 @@ def test_editor():
 
 
 test_editor()
+test_chrome()
 for engine in ("blender", "freecad"):
     with ExitStack() as files:
         exercise(engine, files)

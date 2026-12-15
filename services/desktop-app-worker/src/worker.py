@@ -73,6 +73,9 @@ class Application:
     def start(self, data):
         if self.display:
             self.display.initialize()
+            if self.engine == "chrome":
+                # Sky uses Chrome's AT-SPI provider to type into the address bar.
+                self.display.env["ACCESSIBILITY_ENABLED"] = "1"
         args = ["python3", "-I", "-B", str(ROOT / 'sandbox.py')]
         args += command(self.engine, ROOT, self.display is not None, self.document)
         self.process = subprocess.Popen(args, env=self.display.env if self.display else environment(self.home),

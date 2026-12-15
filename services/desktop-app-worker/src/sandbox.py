@@ -30,7 +30,7 @@ def isolate_display():
         os.close(ruleset)
 
 
-def restrict_files(home):
+def restrict_files(home, browser=False):
     # Linux landlock_create_ruleset, landlock_add_rule, landlock_restrict_self
     # have the same syscall numbers on the supported arm64 and amd64 images.
     libc = c.CDLL(None, use_errno=True)
@@ -53,6 +53,11 @@ def restrict_files(home):
     try:
         for root in ("/usr", "/etc", "/var/lib", "/var/cache", "/opt/desktop-apps", "/sys", "/proc/self"):
             allow(root, read | 1)
+        if browser:
+            allow("/opt/google/chrome", read | 1)
+            # Chrome's child processes each open a different /proc/self.
+            # The worker has a private PID namespace, separate from the Runner.
+            allow("/proc", read)
         for item in ("cpuinfo", "meminfo", "stat", "version", "uptime", "mounts", "filesystems"):
             allow("/proc/" + item, 4)
         allow("/dev", read)
@@ -66,9 +71,7 @@ def restrict_files(home):
         os.close(ruleset)
 
 
-def restrict_network():
-    # Chromium, the Runner and the default desktop may share the pod network.
-    # The app only needs Unix-domain sockets, including its own X11 connection.
+def restrict_process(browser=False):
     lib = c.CDLL("libseccomp.so.2")
     lib.seccomp_init.restype = c.c_void_p
     ctx = c.c_void_p(lib.seccomp_init(0x7fff0000))  # SCMP_ACT_ALLOW
@@ -83,7 +86,9 @@ def restrict_network():
         if lib.seccomp_rule_add_array(ctx, 0x00050000 | errno.EPERM, number, len(args), b"".join(args)) != 0:
             raise RuntimeError("Could not restrict " + name)
     try:
-        deny("socket", struct.pack("=IIQQ", 0, 1, socket.AF_UNIX, 0))  # SCMP_CMP_NE
+        # Only the registered Chrome command uses the Pod's network.
+        if not browser:
+            deny("socket", struct.pack("=IIQQ", 0, 1, socket.AF_UNIX, 0))  # SCMP_CMP_NE
         for name in ("io_uring_setup", "ptrace", "process_vm_writev", "process_vm_readv", "setsid", "setpgid"):
             deny(name)
         if lib.seccomp_load(ctx) != 0:
@@ -93,6 +98,7 @@ def restrict_network():
 
 
 if __name__ == "__main__":
-    restrict_files(os.environ["HOME"])
-    restrict_network()
+    browser = sys.argv[1] == "chrome"
+    restrict_files(os.environ["HOME"], browser)
+    restrict_process(browser)
     os.execvp(sys.argv[1], sys.argv[1:])

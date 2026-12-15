@@ -38,7 +38,7 @@ docker exec -i "$worker" sh -ec '
   freecadcmd "$HOME/plate.FCMacro" > test.log 2>&1 && test -e verified || { cat test.log; exit 1; }
 ' < "$root/services/desktop-app-worker/tests/plate.FCMacro"
 docker exec -i -u 1000:1000 "$worker" python3 -u - < "$root/services/desktop-app-worker/tests/smoke.py"
-echo 'Mousepad, Blender and FreeCAD worker probes OK'
+echo 'Mousepad, Chrome, Blender and FreeCAD worker probes OK'
 runner="$(docker run "${common[@]}" -p 127.0.0.1::8001 --shm-size=512m \
   -e PRIVA_DESKTOP_APP_ROOT=/run/priva-apps -e "COMPUTER_ALLOWED_ORIGINS=$origin" \
   --entrypoint /usr/bin/tini "$runner_image" -- node dist/main.js)"

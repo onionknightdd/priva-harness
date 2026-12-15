@@ -532,7 +532,7 @@ Runner Pod 再执行 ESLint 曾触及节点内存上限并导致 API/画面连�
 
 ### 桌面应用串流工作容器
 
-[桌面应用串流](../architecture/native-application-streaming.md)与 [3D 工作台](../architecture/creativity-3d.md)共用独立的 Debian 13 镜像，运行 Mousepad、Blender 和 FreeCAD。常规文件浏览、已保存的预览和已有产物不依赖这个容器。宿主机不需要安装这些图形软件。
+[桌面应用串流](../architecture/native-application-streaming.md)与 [3D 工作台](../architecture/creativity-3d.md)共用独立的 Debian 13 镜像，运行 Mousepad、Google Chrome、Blender 和 FreeCAD。常规文件浏览、已保存的预览和已有产物不依赖这个容器。宿主机不需要安装这些图形软件。
 
 ```text
 Browser -> UI proxy -> Runner :8001 ----- existing Computer display
@@ -541,10 +541,13 @@ Browser -> UI proxy -> Runner :8001 ----- existing Computer display
        (Runner only)    +-- /run/priva-apps/<id>/...   <-- private RFB
                                                           |
                                           CUA Sky -> Xvfb :100 + one app
+                                                                  |
+                                                     Chrome only -> Pod network
 ```
 
 - 在独立的 Linux Docker 环境按[仓库说明](../../AGENTS.md)构建两张镜像，先运行 `bash services/desktop-app-worker/tests/probe.sh`。需要启用 Landlock ABI 6 或更新版本的 Linux 内核。若宿主机或运行时禁止必需的系统调用，容器会失败退出，查看 `desktop-app-worker` 日志排查。不要通过特权容器或挂载现有 X11 插槽绕过。
 - `bash deploy/agent-runner/dev.sh build` 按节点架构先构建 Runner，再通过 `RUNNER_IMAGE` 指定其镜像供 Worker 复制 Linux Sky 可执行文件及许可声明。手动构建 Worker 默认使用 `priva-harness/agent-runner:debian13-dev`，两张镜像需要相同架构。确认节点有资源后，`bash deploy/agent-runner/dev.sh deploy` 导入镜像并更新开发 Deployment。代码同步只更新 Runner，更新 GUI 控制能力需要一起重建和部署两张镜像。
+- Worker 从 [Google Linux 软件源](https://www.google.com/linuxrepositories/)安装 `google-chrome-stable`，构建时需要访问 `dl.google.com`。Chrome 直接使用 Pod 网络，允许访问其可达的 HTTP/HTTPS 站点，包含内网。串流会话关闭后清理浏览器配置，不读取桌面的 Chromium 配置。请保留 Worker 独立的 PID 命名空间，详见[运行与信任边界](../architecture/native-application-streaming.md#运行与信任边界)。
 - `PRIVA_DESKTOP_APP_ROOT=/run/priva-apps` 指向 Pod 私有的共享临时卷。Worker 使用 UID 1001、GID 1000，只挂载 1 GiB 通信卷、3 GiB 临时目录和 256 MiB 共享内存。Runner 使用 UID 1000。该容器不挂载数据 PVC、凭证或常规桌面，没有需要转发的服务端口。图形应用使用 Mesa 软件绘制和 CPU Cycles。浏览器连接须保留 Origin、Cookie、WebSocket Upgrade 与子协议，按需设置 `COMPUTER_ALLOWED_ORIGINS`。
 - 两个容器分别限制为 2 CPU 和 4 GiB，内存上限之和没有包含集群其他工作负载、构建器和文件缓存。不要在运行接近内存上限的集群的 Docker 虚拟机内并发构建镜像、跑图形测试或重建依赖。开发机实测共享 8 GiB Docker 虚拟机在此类并发负载下发生过 OOM。可把构建和验证放到另一台临时虚拟机，按顺序执行。观察实际资源占用后再安排更新。
 - 进入 Workspace 的 3D 标签，选择工作目录并打开 Pocket 01，分别在 Studio 和 CAD 中打开原生窗口检查连接。以只读状态进入，点「接手」后才能操控。AI 入口需在对话的插件菜单中启用 3D Creativity。工程文件保存在工作目录的 `.creativity-3d` 下。

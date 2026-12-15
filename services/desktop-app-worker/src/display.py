@@ -34,8 +34,8 @@ class Display:
         while time.monotonic() < end:
             if not self.alive():
                 raise RuntimeError("The private display exited during startup")
-            if predicate():
-                return
+            if result := predicate():
+                return result
             time.sleep(.08)
         raise TimeoutError("The private display did not become ready")
 
@@ -52,16 +52,18 @@ class Display:
         for setting in ("borderless_maximize", "titleless_maximize"):
             self.run("xfconf-query", "-c", "xfwm4", "-p", "/general/" + setting, "-n", "-t", "bool", "-s", "true")
 
+    def windows(self, app):
+        for line in self.run("wmctrl", "-lx", check=False).splitlines():
+            fields = line.split()
+            if len(fields) >= 3 and app in fields[2].lower():
+                yield fields[0]
+
     def capture(self, app):
-        def window():
-            for line in self.run("wmctrl", "-lx", check=False).splitlines():
-                fields = line.split()
-                if len(fields) >= 3 and app in fields[2].lower():
-                    return fields[0]
-            return None
-        self.wait(window)
-        self.window_id = window()
-        self.run("wmctrl", "-i", "-r", self.window_id, "-b", "add,fullscreen")
+        self.app = app
+        self.window_id = self.wait(lambda: next(self.windows(app), None))
+        # A fullscreen Chrome window hides the tabs and address bar.
+        mode = "maximized_vert,maximized_horz" if app == "chrome" else "fullscreen"
+        self.run("wmctrl", "-i", "-r", self.window_id, "-b", "add," + mode)
         self.share.mkdir(mode=0o770)
         self.share.chmod(0o770)
         for name, wait, options in (("watch", "16", ["-viewonly"]), ("input", "16", ["-input", "KMB"]),
@@ -77,7 +79,11 @@ class Display:
                 self.preview = self.processes.pop()
 
     def request_close(self):
-        self.run("wmctrl", "-i", "-c", self.window_id)
+        # A browser can outlive its original window. Ask each remaining
+        # browser window to close normally so pages can still prompt.
+        windows = self.windows(self.app) if self.app == "chrome" else [self.window_id]
+        for window in windows:
+            self.run("wmctrl", "-i", "-c", window)
 
     def observe(self):
         # Sky writes one JPEG under TMPDIR. Keep it outside the application's
