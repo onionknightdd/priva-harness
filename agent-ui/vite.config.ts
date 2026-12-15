@@ -124,6 +124,13 @@ export default defineConfig({
       "@animate-ui/react/utils/motion",
       "@headless-tree/core",
       "@headless-tree/react",
+      // Discover Worker-only imports up front. Re-optimizing on the first
+      // 3MF load can give the lazy SVG exporter a second Three.js instance.
+      "@zip.js/zip.js/index-native.js",
+      "image-size/types/jpg",
+      "image-size/types/png",
+      "image-size/types/view",
+      "meshoptimizer/simplifier",
       "d3-contour",
       "ol/geom/flat/simplify.js",
       "occt-import-js",

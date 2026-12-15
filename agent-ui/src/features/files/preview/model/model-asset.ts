@@ -56,6 +56,7 @@ export async function inspectModel(source: ModelSourceContext, signal: AbortSign
 }
 
 export const MAX_MODEL_BYTES = 128 * 1024 * 1024
+export const MAX_THREE_MF_BYTES = 256 * 1024 * 1024
 export const MAX_MODEL_RESOURCES = 256
 
 export async function readModelResponse(response: Response, signal: AbortSignal, onProgress?: (progress: ModelProgress) => void, maxBytes = MAX_MODEL_BYTES) {
@@ -77,6 +78,12 @@ export async function readModelResponse(response: Response, signal: AbortSignal,
     ? new Uint8Array(length) : undefined
   const chunks: Uint8Array[] = []
   let loaded = 0
+  let reported = 0, nextUpdate = 0
+  const report = () => {
+    reported = loaded
+    onProgress?.({ phase: "download", loaded, total: sized?.length })
+    nextUpdate = performance.now() + 100
+  }
   try {
     while (true) {
       throwIfModelAborted(signal)
@@ -89,8 +96,9 @@ export async function readModelResponse(response: Response, signal: AbortSignal,
         if (sized && !chunks.length) chunks.push(sized.subarray(0, loaded - value.byteLength))
         chunks.push(value)
       }
-      onProgress?.({ phase: "download", loaded, total: length })
+      if (onProgress && performance.now() >= nextUpdate) report()
     }
+    if (onProgress && loaded !== reported) report()
   } catch (error) {
     await reader.cancel().catch(() => undefined)
     throw error
@@ -116,8 +124,8 @@ export class ModelAssetResolver {
 
   constructor(private readonly options: { url: string; resourceUrl: (uri: string) => string; signal: AbortSignal; onProgress?: (progress: ModelProgress) => void }) {}
 
-  async readMain() {
-    const data = await readModelResponse(await fetch(this.options.url, { signal: this.options.signal }), this.options.signal, this.options.onProgress)
+  async readMain(limit = MAX_MODEL_BYTES) {
+    const data = await readModelResponse(await fetch(this.options.url, { signal: this.options.signal }), this.options.signal, this.options.onProgress, limit)
     this.allocatedBytes = data.byteLength
     return data
   }

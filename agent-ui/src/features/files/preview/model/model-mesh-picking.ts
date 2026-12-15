@@ -1,4 +1,4 @@
-import { Box3, Matrix4, Mesh, Ray, type Intersection, type Raycaster } from "three"
+import { Box3, Matrix4, Mesh, Ray, type BufferGeometry, type Intersection, type Raycaster } from "three"
 
 const blockSize = 256 * 3
 
@@ -27,14 +27,27 @@ export function pickBounds(positions: Float32Array, indices?: Uint32Array) {
  * same local bounds and Three's own triangle intersections and face indices. */
 export class StaticMesh extends Mesh {
   blocks?: Float32Array
+  sourceFaces?: Uint32Array
+  interactionGeometry?: BufferGeometry
 
   override copy(source: this, recursive?: boolean) {
     super.copy(source, recursive)
     this.blocks = source.blocks
+    this.sourceFaces = source.sourceFaces
+    this.interactionGeometry = source.interactionGeometry
     return this
   }
 
   override raycast(raycaster: Raycaster, hits: Intersection[]) {
+    const first = hits.length
+    this.intersectTriangles(raycaster, hits)
+    if (this.sourceFaces) for (let i = first; i < hits.length; i++) {
+      const index = hits[i].faceIndex
+      if (index != null) hits[i].faceIndex = this.sourceFaces[index]
+    }
+  }
+
+  private intersectTriangles(raycaster: Raycaster, hits: Intersection[]) {
     const { blocks, geometry } = this
     const { start, count } = geometry.drawRange
     if (!blocks || start || count !== Infinity) return super.raycast(raycaster, hits)

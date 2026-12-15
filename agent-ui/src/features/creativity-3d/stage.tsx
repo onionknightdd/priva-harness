@@ -10,7 +10,9 @@ import { EASE_OUT } from "@/lib/ease"
 import { cn } from "@/lib/utils"
 import type { ModelAnchor } from "@/features/agent-message/file-annotation"
 import { downloadBlob } from "@/features/files/preview/download-text-file"
+import { PrintOptions } from "@/features/files/preview/model/model-view-menus"
 import { ModelSlider } from "@/features/files/preview/model/model-controls"
+import { ModelZoom } from "@/features/files/preview/model/model-zoom"
 import { standardViews, type StandardView } from "@/features/files/preview/model/model-camera"
 import { measurementValue } from "@/features/files/preview/model/model-measurement"
 import { Annotations, Axes } from "./annotations"
@@ -109,6 +111,7 @@ export function Stage(props: StageProps) {
   const canAnimate = !!view?.assembly?.model.animations.length
   const canOpen = source && source.engine !== "viewer" && studio.catalog.engines.includes(source.engine) && !compare
   const mode = scene?.presentation.mode
+  const plate = scene?.presentation.plate
 
   useLayoutEffect(() => {
     const target = host.current
@@ -175,7 +178,7 @@ export function Stage(props: StageProps) {
   useEffect(() => {
     if (!view) return
     view.sync({ tool, selection: picks, active, hidden, section: clipping, markers, playing, local, onPose: pose })
-  }, [tool, view, picks, active, hidden, clipping, markers, playing, local, pose, quad, projection, mode])
+  }, [tool, view, picks, active, hidden, clipping, markers, playing, local, pose, quad, projection, mode, plate])
   useEffect(() => { if (tool !== "measure") setMarkers(empty) }, [tool])
   useEffect(() => { if (tool === "section") setClipping(old => old ?? { axis: "x", fraction: 0.5 }) }, [tool])
   useEffect(() => { scene?.setTheme() }, [scene, resolvedTheme])
@@ -213,17 +216,26 @@ export function Stage(props: StageProps) {
   const distance = measurementValue(markers, "distance")
   const unitless = sources.some(s => s.unit === "unknown")
   const selectedTool = (item: Tool) => item === "section" ? !!clipping : item === tool
+  function showPlate(index?: number) {
+    setMarkers(empty)
+    setClipping(undefined)
+    if (tool === "section") onTool("select")
+    if (selected?.anchor) onPick({ sourceId: selected.sourceId })
+    onHidden([])
+    scene?.setPlate(index)
+  }
   const displayMenu = <Menu label={label("display")} icon={LayersIcon} compact={mobile} disabled={!view}>
     {mesh && (["material", "engineering", "wireframe"] as const).map(item =>
       <DropdownMenuItem key={item} onClick={() => scene?.setDisplay(item)}>{label(item)}{mode === item && <CheckIcon className="ml-auto" />}</DropdownMenuItem>)}
     {mesh && <DropdownMenuSeparator />}
     {mesh && <DropdownMenuItem onClick={() => scene?.setQuad(!quad)}><Grid2X2Icon />{label("quad")}{quad && <CheckIcon className="ml-auto" />}</DropdownMenuItem>}
     <DropdownMenuItem disabled={!selected} onClick={isolate}>{label("isolate")}</DropdownMenuItem>
-    <DropdownMenuItem onClick={() => onHidden([])}>{label("showAll")}</DropdownMenuItem>
+    <DropdownMenuItem onClick={() => plate === undefined ? onHidden([]) : showPlate()}>{label("showAll")}</DropdownMenuItem>
+    <PrintOptions print={view?.assembly?.model.metadata.print} plate={plate} onPlate={showPlate} />
     {space !== "viewer" && <DropdownMenuItem onClick={() => activate("screenshot")}><CameraIcon />{label("screenshot")}</DropdownMenuItem>}
     {space === "studio" && <DropdownMenuItem onClick={onReference}><MessageSquarePlusIcon />{label("reference")}</DropdownMenuItem>}
   </Menu>
-  return <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-muted/70" data-stage={loading ? "loading" : failed ? "failed" : "ready"}>
+  return <div className="@container/stage relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-muted/70" data-stage={loading ? "loading" : failed ? "failed" : "ready"}>
     <div ref={host} className={cn("absolute inset-0 bg-[color-mix(in_oklch,var(--muted),var(--background)_30%)] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
       (loading || failed) && "[&>canvas]:invisible",
       tool === "measure" ? "cursor-crosshair" : tool === "pan" && "cursor-grab active:cursor-grabbing")}
@@ -231,6 +243,8 @@ export function Stage(props: StageProps) {
       onKeyDown={event => {
         if (event.key === "Escape") { scene?.setQuad(false); setClipping(undefined); onTool("select") }
         if (event.key === "Home") { event.preventDefault(); view?.fit(); paint() }
+        if (!quad && (event.key === "+" || event.key === "=")) { event.preventDefault(); scene?.controls.zoomBy(1.25) }
+        if (!quad && event.key === "-") { event.preventDefault(); scene?.controls.zoomBy(0.8) }
         if (event.key.toLowerCase() === "f" && !event.metaKey && !event.ctrlKey) view?.focus(selected)
       }}
       onPointerDown={event => {
@@ -284,6 +298,10 @@ export function Stage(props: StageProps) {
       {label(quad ? "quad" : projection ?? "perspective")}<span className="mx-2 opacity-50">/</span>{isCad ? "mm" : label(mode ?? "material")}
     </div>}
     {view && isCad && !compact && <span className="absolute right-4 bottom-3 text-[11px] text-muted-foreground">{label("exact")} · FreeCAD</span>}
+    {scene && !loading && !failed && !quad && <ModelZoom controls={scene.controls} className={cn("absolute right-3",
+      compact ? "bottom-3" : "bottom-21 @min-[760px]/stage:bottom-8",
+      tool === "measure" && (compact ? "bottom-18" : "bottom-36 @min-[760px]/stage:bottom-8"),
+      tool === "section" && clipping && (compact ? "bottom-30" : "bottom-48 @min-[760px]/stage:bottom-8"))} />}
     <AnimatePresence>
       {view && (tool === "measure" || tool === "section" && clipping) && <motion.div
         initial={reduced ? false : { y: 4, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15, ease: EASE_OUT }}

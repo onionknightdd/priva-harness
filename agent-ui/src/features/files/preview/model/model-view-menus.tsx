@@ -1,17 +1,39 @@
 import { useRef, type ComponentProps, type RefObject } from "react"
 import { useTranslation } from "react-i18next"
-import { BoxIcon, ChevronDownIcon, DownloadIcon, Grid2X2Icon, MaximizeIcon, PanelsTopLeftIcon, ScanIcon, ScanLineIcon } from "lucide-react"
+import { BoxIcon, ChevronDownIcon, DownloadIcon, Grid2X2Icon, Grid3X3Icon, MaximizeIcon, PanelsTopLeftIcon, ScanLineIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup,
   DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { standardViews, type DisplayMode, type Projection, type StandardView } from "./model-camera"
+import type { PrintMetadata } from "./model-types"
 import type { ModelScene } from "./model-scene"
 
-const displayIcons = { material: BoxIcon, engineering: ScanLineIcon, wireframe: ScanIcon }
+const displayIcons = { material: BoxIcon, engineering: ScanLineIcon, wireframe: Grid3X3Icon }
 
-export function ModelViewMenus({ ready, mesh, presentation, exporting, host, onView, onProjection, onDisplay, onQuad, onExport }: {
+type PrintOptionsProps = { print?: PrintMetadata; onPlate: (index?: number) => void }
+
+export function PrintOptions({ print, plate, onPlate }: PrintOptionsProps & { plate?: number }) {
+  const { t } = useTranslation()
+  if (!print) return null
+  const materials = [...new Set(print.filaments.map(f => f.type).filter(Boolean))].join(", ")
+  const profile = [print.printer, materials, print.nozzleDiameter && t("modelPreview.nozzle", { value: print.nozzleDiameter }),
+    print.layerHeight && t("modelPreview.layerHeight", { value: print.layerHeight })].filter(Boolean).join(" · ")
+  if (!profile && print.plates.length < 2) return null
+  return <>
+    <DropdownMenuSeparator />
+    {print.plates.length > 1 && <DropdownMenuRadioGroup value={plate ?? -1} onValueChange={(index: number) => onPlate(index === -1 ? undefined : index)}>
+      <DropdownMenuRadioItem value={-1} closeOnClick>{t("modelPreview.allPlates")}</DropdownMenuRadioItem>
+      {print.plates.map(({ id, name, items }, i) => <DropdownMenuRadioItem key={i} value={i} disabled={!items.length} closeOnClick>
+        <span className="max-w-48 truncate" title={name}>{t("modelPreview.plate", { id })}{name && ` · ${name}`}</span>
+      </DropdownMenuRadioItem>)}
+    </DropdownMenuRadioGroup>}
+    {profile && <DropdownMenuItem disabled className="max-w-52 wrap-anywhere text-xs text-muted-foreground data-disabled:opacity-100">{profile}</DropdownMenuItem>}
+  </>
+}
+
+export function ModelViewMenus({ ready, mesh, presentation, exporting, host, onView, onProjection, onDisplay, onQuad, onExport, print, onPlate }: PrintOptionsProps & {
   ready: boolean; mesh: boolean; presentation: ModelScene["presentation"]; exporting: boolean
   host: RefObject<HTMLDivElement | null>
   onView: (view: StandardView | "fit") => void; onProjection: (projection: Projection) => void
@@ -56,6 +78,7 @@ export function ModelViewMenus({ ready, mesh, presentation, exporting, host, onV
             return <DropdownMenuRadioItem key={value} value={value} closeOnClick><Icon />{label(value)}</DropdownMenuRadioItem>
           })}
         </DropdownMenuRadioGroup>
+        <PrintOptions print={print} plate={presentation.plate} onPlate={onPlate} />
       </DropdownMenuContent>
     </DropdownMenu>}
   </>

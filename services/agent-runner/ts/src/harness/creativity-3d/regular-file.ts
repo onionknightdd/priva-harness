@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { constants, type BigIntStats } from 'node:fs'
 import { open, type FileHandle } from 'node:fs/promises'
-import { max3DBytes } from '../../core/contract/creativity-3d.js'
+import { basename } from 'node:path'
+import { assetByteLimit, max3DBytes } from '../../core/contract/creativity-3d.js'
 
 export const altered = 'The model changed outside the project. Import a new copy.'
 
@@ -89,7 +90,7 @@ async function digest(handle: FileHandle, size: number) {
 }
 
 export async function verifiedFile(path: string, expected?: { bytes: number; digest: string }) {
-  const file = await regularFile(path)
+  const file = await regularFile(path, assetByteLimit(basename(path)))
   try {
     const bytes = Number(file.stat.size)
     if (expected && expected.bytes !== bytes) throw new Error(altered)

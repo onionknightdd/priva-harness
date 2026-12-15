@@ -6,7 +6,7 @@ import { ModelScene } from "@/features/files/preview/model/model-scene"
 import { assemble, AssemblyLoader, objectTransform, previewFinish, setObjectTransform, worldPoint, type Assembly, type SceneInputs } from "./assembly"
 import { nodeKey, type Finish, type SceneObject, type Selection, type Source, type Space, type Tool, type Triple } from "./api"
 
-export type CameraState = ModelFileAnnotation["view"] & { automatic?: boolean }
+export type CameraState = ModelFileAnnotation["view"] & { automatic?: boolean; plate?: number; scale: number }
 type Pose = Pick<SceneObject, "position" | "rotation" | "scale">
 export type LocalEdit = { sourceId: string; ids: string[]; material?: Finish; pose?: Pose; bevel?: number }
 export type Section = { axis: "x" | "y" | "z"; fraction: number }
@@ -43,7 +43,7 @@ export class Viewport {
       this.frame = requestAnimationFrame(() => { this.frame = 0; changed() })
     }
     this.scene = new ModelScene(host, undefined, this.changed)
-    host.addEventListener("wheel", this.manual, { passive: true })
+    this.scene.controls.addEventListener("zoom", this.manual)
     host.addEventListener("pointerdown", this.manual)
     this.scene.setTheme()
   }
@@ -70,7 +70,8 @@ export class Viewport {
       this.ground = this.contactShadow()
     }
     if (camera) {
-      this.scene.restore(camera)
+      this.scene.setPlate(camera.plate)
+      this.scene.restore(camera, camera.scale)
       this.automatic = camera.automatic ?? false
       this.resize()
     }
@@ -110,7 +111,7 @@ export class Viewport {
   private manual = () => { this.automatic = false }
 
   cameraState(): CameraState {
-    return { ...this.scene.view(), automatic: this.automatic }
+    return { ...this.scene.view(), automatic: this.automatic, plate: this.scene.presentation.plate, scale: this.scene.controls.getScale() }
   }
 
   resize() {
@@ -137,7 +138,7 @@ export class Viewport {
     view.camera.zoom = 2.45
     view.camera.position = center.clone().addScaledVector(new Vector3(0.5, 0.38, 1).normalize(), distance).toArray()
     view.camera.target = center.toArray()
-    scene.restore(view)
+    scene.restore(view, 1)
   }
 
   orient(view: StandardView) {
@@ -149,6 +150,8 @@ export class Viewport {
     if (view === "top") {
       scene.camera.zoom *= 0.88
       scene.camera.updateProjectionMatrix()
+      scene.resetScale()
+      scene.controls.update()
     }
     this.changed()
   }
@@ -157,7 +160,7 @@ export class Viewport {
     this.manual()
     const scene = this.scene
     const node = selection && this.assembly?.nodes.get(nodeKey(selection.sourceId, selection.objectId))
-    if (!node) { scene.fit(); this.changed(); return }
+    if (!node || scene.presentation.plate !== undefined) { scene.fit(); this.changed(); return }
     const box = new Box3().setFromObject(node)
     if (box.isEmpty()) return
     const view = scene.view()
@@ -245,7 +248,7 @@ export class Viewport {
     if (section) {
       const normal = worldPoint(section.axis === "x" ? [1, 0, 0] : section.axis === "y" ? [0, 1, 0] : [0, 0, 1]).normalize()
       const offset = scene.bounds.getSize(new Vector3()).dot(normal)
-      scene.setClip({ normal: normal.toArray(), constant: -normal.dot(scene.origin) - (section.fraction - 0.5) * Math.abs(offset) })
+      scene.setClip({ normal: normal.toArray(), constant: -normal.dot(scene.bounds.getCenter(new Vector3()).add(scene.origin)) - (section.fraction - 0.5) * Math.abs(offset) })
     } else scene.setClip(null)
     scene.setPlaying(options.playing)
     if (primary?.objectId && selection.length === 1 && !scene.presentation.quad && options.active && (tool === "move" || tool === "rotate" || tool === "scale")) {
@@ -313,7 +316,7 @@ export class Viewport {
 
   dispose() {
     this.disposed = true
-    this.host.removeEventListener("wheel", this.manual)
+    this.scene.controls.removeEventListener("zoom", this.manual)
     this.host.removeEventListener("pointerdown", this.manual)
     cancelAnimationFrame(this.frame)
     this.resetEffects()

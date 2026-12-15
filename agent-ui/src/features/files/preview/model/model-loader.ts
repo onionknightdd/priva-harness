@@ -7,7 +7,7 @@ import { PCDLoader } from "three/addons/loaders/PCDLoader.js"
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js"
 import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js"
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js"
-import { hashModelBytes, ModelAssetResolver, normalizeModelResource } from "./model-asset"
+import { hashModelBytes, MAX_THREE_MF_BYTES, ModelAssetResolver, normalizeModelResource } from "./model-asset"
 import { buildCadModel, parseCadInWorker } from "./model-cad"
 import { getModelFormat } from "./model-format"
 import { rebasePcd, rebasePly } from "./model-precision"
@@ -52,7 +52,7 @@ export function assignModelNodePaths(root: Object3D) {
   visit(root, [])
 }
 
-function countGeometry(root: Object3D) {
+function countGeometry(root: Object3D, threeMf: boolean) {
   let pointCount = 0
   let triangleCount = 0
   let vertexCount = 0
@@ -65,7 +65,8 @@ function countGeometry(root: Object3D) {
     else triangleCount += (geometry.index?.count ?? count) / 3
   })
   if (!vertexCount) throw new Error("Model has no displayable geometry")
-  if (vertexCount > MAX_MODEL_VERTICES) throw new Error("Model exceeds the 8 million vertex preview budget")
+  // The 3MF decoder budgets unique buffers and expanded draw cost separately.
+  if (!threeMf && vertexCount > MAX_MODEL_VERTICES) throw new Error("Model exceeds the 8 million vertex preview budget")
   return { pointCount, triangleCount }
 }
 
@@ -158,7 +159,7 @@ export async function loadModel(options: LoadModelOptions): Promise<LoadedModel>
   const abort = () => { cleanup(); rejectAbort(options.signal.reason ?? new DOMException("Model loading cancelled", "AbortError")) }
   options.signal.addEventListener("abort", abort, { once: true })
   const work = async (): Promise<LoadedModel> => {
-    const bytes = await resolver.readMain()
+    const bytes = await resolver.readMain(format === "3mf" ? MAX_THREE_MF_BYTES : undefined)
     let mainHash: string | undefined
     throwIfModelAborted(options.signal)
     options.onProgress?.({ phase: "parse" })
@@ -182,7 +183,7 @@ export async function loadModel(options: LoadModelOptions): Promise<LoadedModel>
       // Other glTF scenes can own resources even when they are not displayed.
       for (const scene of result.scenes) if (scene !== result.scene) unusedScenes.push(scene)
     } else if (format === "3mf") {
-      threeMf = await parseThreeMf(bytes, manager, options.signal)
+      threeMf = await parseThreeMf(bytes, manager, options.signal, options.onProgress)
       mainHash = threeMf.hash
       root.add(threeMf.root)
     } else if (format === "obj") {
@@ -239,16 +240,16 @@ export async function loadModel(options: LoadModelOptions): Promise<LoadedModel>
       root.updateMatrixWorld(true)
     }
     assignModelNodePaths(root)
-    const counts = countGeometry(root)
+    const counts = countGeometry(root, format === "3mf")
     const metadata: ModelMetadata = {
-      format, kind, origin, bounds: new Box3().setFromObject(root), ...counts,
+      format, kind, origin, print: threeMf?.print, bounds: new Box3().setFromObject(root), ...counts,
       unit: threeMf?.unit ?? (format === "glb" || format === "gltf" || kind === "cad" ? { metersPerUnit: 1, source: "format" } : { metersPerUnit: null, source: "unknown" }),
-      warnings: kind === "cad" ? ["CAD measurements use tessellated surfaces."] : kind === "pointcloud" ? ["Measurements select displayed points; source units must be confirmed."] : [],
+      warnings: kind === "cad" ? ["CAD measurements use tessellated surfaces."] : kind === "pointcloud" ? ["Measurements select displayed points; source units must be confirmed."] : threeMf?.warnings ?? [],
     }
     const revision = await resolver.revision(mainHash ?? await hashModelBytes(bytes))
     throwIfModelAborted(options.signal)
     options.signal.removeEventListener("abort", abort)
-    return { root, animations, metadata, revision, dispose: cleanup }
+    return { root, animations, metadata, revision, buildItems: threeMf?.buildItems, dispose: cleanup }
   }
   const pending = work()
   // A synchronous parser cannot be interrupted; dispose its result if cancellation wins.

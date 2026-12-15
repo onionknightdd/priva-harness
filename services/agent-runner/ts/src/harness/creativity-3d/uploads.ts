@@ -37,8 +37,8 @@ export class Uploads {
     else this.sizes.delete(workspace)
   }
 
-  async receive(workspace: string, stream: Readable & { truncated: boolean }, length = max3DBytes) {
-    const reserve = Number.isSafeInteger(length) && length > 0 ? Math.min(length, max3DBytes) : max3DBytes
+  async receive(workspace: string, stream: Readable & { truncated: boolean }, length?: number, limit = max3DBytes) {
+    const reserve = length && Number.isSafeInteger(length) && length > 0 ? Math.min(length, limit) : limit
     if (this.total + reserve > this.capacity || (this.sizes.get(workspace) ?? 0) + reserve > this.perWorkspace) {
       throw new Error('BUSY: Finish or cancel pending 3D uploads before importing more files')
     }
@@ -52,13 +52,13 @@ export class Uploads {
       const inspect = new Transform({
         transform(chunk: Buffer, _, done) {
           bytes += chunk.length
-          if (bytes > reserve) { done(new Error('Upload exceeds the declared length or 128 MiB')); return }
+          if (bytes > reserve) { done(new Error(`Upload exceeds the declared length or ${limit / 1048576} MiB`)); return }
           hash.update(chunk)
           done(null, chunk)
         },
       })
       await pipeline(stream, inspect, createWriteStream(path, { flags: 'wx', mode: 0o600 }))
-      if (stream.truncated || !bytes) throw new Error('Choose a non-empty model up to 128 MiB')
+      if (stream.truncated || !bytes) throw new Error(`Choose a non-empty model up to ${limit / 1048576} MiB`)
       this.adjust(workspace, bytes - reserve)
       return this.pending(workspace, folder, path, bytes, hash.digest('hex'))
     } catch (error) {

@@ -7,6 +7,7 @@ export async function runModelNavigationChecks(viewport: ModelScene, prefix: str
   const check = (condition: unknown, message: string) => { if (!condition) throw new Error(`${prefix}: ${message}`); checks.push(`${prefix}: ${message}`) }
   const surface = viewport.renderer.domElement
   const originalView = viewport.view()
+  const originalScale = viewport.controls.getScale()
   const originalUp = viewport.camera.up.clone()
   const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
   const pose = () => [...viewport.camera.position.toArray(), ...viewport.camera.up.toArray(), ...viewport.controls.target.toArray()]
@@ -65,10 +66,41 @@ export async function runModelNavigationChecks(viewport: ModelScene, prefix: str
   const beforeZoom = zoomSpan()
   const zoomTarget = viewport.controls.target.clone()
   surface.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 100, deltaMode: 0 }))
+  check(zoomSpan() === beforeZoom, "wheel input is coalesced before drawing")
+  await frame()
   check(Math.abs(zoomSpan() - beforeZoom) > beforeZoom * 0.01 && viewport.controls.target.distanceTo(zoomTarget) < 1e-8, "wheel zoom works around the panned target")
   const beforeModifiedPan = viewport.controls.target.clone()
   drag(rect.width * 0.1, 0, { shiftKey: true })
   check(viewport.controls.target.distanceTo(beforeModifiedPan) > distance * 0.01, "Shift and left drag retain the existing pan shortcut")
+  check(!viewport.controls.zooming, "starting a drag cancels pending easing")
+  const scale = viewport.controls.getScale()
+  const wheel = (deltaY: number, ctrlKey = false, deltaMode = 0) =>
+    surface.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY, ctrlKey, deltaMode }))
+  for (let i = 0; i < 32; i++) wheel(-0.5)
+  wheel(1, false, WheelEvent.DOM_DELTA_LINE)
+  check(!wheel(-1.25, true), "the canvas handles trackpad pinch without browser page zoom")
+  const settle = async () => {
+    for (let i = 0; i < 100 && viewport.controls.zooming; i++) await frame()
+    check(!viewport.controls.zooming, "zoom stops requesting frames at the destination")
+  }
+  await settle()
+  check(Math.abs(viewport.controls.getScale() / scale - Math.exp(0.0125)) < 1e-8, "fractional pixel and line wheel inputs cancel exactly")
+  wheel(1.25, true)
+  await settle()
+  check(Math.abs(viewport.controls.getScale() / scale - 1) < 1e-8, "reversing a pinch does not drift")
+  viewport.controls.zoomTo(2)
+  await settle()
+  check(Math.abs(viewport.controls.getScale() - 2) < 1e-8, "absolute slider magnification works across projections")
+  for (const limit of [1e6, 1e-6]) {
+    viewport.controls.zoomTo(limit)
+    const achievable = viewport.controls.requestedScale
+    await settle()
+    check(Math.abs(viewport.controls.getScale() / achievable - 1) < 1e-8, "extreme zoom settles at the achievable lens limit")
+  }
+  wheel(20)
+  viewport.fit("front")
+  await frame()
+  check(!viewport.controls.zooming && Math.abs(viewport.controls.getScale() - 1) < 1e-8, "fit cancels easing and establishes 100 percent")
 
   const centerX = rect.left + rect.width / 2
   const centerY = rect.top + rect.height / 2
@@ -123,7 +155,7 @@ export async function runModelNavigationChecks(viewport: ModelScene, prefix: str
     if (hostStyle === null) viewport.host.removeAttribute("style")
     else viewport.host.setAttribute("style", hostStyle)
     await frame(); await frame()
-    viewport.restore(originalView)
+    viewport.restore(originalView, originalScale)
   }
   const minimumDistance = viewport.controls.minDistance
   const maximumDistance = viewport.controls.maxDistance
@@ -141,7 +173,7 @@ export async function runModelNavigationChecks(viewport: ModelScene, prefix: str
     viewport.controls.removeEventListener("change", tinyChange)
     viewport.controls.minDistance = minimumDistance
     viewport.controls.maxDistance = maximumDistance
-    viewport.restore(originalView)
+    viewport.restore(originalView, originalScale)
   }
   return checks
 }

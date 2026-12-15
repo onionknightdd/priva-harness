@@ -20,6 +20,19 @@ test("model reads preserve chunks when a missing, short, long or encoded content
   await assert.rejects(readModelResponse(tooLarge, new AbortController().signal, undefined, 6), /budget/)
 })
 
+test("download reports the first and final byte counts without updating for every chunk", async () => {
+  const events: number[] = []
+  const body = new ReadableStream<Uint8Array>({ start(controller) {
+    for (let i = 0; i < 1024; i++) controller.enqueue(new Uint8Array(16))
+    controller.close()
+  } })
+  const response = new Response(body, { headers: { "Content-Length": "16384" } })
+  await readModelResponse(response, new AbortController().signal, ({ loaded }) => events.push(loaded!))
+  assert.equal(events[0], 16)
+  assert.equal(events.at(-1), 16384)
+  assert.ok(events.length < 1024)
+})
+
 test("decoder reuses a successful worker, aborts parsing and isolates late messages", async () => {
   const workers: Worker[] = []
   let terminated = 0
@@ -29,8 +42,13 @@ test("decoder reuses a successful worker, aborts parsing and isolates late messa
     return worker
   })
   const controller = new AbortController()
-  const start = () => decoder.decode({ data: new ArrayBuffer(4) }, controller.signal)
+  const progress: unknown[] = []
+  const start = () => decoder.decode({ data: new ArrayBuffer(4) }, controller.signal, value => progress.push(value))
   const first = start()
+  const partial = { phase: "parse", loaded: 5, total: 10 }
+  workers[0].onmessage!(new MessageEvent("message", { data: { progress: partial } }))
+  assert.deepEqual(progress, [partial])
+  await assert.rejects(start(), /already in use/)
   const decoded = { result: "first", hash: "a".repeat(64) }
   workers[0].onmessage!(new MessageEvent("message", { data: decoded }))
   assert.deepEqual(await first, decoded)

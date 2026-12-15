@@ -23,10 +23,11 @@ import { ModelScene } from "./model-scene"
 import { METERS_PER_UNIT, displayDistance, initialModelUnits, measurementValue, type ModelUnits } from "./model-measurement"
 import { ModelSelect, ModelSlider } from "./model-controls"
 import { ModelViewMenus } from "./model-view-menus"
+import { ModelZoom } from "./model-zoom"
 import { ModelConversionRequiredError, type LoadedModel, type ModelMetadata, type ModelProgress } from "./model-types"
 
 type Tool = "select" | "distance" | "angle" | "clip" | "points"
-export type ModelViewState = { revision: string; view: ModelFileAnnotation["view"]; units: ModelUnits; quad: boolean }
+export type ModelViewState = { revision: string; view: ModelFileAnnotation["view"]; units: ModelUnits; quad: boolean; plate?: number; scale: number }
 const unknownUnits: ModelUnits = { metersPerUnit: null, source: "unknown", displayUnit: "model" }
 
 export function ModelRenderer({ file, active = true, sourceContext, viewStates }: {
@@ -93,7 +94,10 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
     const lost = (event: Event) => { event.preventDefault(); setError(translate.current("modelPreview.webglLost")); setStatus("error") }
     const reportProgress = (value: ModelProgress) => { if (!controller.signal.aborted) setProgress(value) }
     const saveView = () => {
-      if (viewport && loadedRevision && viewStates) viewStates.set(file.id, { revision: loadedRevision, view: viewport.view(), units: unitsRef.current, quad: viewport.presentation.quad })
+      if (viewport && loadedRevision && viewStates) viewStates.set(file.id, {
+        revision: loadedRevision, view: viewport.view(), units: unitsRef.current, quad: viewport.presentation.quad,
+        plate: viewport.presentation.plate, scale: viewport.controls.getScale(),
+      })
     }
     const run = async () => {
       const inspection = await inspectModel(source, controller.signal)
@@ -135,7 +139,8 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
       viewport.setVisible(activeRef.current)
       const saved = viewStates?.get(file.id)
       if (saved?.revision === loadedRevision) {
-        viewport.restore(saved.view); viewport.setQuad(saved.quad); setUnits(saved.units); setClipping(saved.view.clipping)
+        viewport.setPlate(saved.plate)
+        viewport.restore(saved.view, saved.scale); viewport.setQuad(saved.quad); setUnits(saved.units); setClipping(saved.view.clipping)
       } else {
         const unit = loadedMetadata?.unit
         setUnits(unit ? initialModelUnits(unit) : unknownUnits)
@@ -171,8 +176,9 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
     if (!clipping || !metadata) return
     const index = clipping.normal.reduce((best, value, axis) => Math.abs(value) > Math.abs(clipping.normal[best]) ? axis : best, 0)
     const normal = clipping.normal[index]
-    const min = metadata.bounds.min.toArray()[index] + metadata.origin[index]
-    const span = metadata.bounds.max.toArray()[index] + metadata.origin[index] - min
+    const bounds = scene.current?.bounds ?? metadata.bounds
+    const min = bounds.min.toArray()[index] + metadata.origin[index]
+    const span = bounds.max.toArray()[index] + metadata.origin[index] - min
     setClipAxis(["x", "y", "z"][index])
     setClipReverse(normal < 0)
     setClipPosition(span ? Math.max(0, Math.min(100, (-clipping.constant / normal - min) / span * 100)) : 50)
@@ -196,6 +202,7 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
     if (status !== "ready" || pending?.kind !== "model" || (pending.filePath !== file.path && pending.filePath !== canonicalPath.current) || !scene.current) return
     if (pending.fileRevision !== revision) setNotice(t("modelPreview.stale"))
     else {
+      scene.current.setPlate()
       scene.current.restore(pending.view)
       setPresentation(scene.current.presentation)
       setUnits(pending.units); setClipping(pending.view.clipping); setAnchors(pending.selection.anchors)
@@ -235,8 +242,9 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
     setClipAxis(axis); setClipPosition(position); setClipReverse(reverse)
     if (!enabled || !metadata) { setClipping(undefined); return }
     const index = axis === "x" ? 0 : axis === "y" ? 1 : 2
-    const min = metadata.bounds.min.toArray()[index] + metadata.origin[index]
-    const max = metadata.bounds.max.toArray()[index] + metadata.origin[index]
+    const bounds = scene.current?.bounds ?? metadata.bounds
+    const min = bounds.min.toArray()[index] + metadata.origin[index]
+    const max = bounds.max.toArray()[index] + metadata.origin[index]
     const sign = reverse ? -1 : 1
     const normal: [number, number, number] = [0, 0, 0]; normal[index] = sign
     setClipping({ normal, constant: -(min + (max - min) * position / 100) * sign })
@@ -303,6 +311,10 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
   return <div data-model-preview data-model-status={status} className="@container/model flex h-full min-h-0 min-w-0 flex-col bg-card text-card-foreground">
     <div role="toolbar" aria-label={label("title")} className="flex min-h-10 shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1">
       <ModelViewMenus ready={ready} mesh={mesh} presentation={presentation} exporting={exporting} host={host} onView={focusView}
+        print={metadata?.print} onPlate={index => {
+          setAnchors([]); setClipping(undefined)
+          changeView(viewport => viewport.setPlate(index))
+        }}
         onProjection={(projection) => changeView((viewport) => viewport.setProjection(projection))}
         onDisplay={(mode) => changeView((viewport) => viewport.setDisplay(mode))}
         onQuad={toggleQuad} onExport={() => void saveDrawing()} />
@@ -336,8 +348,8 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
             if (quad) return
             if (event.key === "Escape") { setAnchors([]); setPanel(false) }
             else if (event.key === "Home") { event.preventDefault(); focusView("fit") }
-            else if (event.key === "+" || event.key === "=") { event.preventDefault(); scene.current?.zoom(0.8) }
-            else if (event.key === "-") { event.preventDefault(); scene.current?.zoom(1.25) }
+            else if (event.key === "+" || event.key === "=") { event.preventDefault(); scene.current?.controls.zoomBy(1.25) }
+            else if (event.key === "-") { event.preventDefault(); scene.current?.controls.zoomBy(0.8) }
           }} />
         {quad && <motion.div initial={reducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.16 }} className="absolute inset-0 grid grid-cols-2 grid-rows-2">
           {standardViews.map((view, index) => <Button key={view} variant="ghost" onClick={() => focusView(view)}
@@ -351,7 +363,10 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
             <Button size="sm" variant="ghost" nativeButton={false} render={<a href={modelAssetUrl(source)} download={file.name} />}>{label("download")}</Button>
           </div>
         </div>}
-        {ready && !quad && formattedMeasurement && <output className="pointer-events-none absolute bottom-3 left-3 rounded-md border bg-background/90 px-3 py-1.5 text-sm font-medium tabular-nums">{formattedMeasurement}</output>}
+        {ready && !quad && scene.current && <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-wrap items-center gap-2">
+          {formattedMeasurement && <output className="rounded-md border bg-background/90 px-3 py-1.5 text-sm font-medium tabular-nums">{formattedMeasurement}</output>}
+          <ModelZoom controls={scene.current.controls} className="pointer-events-auto ml-auto" />
+        </div>}
       </div>
       <AnimatePresence>{ready && !quad && panel && <motion.aside aria-label={label(tool)} initial={reducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reducedMotion ? 0 : 0.16 }} className="max-h-[45%] shrink-0 space-y-3 overflow-auto border-t bg-card p-3 @min-[640px]/model:max-h-none @min-[640px]/model:w-56 @min-[640px]/model:border-t-0 @min-[640px]/model:border-l">
         <div className="flex items-center justify-between text-sm font-medium"><span>{label(tool)}</span><Button size="icon-xs" variant="ghost" aria-label={label("close")} onClick={() => setPanel(false)}><XIcon /></Button></div>
@@ -366,7 +381,7 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
           <ModelSelect label={label("color")} value={pointColor} options={["original", "solid", "height"].map((value) => ({ value, label: label(value) }))} onChange={setPointColor} />
         </> : <>
           {anchors.length ? <div className="space-y-2 text-xs"><p className="text-muted-foreground">{label("sourceCoordinates")}</p>{anchors.map((anchor, index) => <p key={index} className="break-all font-mono tabular-nums">{String.fromCharCode(65 + index)}: {anchor.position.map((value) => Number(value.toPrecision(10))).join(", ")}</p>)}{formattedMeasurement && <p className="font-medium">{formattedMeasurement}</p>}</div> : <p className="text-xs text-muted-foreground">{label(tool === "select" ? "noSelection" : tool === "angle" ? "angleHint" : "distanceHint")}</p>}
-          {tool === "select" && metadata?.kind !== "pointcloud" && <div className="flex flex-wrap gap-1">{(["hide", "isolate", "showAll"] as const).map((action) => <Button key={action} size="xs" variant="outline" disabled={action !== "showAll" && !anchors.length} onClick={() => scene.current?.setObjectVisibility(anchors[0]?.locator.sourceNodePath ?? [], action)}>{label(action)}</Button>)}</div>}
+          {tool === "select" && metadata?.kind !== "pointcloud" && <div className="flex flex-wrap gap-1">{(["hide", "isolate", "showAll"] as const).map((action) => <Button key={action} size="xs" variant="outline" disabled={action !== "showAll" && !anchors.length} onClick={() => changeView(viewport => viewport.setObjectVisibility(anchors[0]?.locator.sourceNodePath ?? [], action))}>{label(action)}</Button>)}</div>}
           <ModelSelect label={label("unit")} value={units.metersPerUnit === null ? "model" : units.displayUnit} disabled={units.metersPerUnit === null} options={unitOptions} onChange={(value) => setUnits((current) => ({ ...current, displayUnit: value as ModelUnits["displayUnit"] }))} />
           {metadata?.unit.source === "unknown" && <ModelSelect label={label("sourceUnit")} value={Object.entries(METERS_PER_UNIT).find(([key, scale]) => key !== "model" && scale === units.metersPerUnit)?.[0] ?? "model"} options={unitOptions} onChange={(value) => setUnits({ metersPerUnit: value === "model" ? null : METERS_PER_UNIT[value as keyof typeof METERS_PER_UNIT], source: value === "model" ? "unknown" : "user", displayUnit: value as ModelUnits["displayUnit"] })} />}
           {units.metersPerUnit === null && <p className="text-xs text-muted-foreground">{label("declareUnit")}</p>}

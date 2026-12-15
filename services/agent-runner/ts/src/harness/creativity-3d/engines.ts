@@ -4,7 +4,7 @@ import { open, realpath, rm } from 'node:fs/promises'
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { strToU8, Zip, ZipPassThrough } from 'fflate'
-import { geometry, max3DBytes, meshReport, type CreativityEngine, type EngineRequest, type MeshTarget } from '../../core/contract/creativity-3d.js'
+import { geometry, importByteLimit, max3DBytes, meshReport, type CreativityEngine, type EngineRequest, type MeshTarget } from '../../core/contract/creativity-3d.js'
 import type { Args } from '../../core/plugin/creativity-3d-tools.js'
 import { workspaceRoot } from '../motion/workspace.js'
 import { formats, type Asset, type Output, type ProjectStore, type Source, type Version } from './project.js'
@@ -30,11 +30,11 @@ async function inputPath(cwd: string, path: string) {
   return file
 }
 
-async function copyInput(file: string, target: string, signal: AbortSignal) {
+async function copyInput(file: string, target: string, signal: AbortSignal, limit: number) {
   const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const info = await handle.stat()
-    if (!info.isFile() || info.nlink !== 1 || !info.size || info.size > max3DBytes) throw new Error('Choose a model up to 128 MiB')
+    if (!info.isFile() || info.nlink !== 1 || !info.size || info.size > limit) throw new Error(`Choose a model up to ${limit / 1048576} MiB`)
     await pipeline(handle.createReadStream({ end: info.size - 1 }), createWriteStream(target, { flags: 'wx', mode: 0o600 }), { signal })
     return info.size
   } finally { await handle.close() }
@@ -61,7 +61,7 @@ export class Engines {
     const directory = await this.folder()
     const name = 'original.' + extension
     const input = join(directory, name)
-    const size = await copyInput(path, input, this.job.signal)
+    const size = await copyInput(path, input, this.job.signal, importByteLimit(name, args.target))
     await upload?.dispose()
     const original = await this.store.asset(directory, name)
     if (original.bytes !== size || upload && upload.digest !== original.digest) throw new Error('Source changed during import')

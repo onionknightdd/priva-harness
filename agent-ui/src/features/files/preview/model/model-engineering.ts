@@ -3,10 +3,15 @@ import {
   WebGLRenderTarget, type Scene, type WebGLRenderer,
 } from "three"
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js"
-import type { ModelCamera } from "./model-camera"
+import type { DisplayMode, ModelCamera } from "./model-camera"
 
 const fragmentShader = `
   uniform sampler2D normals;
+  uniform sampler2D base;
+  uniform bool composite;
+  uniform bool engineering;
+  uniform bool materialView;
+  uniform vec3 background;
   uniform highp sampler2D depths;
   uniform mat4 inverseProjection;
   uniform vec2 texel;
@@ -32,7 +37,16 @@ const fragmentShader = `
   void main() {
     float depth = texture2D(depths, screenUV).r;
     if (depth >= 1.0) {
-      gl_FragColor = vec4(0.0, 0.0, 0.0, drawing ? 1.0 : 0.0);
+      gl_FragColor = composite ? vec4(background, 1.0) : vec4(0.0, 0.0, 0.0, drawing ? 1.0 : 0.0);
+      #include <colorspace_fragment>
+      return;
+    }
+    if (!engineering) {
+      gl_FragColor = texture2D(base, screenUV);
+      if (materialView) {
+        #include <tonemapping_fragment>
+      }
+      #include <colorspace_fragment>
       return;
     }
     vec3 position = viewPosition(screenUV, depth);
@@ -52,7 +66,8 @@ const fragmentShader = `
         vec3 delta = viewPosition(neighbor, adjacent) - position;
         float gap = abs(dot(normal, delta)) / (pixel * pixelRatio);
         contour += smoothstep(2.0, 5.0, gap);
-        if (dot(normal, viewNormal(neighbor)) <= creaseCosine) crease += 1.0;
+        float alignment = dot(normal, viewNormal(neighbor));
+        crease += drawing ? step(alignment, creaseCosine) : 1.0 - smoothstep(creaseCosine - 0.16, creaseCosine + 0.02, alignment);
       }
       if (!drawing) {
         for (int ring = 1; ring <= 2; ring++) {
@@ -70,9 +85,13 @@ const fragmentShader = `
     if (drawing) {
       gl_FragColor = vec4(max(crease, contour), 1.0, 0.0, 1.0);
     } else {
-      float shade = max(smoothstep(0.0, 3.5, crease) * 0.54, smoothstep(0.0, 3.5, contour) * 0.8);
-      gl_FragColor = vec4(ink, min(0.9, shade + occlusion * 0.105));
+      float shade = max(smoothstep(0.0, 4.5, crease) * 0.36, smoothstep(0.0, 3.5, contour) * 0.68);
+      gl_FragColor = vec4(ink, min(0.78, shade + occlusion * 0.065));
       #include <colorspace_fragment>
+      if (composite) {
+        vec3 surface = linearToOutputTexel(texture2D(base, screenUV)).rgb;
+        gl_FragColor = vec4(mix(surface, gl_FragColor.rgb, gl_FragColor.a), 1.0);
+      }
     }
   }
 `
@@ -86,6 +105,8 @@ export class EngineeringPass {
     transparent: true, depthTest: false, depthWrite: false,
     uniforms: {
       normals: { value: this.surfaces.texture }, depths: { value: this.surfaces.depthTexture },
+      base: { value: null }, composite: { value: false }, background: { value: new Color() },
+      engineering: { value: true }, materialView: { value: false },
       inverseProjection: { value: new Matrix4() }, texel: { value: new Vector2() },
       pixelRatio: { value: 1 }, creaseCosine: { value: Math.cos(22 * Math.PI / 180) },
       drawing: { value: false }, ink: { value: new Color() },
@@ -111,19 +132,33 @@ export class EngineeringPass {
       scene.overrideMaterial = this.normalMaterial
       renderer.render(scene, camera)
       renderer.setRenderTarget(drawing ?? target)
-      const uniforms = this.material.uniforms
-      uniforms.inverseProjection.value.copy(camera.projectionMatrixInverse)
-      uniforms.texel.value.set(1 / width, 1 / height)
-      uniforms.pixelRatio.value = drawing ? 1 : renderer.getPixelRatio()
-      uniforms.ink.value.copy(ink)
-      uniforms.drawing.value = Boolean(drawing)
       renderer.autoClear = false
-      this.screen.render(renderer)
+      this.present(renderer, camera, this.surfaces, ink, Boolean(drawing))
     } finally {
       scene.overrideMaterial = override
       renderer.autoClear = clear
       renderer.setRenderTarget(target)
     }
+  }
+
+  present(renderer: WebGLRenderer, camera: ModelCamera, target: WebGLRenderTarget, ink: Color, drawing: boolean, background?: Color, mode: DisplayMode = "engineering") {
+    const uniforms = this.material.uniforms
+    uniforms.normals.value = target.textures[1] ?? target.texture
+    uniforms.depths.value = target.depthTexture
+    uniforms.composite.value = !!background
+    uniforms.engineering.value = mode === "engineering"
+    uniforms.materialView.value = mode === "material"
+    uniforms.base.value = background ? target.texture : null
+    if (background) uniforms.background.value.copy(background)
+    uniforms.inverseProjection.value.copy(camera.projectionMatrixInverse)
+    uniforms.texel.value.set(1 / target.width, 1 / target.height)
+    uniforms.pixelRatio.value = drawing ? 1 : renderer.getPixelRatio()
+    uniforms.ink.value.copy(ink)
+    uniforms.drawing.value = drawing
+    this.screen.render(renderer)
+    uniforms.base.value = null
+    uniforms.normals.value = this.surfaces.texture
+    uniforms.depths.value = this.surfaces.depthTexture
   }
 
   dispose() {

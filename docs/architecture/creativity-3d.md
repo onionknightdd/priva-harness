@@ -25,7 +25,9 @@ Chat + plugin -- request --+      |        /        |
 | Studio | Blender 创建与修改网格、局部变换、倒角、PBR 材质，导出 GLB、源文件和 CPU 渲染图。浏览器即时预览材质与变换 | 导入 BLEND、GLB、glTF、OBJ、STL、PLY。结构化新建支持长方体、圆柱、圆锥、圆环、球。更多专业操作可接管 Blender。 |
 | CAD | FreeCAD 创建矩形板与至多 64 个通孔，修改长宽厚、位置、孔径和参数关联，查询实体、面、体积、圆柱和边界 | 导入 FCStd、STEP、IGES 并验证几何。仅对能识别并复核的参数化板件开放特征编辑。任意 STEP 不推断设计历史。 |
 
-单文件上限 128 MiB。OBJ、STL、PLY、PCD 无自带比例时需要选择单位才能与其他来源合并。未知单位的工程只提供模型单位读数。设计值为 mm，Z 向上，Studio 旋转为 XYZ 度，缩放为绝对比例。视口将 GLB 的米和 Three.js 的 Y 向上坐标转换到工程坐标。对齐由来源的偏移量表示。网格测量有离散误差，精确尺寸从同版本 FreeCAD 实体读取。
+拓竹 3MF 作为 Viewer 来源导入，源文件和预览保留原包。单来源工程在「显示」菜单查看打印配置和切换打印盘。预览使用打印摆位，不修改切片配置，不执行 G-code 或发送打印任务。跨文件实例、耗材上色和解压限制见[模型预览说明](../front-end-desgin.md#three-mf-preview)。
+
+Viewer 导入 3MF 时单文件上限为 256 MiB，其他输入为 128 MiB。单视图右下角的缩放条只调整相机，点击百分比恢复基准倍率。OBJ、STL、PLY、PCD 无自带比例时需要选择单位才能与其他来源合并。未知单位的工程只提供模型单位读数。设计值为 mm，Z 向上，Studio 旋转为 XYZ 度，缩放为绝对比例。视口将 GLB 的米和 Three.js 的 Y 向上坐标转换到工程坐标。对齐由来源的偏移量表示。网格测量有离散误差，精确尺寸从同版本 FreeCAD 实体读取。
 
 ## 用 Pocket 01 走一遍
 
@@ -119,7 +121,7 @@ expected head + requestId -> per-project writer queue
 - [变更服务](../../services/agent-runner/ts/src/harness/creativity-3d/mutations.ts)先产生工作副本。应用草稿时根据 ID 和摘要核验来源，重开 Blender 核对对象 ID，重开 FreeCAD 核对实体与体积，再写不可变版本和原子替换清单。原生交还产生草稿，原生「保存版本」直接检查并提交当前工程。失败保留最后一次成功的清单。未形成检查点的内存修改可能在进程崩溃时丢失。
 - 同一工程的写入和打开原生应用按序执行。每个 Runner 同时最多执行一个引擎任务和一个独立文件任务。空工程、Viewer 导入、已有文件导出及放弃草稿可使用文件通道，涉及当前原生会话时仍与接管和保存串行。原生直接保存时由发布步骤统一重开验证，交还为草稿时在写草稿前验证。跨事务再应用仍需验证。
 - 队列和任务状态留在内存，状态包括 `queued`、`running`、`validating`、`publishing` 和三个终态。异步调用返回 `jobId`，发布前允许取消。浏览器在重算时继续展示上一个有效结果。冲突后刷新、比较，再以新版本发起操作。
-- [上传](../../services/agent-runner/ts/src/harness/creativity-3d/uploads.ts)按流写入私有临时目录并计算 SHA-256。单文件上限 128 MiB，工作区在途上限 256 MiB，Runner 合计 512 MiB。按表单长度预留至多一个文件的上限，长度未知按 128 MiB 预留，接收完成按实际大小结算。已排队文件在复制完成、取消、重复提交或失败时回收。预算只约束待处理上传，工程历史另计。
+- [上传](../../services/agent-runner/ts/src/harness/creativity-3d/uploads.ts)按流写入私有临时目录并计算 SHA-256。Viewer 的 3MF 上传上限为 256 MiB，其他文件为 128 MiB。工作区在途上限 256 MiB，Runner 合计 512 MiB。按表单长度预留至多一个文件的上限，长度未知时按对应文件上限预留，接收完成按实际大小结算。已排队文件在复制完成、取消、重复提交或失败时回收。预算只约束待处理上传，工程历史另计。
 - [文件快照](../../services/agent-runner/ts/src/harness/creativity-3d/regular-file.ts)先核验打开的普通文件。以路径、设备、inode、大小、链接数及纳秒级创建、变更、修改时间识别同一内容。首次分块校验并复查文件状态，并发命中合并计算。HTTP 通过已核验的文件描述符提供 GET、HEAD、条件请求和 Range。摘要与工程目录摘要各自设条数上限，清单和历史版本缓存分别按源 JSON 大小限制为 16 MiB。缓存仅读且不跨进程，写入前再次比较原工程快照。
 
 ## Blender Runtime 与 FreeCAD

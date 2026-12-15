@@ -61,10 +61,10 @@ export class CreativityService {
 
   release(path: string) { this.queue.release(path) }
 
-  async receive(session: Workspace3D, stream: Parameters<Uploads['receive']>[1], length?: number) {
+  async receive(session: Workspace3D, stream: Parameters<Uploads['receive']>[1], length: number, limit: number) {
     const workspace = projectDirectory(session, await workspaceRoot(session.cwd))
     this.queue.assertAvailable(workspace)
-    return await this.uploads.receive(workspace, stream, length)
+    return await this.uploads.receive(workspace, stream, length, limit)
   }
 
   private snapshot(project: DesignProject, store: ProjectStore, actor: Actor) {

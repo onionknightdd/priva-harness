@@ -37,3 +37,14 @@ export interface CreativityEngine {
   connect(session: string, endpoint: 'watch' | 'input'): Socket
 }
 export const max3DBytes = 128 * 1024 * 1024
+export const max3MFBytes = 256 * 1024 * 1024
+
+// Only the Viewer can consume a large 3MF package without passing it to a
+// native engine. Its original is also the byte-for-byte preview asset.
+export function importByteLimit(name: string, target: string) {
+  return target === 'viewer' && /\.3mf$/iu.test(name) ? max3MFBytes : max3DBytes
+}
+
+export function assetByteLimit(name: string) {
+  return name === 'original.3mf' ? max3MFBytes : max3DBytes
+}

@@ -159,9 +159,9 @@ export function assemble(sourcesInView: Source[], loaded: LoadedModel[]): Assemb
     const single = loaded.length === 1 ? loaded[0] : undefined
     const model: LoadedModel = {
       root, revision: sourcesInView.map(s => s.preview.digest).join("."), dispose,
-      animations: loaded.flatMap(m => m.animations),
+      animations: loaded.flatMap(m => m.animations), buildItems: single?.buildItems,
       metadata: { format: single?.metadata.format === "3mf" ? "stl" : single?.metadata.format ?? "glb",
-        kind: single?.metadata.kind ?? "mesh", origin: center.toArray(), bounds: bounds.translate(center.clone().negate()),
+        kind: single?.metadata.kind ?? "mesh", print: single?.metadata.print, origin: center.toArray(), bounds: bounds.translate(center.clone().negate()),
         unit: sourcesInView.some(s => s.unit === "unknown") ? { metersPerUnit: null, source: "unknown" } : { metersPerUnit: 1, source: "format" },
         pointCount: loaded.reduce((n, m) => n + m.metadata.pointCount, 0), triangleCount: loaded.reduce((n, m) => n + m.metadata.triangleCount, 0),
         warnings: loaded.flatMap(m => m.metadata.warnings) },

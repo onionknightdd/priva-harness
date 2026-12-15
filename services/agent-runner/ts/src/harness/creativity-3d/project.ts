@@ -3,7 +3,7 @@ import { readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
-import { geometry, max3DBytes, meshReport, sceneObject } from '../../core/contract/creativity-3d.js'
+import { assetByteLimit, geometry, meshReport, sceneObject } from '../../core/contract/creativity-3d.js'
 import { creativityReference, digest, label, plate, xyz, type Args, type LinkedProject, type Workspace3D } from '../../core/plugin/creativity-3d-tools.js'
 import { hasErrorCode } from '../../core/util/errors.js'
 import { checkDirectory, workspaceRoot } from '../motion/workspace.js'
@@ -13,8 +13,8 @@ export const formats = ['glb', 'gltf', 'obj', 'stl', '3mf', 'ply', 'pcd', 'step'
 const uuid = z.uuid()
 const asset = z.object({
   id: uuid, digest, name: z.string().regex(/^(?:source|preview|original|mesh|render|package)\.(?:glb|gltf|obj|stl|3mf|ply|pcd|step|stp|iges|igs|blend|FCStd|png|zip)$/u),
-  bytes: z.int().positive().max(max3DBytes),
-})
+  bytes: z.int().positive(),
+}).refine(file => file.bytes <= assetByteLimit(file.name), '3D asset exceeds the file size limit')
 const source = z.object({
   id: uuid, title: label, engine: z.enum(['viewer', 'blender', 'freecad']), engineVersion: z.string().optional(),
   unit: z.enum(['mm', 'm', 'cm', 'in', 'file', 'unknown']), offset: xyz, source: asset, preview: asset, original: asset.optional(),

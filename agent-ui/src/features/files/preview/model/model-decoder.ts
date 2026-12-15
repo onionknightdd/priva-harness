@@ -1,4 +1,4 @@
-import { throwIfModelAborted } from "./model-types"
+import { throwIfModelAborted, type ModelProgress } from "./model-types"
 
 // The decoder owns the transferred bytes. Return their exact SHA-256 with
 // the geometry so the main thread never needs to copy them for Web Crypto.
@@ -12,7 +12,7 @@ export class ModelDecoder<Input extends { data: ArrayBuffer }, Output> {
 
   constructor(create: () => Worker) { this.create = create }
 
-  async decode(input: Input, signal: AbortSignal): Promise<Decoded<Output>> {
+  async decode(input: Input, signal: AbortSignal, onProgress?: (progress: ModelProgress) => void): Promise<Decoded<Output>> {
     throwIfModelAborted(signal)
     if (this.cancel) throw new Error("Model decoder is already in use")
     const worker = this.worker ??= this.create()
@@ -33,7 +33,8 @@ export class ModelDecoder<Input extends { data: ArrayBuffer }, Output> {
       signal.addEventListener("abort", abort, { once: true })
       worker.onerror = event => fail(new Error(event.message || "Model worker failed"))
       worker.onmessageerror = () => fail(new Error("Cannot read model worker response"))
-      worker.onmessage = (event: MessageEvent<Decoded<Output> | { error: string }>) => {
+      worker.onmessage = (event: MessageEvent<Decoded<Output> | { error: string } | { progress: ModelProgress }>) => {
+        if ("progress" in event.data) { onProgress?.(event.data.progress); return }
         if ("error" in event.data) { fail(new Error(event.data.error)); return }
         cleanup()
         resolve(event.data)

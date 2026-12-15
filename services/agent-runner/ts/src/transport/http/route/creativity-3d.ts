@@ -1,7 +1,7 @@
 import type { FastifyPluginCallback } from 'fastify'
 import type { WebSocket, RawData } from 'ws'
 import { z } from 'zod'
-import { max3DBytes, type CreativityEngine } from '../../../core/contract/creativity-3d.js'
+import { importByteLimit, max3MFBytes, type CreativityEngine } from '../../../core/contract/creativity-3d.js'
 import { creativitySession, creativityToolName, creativityTools, creativityWorkspace, importFields } from '../../../core/plugin/creativity-3d-tools.js'
 import { errorMessage } from '../../../core/util/errors.js'
 import { CreativityService, storeFor } from '../../../harness/creativity-3d/creativity-service.js'
@@ -58,7 +58,7 @@ export const creativityRoutes: FastifyPluginCallback<{ worker?: CreativityEngine
     return { references: await sessions?.creativityReferences({ provider: session.provider, id: session.sessionId }) ?? [] }
   })
   server.post(endpoint + '/import', async request => {
-    const parts = request.parts({ limits: { fileSize: max3DBytes, files: 1, fields: 1 } })
+    const parts = request.parts({ limits: { fileSize: max3MFBytes + 1, files: 1, fields: 1 } })
     const first = await parts.next()
     const metadata = first.done ? undefined : first.value
     if (metadata?.type !== 'field' || metadata.fieldname !== 'metadata' || typeof metadata.value !== 'string') {
@@ -69,7 +69,7 @@ export const creativityRoutes: FastifyPluginCallback<{ worker?: CreativityEngine
     const second = await parts.next()
     if (second.done || second.value.type !== 'file') throw new Error('Expected a 3D file')
     const file = second.value
-    const stored = await service.receive(session, file.file, Number(request.headers['content-length']))
+    const stored = await service.receive(session, file.file, Number(request.headers['content-length']), importByteLimit(file.filename, args.target))
       .catch((error: unknown) => { file.file.resume(); throw error })
     try {
       if (!(await parts.next()).done || !request.raw.readableEnded) throw new Error('Expected a single complete 3D file')

@@ -5,8 +5,9 @@ import {
   Vector3, WebGLRenderer, Object3D, type Material,
 } from "three"
 import { ModelNavigation } from "./model-navigation"
+import { ModelZoomFrame } from "./model-zoom-frame"
 import type { ModelAnchor, ModelFileAnnotation, ModelVector3 } from "@/features/agent-message/file-annotation"
-import type { LoadedModel } from "./model-types"
+import { DENSE_3MF_TRIANGLES, type LoadedModel } from "./model-types"
 import { changeProjection, defaultDisplay, fitCamera, resizeCamera, standardViews, type DisplayMode, type ModelCamera, type Projection, type StandardView } from "./model-camera"
 import { ModelDisplay } from "./model-display"
 import type { ModelUnits } from "./model-measurement"
@@ -46,8 +47,15 @@ export class ModelScene {
   readonly origin = new Vector3()
   readonly overlay = new Group()
   private root: Object3D | null = null
+  private buildItems?: Group[]
+  private print?: LoadedModel["metadata"]["print"]
+  private plate?: number
   private raycaster = new Raycaster()
   private frame = 0
+  private refineTimer = 0
+  private zoomFrame?: ModelZoomFrame
+  private refining = false
+  private preview = false
   private visible = true
   private disposed = false
   private mixer: AnimationMixer | null = null
@@ -72,7 +80,7 @@ export class ModelScene {
     this.scene = driver?.scene ?? new Scene()
     this.camera = driver?.camera ?? new PerspectiveCamera(45, 1, 0.01, 100000)
     this.defaultUp = this.camera.up.clone()
-    this.controls = driver?.controls ?? new ModelNavigation(this.camera, this.renderer.domElement)
+    this.controls = driver?.controls ?? new ModelNavigation(this.camera, host)
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     this.renderer.localClippingEnabled = true
     this.renderer.domElement.style.cssText = "display:block;width:100%;height:100%;touch-action:none;outline:none"
@@ -83,6 +91,8 @@ export class ModelScene {
     this.scene.add(this.overlay)
     this.overlay.add(this.markers)
     this.controls.addEventListener("change", this.navigationChanged)
+    this.controls.addEventListener("zoom", this.scheduleRender)
+    this.controls.addEventListener("interact", this.interacting)
     this.resize = new ResizeObserver(this.resizeViewport)
     this.resize.observe(host)
     document.addEventListener("visibilitychange", this.visibilityChanged)
@@ -92,12 +102,33 @@ export class ModelScene {
   private changed = () => { this.requestRender(); this.onViewChange?.() }
   private navigationChanged = () => {
     this.fittedView = null
-    this.changed()
+    if (this.refineTimer) this.scheduleRender()
+    else this.requestRender()
+    this.onViewChange?.()
+  }
+  private interacting = () => {
+    if (!this.zoomFrame && !this.display?.canSimplify) return
+    this.cancelRefinement()
+    clearTimeout(this.refineTimer)
+    this.refineTimer = window.setTimeout(() => {
+      this.refineTimer = 0
+      this.scheduleRender()
+    }, 140)
+  }
+  private cancelRefinement() {
+    if (this.refining) this.display?.cancelRefinement()
+    this.refining = false
+  }
+  private stopInteraction() {
+    this.cancelRefinement()
+    clearTimeout(this.refineTimer)
+    this.refineTimer = 0
+    this.controls.cancelZoom()
   }
   private visibilityChanged = () => {
     this.controls.setActive(this.visible && !document.hidden && !this.quad)
     this.driver?.setVisible(this.visible && !document.hidden)
-    if (document.hidden) { cancelAnimationFrame(this.frame); this.frame = 0 }
+    if (document.hidden) { this.stopInteraction(); cancelAnimationFrame(this.frame); this.frame = 0 }
     else this.requestRender()
   }
   private resizeViewport = () => {
@@ -133,11 +164,18 @@ export class ModelScene {
 
   clearModel() {
     if (!this.root) return
+    this.stopInteraction()
+    this.zoomFrame?.dispose()
+    this.zoomFrame = undefined
     this.setPlaying(false)
     this.setQuad(false)
     this.setClip(null)
     this.showAnchors([])
     this.select(null)
+    if (this.plate !== undefined) for (const item of this.buildItems ?? []) item.visible = true
+    this.buildItems = undefined
+    this.print = undefined
+    this.plate = undefined
     this.scene.remove(this.root)
     this.mixer?.stopAllAction()
     this.mixer?.uncacheRoot(this.root)
@@ -163,6 +201,9 @@ export class ModelScene {
     }
     this.defaultUp.set(0, model.metadata.format === "3mf" ? 0 : 1, model.metadata.format === "3mf" ? 1 : 0)
     this.root = model.root
+    this.buildItems = model.buildItems
+    if (model.buildItems && model.metadata.triangleCount >= DENSE_3MF_TRIANGLES) this.zoomFrame = new ModelZoomFrame(this.host, this.renderer.domElement)
+    this.print = model.metadata.print
     this.scene.add(model.root)
     this.origin.fromArray(model.metadata.origin)
     this.bounds.copy(model.metadata.bounds)
@@ -192,13 +233,24 @@ export class ModelScene {
     this.visible = visible
     this.controls.setActive(visible && !document.hidden && !this.quad)
     this.driver?.setVisible(visible && !document.hidden)
-    if (!visible) { cancelAnimationFrame(this.frame); this.frame = 0; this.lastFrame = 0 }
+    if (!visible) { this.stopInteraction(); cancelAnimationFrame(this.frame); this.frame = 0; this.lastFrame = 0 }
     else { this.resizeViewport(); this.requestRender() }
   }
 
   requestRender = () => {
+    this.cancelRefinement()
+    this.preview = !!this.zoomFrame
+    this.zoomFrame?.invalidate()
+    this.scheduleRender()
+  }
+
+  private scheduleRender = () => {
     if (this.disposed || !this.visible || document.hidden || this.frame) return
     this.frame = requestAnimationFrame((time) => {
+      if (this.disposed || !this.visible || document.hidden) { this.frame = 0; return }
+      // Publish the new camera while this frame is still pending, so its
+      // change event does not schedule another draw after the last step.
+      this.controls.advanceZoom(time)
       this.frame = 0
       if (this.disposed || !this.visible || document.hidden) return
       if (this.playing && this.mixer) {
@@ -207,14 +259,14 @@ export class ModelScene {
       }
       this.outline?.update()
       if (this.driver) this.driver.requestRender()
-      else this.draw()
-      if (this.playing) this.requestRender()
+      else this.draw(!!this.refineTimer, true)
+      if (this.playing || this.controls.zooming || this.refining) this.scheduleRender()
     })
   }
 
   setPlaying(value: boolean) { this.playing = value; this.lastFrame = 0; this.requestRender() }
 
-  private draw() {
+  private draw(interactive = false, progressive = false) {
     const { root, display } = this
     if (!root || !display) return this.renderer.render(this.scene, this.camera)
     const { width, height } = this.size
@@ -225,15 +277,33 @@ export class ModelScene {
         const viewScale = Math.max(this.radius, camera.position.length())
         renderClip.constant = this.clip.constant + viewScale * relativeClipTolerance
       }
-      display.render(root, this.mode, camera, Math.max(1, Math.floor(tileWidth * ratio)), Math.max(1, Math.floor(tileHeight * ratio)))
+      this.zoomFrame?.restore()
+      display.render(root, this.mode, camera, Math.max(1, Math.floor(tileWidth * ratio)), Math.max(1, Math.floor(tileHeight * ratio)), undefined, interactive)
     }
     if (!this.quad) {
+      if (interactive && this.camera instanceof OrthographicCamera && this.zoomFrame?.render(this.camera)) return
       if (this.camera instanceof PerspectiveCamera) {
         const distance = this.camera.position.distanceTo(this.controls.target)
         this.camera.near = Math.min(this.radius * 0.02, distance * 0.05)
         this.camera.updateProjectionMatrix()
       }
-      return render(this.camera, width, height)
+      if (progressive && !interactive && this.zoomFrame && !this.outline && !this.markers.children.length && !this.clip) {
+        if (!this.refining) this.refining = display.beginRefinement(root, this.camera, this.mode)
+        if (this.refining) {
+          if (this.preview) {
+            this.preview = false
+            interactive = true
+            render(this.camera, width, height)
+            return
+          }
+          if (!display.refine(this.camera)) return
+          this.refining = false
+        } else render(this.camera, width, height)
+      } else render(this.camera, width, height)
+      if (!interactive && this.camera instanceof OrthographicCamera && this.scene.background instanceof Color) {
+        this.zoomFrame?.capture(this.camera, this.bounds)
+      }
+      return
     }
     const tileWidth = Math.ceil(this.renderer.domElement.width / 2) / ratio
     const tileHeight = Math.ceil(this.renderer.domElement.height / 2) / ratio
@@ -262,7 +332,32 @@ export class ModelScene {
 
   get presentation() {
     const projection: Projection = this.camera instanceof OrthographicCamera ? "orthographic" : "perspective"
-    return { mode: this.mode, projection, quad: this.quad }
+    return { mode: this.mode, projection, quad: this.quad, ...(this.plate !== undefined && { plate: this.plate }) }
+  }
+
+  setPlate(index?: number) {
+    if (!this.buildItems || !this.print || index === this.plate) return
+    const items = index === undefined ? undefined : this.print.plates[index]?.items
+    if (index !== undefined && !items?.length) return
+    const visible = items && new Set(items)
+    const bounds = new Box3()
+    this.root?.updateWorldMatrix(true, true)
+    this.buildItems.forEach((item, i) => {
+      if (!visible || visible.has(i)) bounds.expandByObject(item)
+    })
+    if (bounds.isEmpty()) return
+    this.plate = index
+    this.buildItems.forEach((item, i) => {
+      item.traverse(child => { child.visible = true })
+      item.visible = !visible || visible.has(i)
+    })
+    this.showAnchors([])
+    this.select(null)
+    this.setClip(null)
+    this.bounds.copy(bounds)
+    this.radius = Math.max(bounds.getSize(new Vector3()).length() / 2, 1e-6)
+    this.fitView(this.fittedView ?? "iso")
+    this.changed()
   }
 
   setDisplay(mode: DisplayMode) {
@@ -272,6 +367,7 @@ export class ModelScene {
 
   setQuad(quad: boolean) {
     if (!this.display || this.quad === quad) return
+    this.stopInteraction()
     this.quad = quad
     this.controls.setActive(!quad && this.visible && !document.hidden)
     this.changed()
@@ -294,13 +390,19 @@ export class ModelScene {
   }
 
   private fitView(view: StandardView) {
+    this.stopInteraction()
     fitCamera(this.camera, view, this.zUp, this.bounds, this.aspect, this.radius)
     this.bounds.getCenter(this.controls.target)
     this.controls.maxDistance = this.radius * 1000
     this.controls.minDistance = this.radius * 0.001
+    this.resetScale()
     this.controls.update()
     if (this.display) this.fittedView = view
     this.requestRender()
+  }
+
+  resetScale(scale = 1) {
+    this.controls.resetScale(this.display ? this.radius * 1.5 : 0, scale)
   }
 
   view(): ModelFileAnnotation["view"] {
@@ -312,8 +414,9 @@ export class ModelScene {
     }
   }
 
-  restore(view: ModelFileAnnotation["view"]) {
+  restore(view: ModelFileAnnotation["view"], scale?: number) {
     this.fittedView = null
+    this.stopInteraction()
     this.setProjection(view.camera.projection)
     if (view.display) this.mode = view.display
     this.mixer?.setTime(view.animationTime ?? 0)
@@ -322,6 +425,7 @@ export class ModelScene {
     this.camera.zoom = view.camera.zoom
     this.controls.target.fromArray(view.camera.target).sub(this.origin)
     this.camera.updateProjectionMatrix()
+    if (scale !== undefined) this.resetScale(scale)
     this.controls.update()
     this.setClip(view.clipping ?? null)
     this.requestRender()
@@ -341,7 +445,7 @@ export class ModelScene {
   }
 
   pick(clientX: number, clientY: number): ModelAnchor | null {
-    const rect = this.renderer.domElement.getBoundingClientRect()
+    const rect = this.host.getBoundingClientRect()
     if (!rect.width || !rect.height || this.quad) return null
     if (this.driver?.pick) {
       const hit = this.driver.pick(clientX - rect.left, clientY - rect.top)
@@ -402,6 +506,7 @@ export class ModelScene {
   }
 
   setObjectVisibility(path: number[], action: "hide" | "isolate" | "showAll") {
+    if (action === "showAll") this.setPlate()
     const selected = this.find(path)
     this.root?.traverse((object) => {
       if (action === "showAll") object.visible = true
@@ -461,14 +566,6 @@ export class ModelScene {
     this.requestRender()
   }
 
-  zoom(factor: number) {
-    if (this.camera instanceof OrthographicCamera) {
-      this.camera.zoom = Math.max(0.001, Math.min(1000, this.camera.zoom / factor))
-      this.camera.updateProjectionMatrix()
-    } else this.camera.position.sub(this.controls.target).multiplyScalar(factor).add(this.controls.target)
-    this.controls.update()
-  }
-
   setPointBudget(count: number) { this.driver?.setPointBudget?.(count) }
   displayedPointCount() { return this.driver?.getDisplayedPointCount?.() }
 
@@ -496,10 +593,13 @@ export class ModelScene {
   dispose() {
     if (this.disposed) return
     this.disposed = true
+    this.stopInteraction()
     cancelAnimationFrame(this.frame)
     this.resize.disconnect()
     document.removeEventListener("visibilitychange", this.visibilityChanged)
     this.controls.removeEventListener("change", this.navigationChanged)
+    this.controls.removeEventListener("zoom", this.scheduleRender)
+    this.controls.removeEventListener("interact", this.interacting)
     this.showAnchors([])
     this.select(null)
     this.scene.remove(this.overlay)
@@ -508,6 +608,7 @@ export class ModelScene {
     if (this.root) this.mixer?.uncacheRoot(this.root)
     this.pointsOriginalColors.clear()
     this.display?.dispose()
+    this.zoomFrame?.dispose()
     if (this.driver) this.driver.dispose()
     else { this.controls.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss(); this.renderer.domElement.remove() }
   }

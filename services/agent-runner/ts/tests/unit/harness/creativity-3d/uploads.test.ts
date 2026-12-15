@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { describe, expect, it } from 'vitest'
-import { max3DBytes } from '../../../../src/core/contract/creativity-3d.js'
+import { assetByteLimit, importByteLimit, max3DBytes, max3MFBytes } from '../../../../src/core/contract/creativity-3d.js'
 import { hash } from '../../../../src/harness/creativity-3d/project.js'
 import { Uploads } from '../../../../src/harness/creativity-3d/uploads.js'
 import { Work, WorkQueue } from '../../../../src/harness/creativity-3d/work.js'
@@ -11,6 +11,22 @@ const bytes = Buffer.from('solid\nendsolid')
 const stream = (truncated = false) => Object.assign(Readable.from([bytes]), { truncated })
 
 describe('3D upload ownership', () => {
+  it('only reserves the larger budget for Viewer 3MF inputs, never for native engines or generated assets', async () => {
+    expect(importByteLimit('Print.3MF', 'viewer')).toBe(256 * 1024 * 1024)
+    expect(assetByteLimit('original.3mf')).toBe(max3MFBytes)
+    expect(assetByteLimit('mesh.3mf')).toBe(max3DBytes)
+    expect(importByteLimit('board.3mf.stl', 'viewer')).toBe(max3DBytes)
+    expect(importByteLimit('board.3mf', 'studio')).toBe(max3DBytes)
+    const smallWorkspace = new Uploads(max3DBytes)
+    await expect(smallWorkspace.receive('a', stream(), undefined, max3MFBytes)).rejects.toThrow('BUSY')
+    const uploads = new Uploads()
+    await expect(uploads.receive('a', stream(true), undefined, max3MFBytes)).rejects.toThrow('256 MiB')
+    expect(uploads.busy('a')).toBe(false)
+    const item = await uploads.receive('a', stream(), max3MFBytes + 1, max3MFBytes)
+    await item.dispose()
+    expect(uploads.busy('a')).toBe(false)
+  })
+
   it('shares capacity across small multipart bodies and enforces the reserved upper bound', async () => {
     const uploads = new Uploads(bytes.length * 2)
     await expect(uploads.receive('a', stream(), bytes.length - 1)).rejects.toThrow('declared length')
