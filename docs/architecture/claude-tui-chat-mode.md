@@ -224,6 +224,23 @@ session.configure         -> 排队 -> 当前回答结束 -> 应用 / 确认
   （API key 末 20 位指纹）；查看者带 `theme` 时同步写入 Claude Code 的 `theme`
   （`light` / `dark`），只在实际启动时生效，认领已运行的终端不改主题。
 
+SDK 与原生终端启动时异步解析[指令文件优先级](subagents-memory-migration.md#memory)。
+默认逐层优先使用 `AGENTS.md`，只排除同层冲突的项目 `CLAUDE.md`。保留用户明确选择的
+原生模式、插件禁用和托管配置。会话级设置不写到项目或用户的 settings 文件。
+
+```text
+当前目录及上级 + 工作目录下的 AGENTS.md 路径
+  -> 逐层确认冲突 -> resolveClaudeQuerySettings
+                        +-> SDK options.settings
+                        +-> TUI --settings
+                              -> 读取子目录文件时由 Claude 动态加载指令
+```
+
+启动和恢复时只检索子目录文件名，不预读指令正文，不跟随目录软链接，跳过
+`.git`、`node_modules` 和 Claude 全局配置目录。文件系统根目录不递归扫描。
+Claude 在进程启动时确定排除清单。记忆页面保存后沿用 §4.18 的资源刷新机制重算清单。
+在会话外新增或移除冲突文件后需重新启动或恢复原生进程才能重算。
+
 共享的 `resolveClaudeQuerySettings` 设置 `enableAllProjectMcpServers: true`，
 SDK 与 TUI 均自动批准项目 `.mcp.json` 中的 MCP 服务，避免首次启动或资源刷新时
 停在原生启用确认框。该配置仅随会话注入，不写入用户或项目 settings；原生

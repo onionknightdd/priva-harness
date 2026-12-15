@@ -66,7 +66,7 @@ it.skipIf(!executable).each(['sdk', 'cli'])('%s sends cleanup on the connected R
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
       ENABLE_TOOL_SEARCH: 'false', ANTHROPIC_BASE_URL: baseUrl, ANTHROPIC_API_KEY: 'fixture-token' }
     if (driver === 'sdk') {
-      const run = query({ prompt: 'Start the fixture subagent.', options: { ...resolveClaudeQueryOptions(spec, target),
+      const run = query({ prompt: 'Start the fixture subagent.', options: { ...await resolveClaudeQueryOptions(spec, target),
         env, strictMcpConfig: true, abortController: controller, persistSession: false } })
       try {
         const results = []
@@ -142,7 +142,7 @@ it.skipIf(!executable)('observes the public hooks when a live SDK stream is inte
   let session: Query | undefined
   try {
     const baseUrl = await model.listen({ host: '127.0.0.1', port: 0 })
-    const options = resolveClaudeQueryOptions(testRunSpec({ cwd: root, model: 'claude-sonnet-4-6',
+    const options = await resolveClaudeQueryOptions(testRunSpec({ cwd: root, model: 'claude-sonnet-4-6',
       baseUrl, authToken: 'fixture-token', promptSuggestions: false }))
     session = query({ prompt, options: { ...options, abortController: controller, persistSession: false,
       strictMcpConfig: true, settingSources: [], tools: [],

@@ -77,9 +77,9 @@ describe('Claude slash command catalog', () => {
 
   it('lists from a short-lived query using runtime skill overrides and persistSession false', async () => {
     const spec = testRunSpec({ cwd: '/work/repo' })
-    const options = resolveClaudeListingQueryOptions(spec)
+    const options = await resolveClaudeListingQueryOptions(spec)
     expect(options.persistSession).toBe(false)
-    expect(options.settings).toEqual(resolveClaudeQuerySettings(spec))
+    expect(options.settings).toEqual(await resolveClaudeQuerySettings(spec))
 
     const listed = await listClaudeSlashCommands({
       spec,

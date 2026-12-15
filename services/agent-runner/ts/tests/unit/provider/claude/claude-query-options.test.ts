@@ -21,8 +21,8 @@ const spec = {
 }
 
 describe('resolveClaudeQuerySettings', () => {
-  it('puts the profile overlay on flag-tier settings.env', () => {
-    expect(resolveClaudeQuerySettings(spec).env).toEqual({
+  it('puts the profile overlay on flag-tier settings.env', async () => {
+    expect((await resolveClaudeQuerySettings(spec)).env).toEqual({
       ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic',
       ANTHROPIC_API_KEY: 'secret',
       ANTHROPIC_AUTH_TOKEN: 'secret',
@@ -36,11 +36,11 @@ describe('resolveClaudeQuerySettings', () => {
       CLAUDE_CODE_DISABLE_EXPLORE_INHERIT_CAP: '1',
     })
     expect(
-      resolveClaudeQuerySettings({
+      (await resolveClaudeQuerySettings({
         ...spec,
         baseUrl: '  ',
         authToken: '',
-      }).env,
+      })).env,
     ).toEqual({
       ANTHROPIC_MODEL: 'deepseek-v4-flash',
       ANTHROPIC_DEFAULT_OPUS_MODEL: 'deepseek-v4-flash',
@@ -62,8 +62,8 @@ describe('resolveClaudeQueryOptions', () => {
 
   afterEach(() => { vi.unstubAllEnvs() })
 
-  it('resolves run spec fields onto Claude SDK options', () => {
-    const options = resolveClaudeQueryOptions(spec)
+  it('resolves run spec fields onto Claude SDK options', async () => {
+    const options = await resolveClaudeQueryOptions(spec)
 
     expect(options.cwd).toBe('/work/repo')
     expect(options.model).toBe('deepseek-v4-flash')
@@ -99,7 +99,7 @@ describe('resolveClaudeQueryOptions', () => {
     expect(options.env?.['ANTHROPIC_AUTH_TOKEN']).toBe('secret')
     expect(options.env?.['ANTHROPIC_MODEL']).toBe('deepseek-v4-flash')
     expect(options.env?.['CLAUDE_CODE_HARBOR_KITE']).toBe('1')
-    expect(options.settings).toEqual(resolveClaudeQuerySettings(spec))
+    expect(options.settings).toEqual(await resolveClaudeQuerySettings(spec))
     expect(options.settings).toMatchObject({
       enableAllProjectMcpServers: true,
       env: {
@@ -113,9 +113,9 @@ describe('resolveClaudeQueryOptions', () => {
     expect(options.env?.['PATH'] ?? process.env['PATH']).toBe(process.env['PATH'])
   })
 
-  it('loads selected local skill plugins without changing prompts or product tools', () => {
-    const off = resolveClaudeQueryOptions(spec, undefined, undefined, productTools)
-    const on = resolveClaudeQueryOptions({ ...spec, enabledPluginIds: ['agent-dashboard'] }, undefined, undefined, productTools)
+  it('loads selected local skill plugins without changing prompts or product tools', async () => {
+    const off = await resolveClaudeQueryOptions(spec, undefined, undefined, productTools)
+    const on = await resolveClaudeQueryOptions({ ...spec, enabledPluginIds: ['agent-dashboard'] }, undefined, undefined, productTools)
     expect(off.plugins).toEqual([{ type: 'local', path: resolveBuiltinPlugins([])[0]?.rootDir }])
     expect(on.plugins).toEqual([{ type: 'local', path: resolveBuiltinPlugins(['agent-dashboard'])[0]?.rootDir }, ...off.plugins ?? []])
     expect(on.systemPrompt).toEqual(off.systemPrompt)
@@ -124,22 +124,22 @@ describe('resolveClaudeQueryOptions', () => {
     expect(on.skills).toBeUndefined()
   })
 
-  it('inherits native harness directory variables without overriding them', () => {
+  it('inherits native harness directory variables without overriding them', async () => {
     vi.stubEnv('CLAUDE_CONFIG_DIR', '/native/claude')
     vi.stubEnv('PI_CODING_AGENT_DIR', '/native/pi')
 
-    const options = resolveClaudeQueryOptions(spec)
+    const options = await resolveClaudeQueryOptions(spec)
 
     expect(options.env?.['CLAUDE_CONFIG_DIR']).toBe('/native/claude')
     expect(options.env?.['PI_CODING_AGENT_DIR']).toBe('/native/pi')
   })
 
-  it('overrides inherited subagent model settings for the current session', () => {
+  it('overrides inherited subagent model settings for the current session', async () => {
     vi.stubEnv('CLAUDE_CODE_SUBAGENT_MODEL', 'haiku')
     vi.stubEnv('CLAUDE_CODE_SUBAGENT_MODEL_FORCE', '1')
     vi.stubEnv('CLAUDE_CODE_DISABLE_EXPLORE_INHERIT_CAP', '0')
 
-    const options = resolveClaudeQueryOptions(spec)
+    const options = await resolveClaudeQueryOptions(spec)
 
     expect(options.env).toMatchObject({
       CLAUDE_CODE_SUBAGENT_MODEL: 'inherit',
@@ -148,11 +148,11 @@ describe('resolveClaudeQueryOptions', () => {
     })
   })
 
-  it('overrides inherited model-family mappings in both the process and flag settings', () => {
+  it('overrides inherited model-family mappings in both the process and flag settings', async () => {
     for (const family of ['OPUS', 'SONNET', 'HAIKU', 'FABLE']) {
       vi.stubEnv(`ANTHROPIC_DEFAULT_${family}_MODEL`, `old-${family.toLowerCase()}`)
     }
-    const options = resolveClaudeQueryOptions(spec)
+    const options = await resolveClaudeQueryOptions(spec)
     const expected = {
       ANTHROPIC_DEFAULT_OPUS_MODEL: spec.model,
       ANTHROPIC_DEFAULT_SONNET_MODEL: spec.model,
@@ -163,8 +163,8 @@ describe('resolveClaudeQueryOptions', () => {
     expect(options.settings).toMatchObject({ env: expected })
   })
 
-  it('omits empty overlay env keys and maps effort, resume, and fork', () => {
-    const resume = resolveClaudeQueryOptions(
+  it('omits empty overlay env keys and maps effort, resume, and fork', async () => {
+    const resume = await resolveClaudeQueryOptions(
       { ...spec, effort: 'high', baseUrl: '  ', authToken: '' },
       { kind: 'resume', session: { provider: 'claude', id: 'sess-1' } },
     )
@@ -176,14 +176,14 @@ describe('resolveClaudeQueryOptions', () => {
     expect(resume.env?.['ANTHROPIC_MODEL']).toBe('deepseek-v4-flash')
     expect(resume.env).not.toHaveProperty('CLAUDE_CONFIG_DIR')
     expect(resume.settings).toEqual(
-      resolveClaudeQuerySettings({
+      await resolveClaudeQuerySettings({
         ...spec,
         baseUrl: '  ',
         authToken: '',
       }),
     )
 
-    const forked = resolveClaudeQueryOptions(
+    const forked = await resolveClaudeQueryOptions(
       spec,
       { kind: 'fork', source: { provider: 'claude', id: 'sess-1' } },
     )
@@ -192,8 +192,8 @@ describe('resolveClaudeQueryOptions', () => {
     expect(forked.sessionId).toMatch(/^[0-9a-f-]{36}$/u)
   })
 
-  it('sets sessionId from a preassigned Claude session without forcing a title', () => {
-    const options = resolveClaudeQueryOptions(
+  it('sets sessionId from a preassigned Claude session without forcing a title', async () => {
+    const options = await resolveClaudeQueryOptions(
       spec,
       { kind: 'new', provider: 'claude', sessionId: '11111111-1111-4111-8111-111111111111' },
     )
@@ -201,7 +201,7 @@ describe('resolveClaudeQueryOptions', () => {
     expect(options.extraArgs).toBeUndefined()
     expect(options.title).toBeUndefined()
 
-    const resumed = resolveClaudeQueryOptions(
+    const resumed = await resolveClaudeQueryOptions(
       spec,
       { kind: 'resume', session: { provider: 'claude', id: 'sess-1' } },
     )
@@ -209,7 +209,7 @@ describe('resolveClaudeQueryOptions', () => {
     expect(resumed.extraArgs).toBeUndefined()
     expect(resumed.title).toBeUndefined()
 
-    const forked = resolveClaudeQueryOptions(
+    const forked = await resolveClaudeQueryOptions(
       spec,
       {
         kind: 'fork',
@@ -222,15 +222,15 @@ describe('resolveClaudeQueryOptions', () => {
     expect(forked.title).toBeUndefined()
   })
 
-  it('disables prompt suggestions when the run spec asks', () => {
-    const options = resolveClaudeQueryOptions(
+  it('disables prompt suggestions when the run spec asks', async () => {
+    const options = await resolveClaudeQueryOptions(
       { ...spec, promptSuggestions: false },
     )
     expect(options.promptSuggestions).toBe(false)
   })
 
-  it('compiles product tools into an SDK MCP server', () => {
-    const options = resolveClaudeQueryOptions(
+  it('compiles product tools into an SDK MCP server', async () => {
+    const options = await resolveClaudeQueryOptions(
       spec,
       { kind: 'new', provider: 'claude' },
       undefined,
@@ -255,9 +255,9 @@ describe('resolveClaudeQueryOptions', () => {
   })
 })
 
-it('replaces the Code prompt and excludes only the approved extra tools in Agent mode', () => {
-  const agent = resolveClaudeQueryOptions({ ...spec, runMode: 'agent' })
-  const code = resolveClaudeQueryOptions(spec)
+it('replaces the Code prompt and excludes only the approved extra tools in Agent mode', async () => {
+  const agent = await resolveClaudeQueryOptions({ ...spec, runMode: 'agent' })
+  const code = await resolveClaudeQueryOptions(spec)
   expect(agent.systemPrompt).toBe(PLATFORM_INSTRUCTIONS)
   expect(code.systemPrompt).toEqual({ type: 'preset', preset: 'claude_code', append: PLATFORM_INSTRUCTIONS })
   expect(agent.disallowedTools).toEqual([...CLAUDE_DISALLOWED_TOOLS, 'EnterPlanMode', 'ExitPlanMode', 'EnterWorktree', 'ExitWorktree', 'ReportFindings'])

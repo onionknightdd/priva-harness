@@ -27,8 +27,8 @@ const makeSource = (overrides: Partial<ResourceSource>): ResourceSource => ({
   harness: "claude",
   scope: "project",
   origin: "directory",
-  label: "project · CLAUDE.md",
-  path: "/work/app/CLAUDE.md",
+  label: "project · AGENTS.md",
+  path: "/work/app/AGENTS.md",
   cwd: "/work/app",
   writable: true,
   canAdd: false,
@@ -39,8 +39,8 @@ const makeSource = (overrides: Partial<ResourceSource>): ResourceSource => ({
 const makeItem = (overrides: Partial<MemoryFile>): MemoryFile => ({
   id: "item-1",
   sourceId: "src-1",
-  name: "CLAUDE.md",
-  path: "/work/app/CLAUDE.md",
+  name: "AGENTS.md",
+  path: "/work/app/AGENTS.md",
   kind: "instruction",
   exists: true,
   canDelete: false,
@@ -94,7 +94,7 @@ test("organizeMemoryList separates global, project, auto memory, agent memory, a
   const globalSrc = makeSource({ id: "g-1", scope: "global", cwd: null, level: "user", label: "user · CLAUDE.md", path: "/home/u/.claude/CLAUDE.md" })
   const managedSrc = makeSource({ id: "g-2", scope: "global", cwd: null, level: "managed", writable: false, label: "managed · CLAUDE.md", path: "/etc/claude-code/CLAUDE.md" })
   const globalAgentSrc = makeSource({ id: "g-agent", scope: "global", cwd: null, level: "user", label: "Agent memory · researcher · user", path: "/home/u/.claude/agent-memory/researcher" })
-  const projectSrc = makeSource({ id: "p-1", scope: "project", cwd: "/work/app", level: "project", label: "project · CLAUDE.md", path: "/work/app/CLAUDE.md" })
+  const projectSrc = makeSource({ id: "p-1", scope: "project", cwd: "/work/app", level: "project", label: "project · AGENTS.md", path: "/work/app/AGENTS.md" })
   const localSrc = makeSource({ id: "p-local", scope: "local", cwd: "/work/app", level: "local", label: "local · CLAUDE.local.md", path: "/work/app/CLAUDE.local.md" })
   const autoSrc = makeSource({ id: "p-auto", scope: "project", cwd: "/work/app", level: "project", label: "Auto memory · app", path: "/home/u/.claude/projects/app/memory" })
   const autoOtherSrc = makeSource({ id: "other-auto", scope: "project", cwd: "/work/other", level: "project", label: "Auto memory · other", path: "/home/u/.claude/projects/other/memory" })
@@ -109,15 +109,15 @@ test("organizeMemoryList separates global, project, auto memory, agent memory, a
       { sourceId: "other-auto", cwd: "/work/other", path: autoOtherSrc.path, enabled: false, canToggle: false, settingsPath: "/work/other/.claude/settings.local.json", reason: "CLAUDE_CODE_DISABLE_AUTO_MEMORY controls this setting" },
     ],
     groups: [
-      { source: globalSrc, items: [makeItem({ id: "i-g1", sourceId: "g-1", path: globalSrc.path })] },
-      { source: managedSrc, items: [makeItem({ id: "i-g2", sourceId: "g-2", path: managedSrc.path })] },
+      { source: globalSrc, items: [makeItem({ id: "i-g1", sourceId: "g-1", name: "CLAUDE.md", path: globalSrc.path })] },
+      { source: managedSrc, items: [makeItem({ id: "i-g2", sourceId: "g-2", name: "CLAUDE.md", path: managedSrc.path })] },
       { source: globalAgentSrc, items: [] },
       { source: projectSrc, items: [makeItem({ id: "i-p1", sourceId: "p-1", path: projectSrc.path })] },
       { source: localSrc, items: [makeItem({ id: "i-pl", sourceId: "p-local", name: "CLAUDE.local.md", path: localSrc.path })] },
       { source: autoSrc, items: [makeItem({ id: "i-auto", sourceId: "p-auto", kind: "auto", name: "MEMORY.md", path: `${autoSrc.path}/MEMORY.md`, canDelete: true })] },
       { source: autoOtherSrc, items: [] },
       { source: projectAgentSrc, items: [makeItem({ id: "i-pa", sourceId: "p-agent", kind: "agent", name: "notes.md", path: `${projectAgentSrc.path}/notes.md`, canDelete: true })] },
-      { source: ancestorSrc, items: [makeItem({ id: "i-anc", sourceId: "anc-1", path: ancestorSrc.path })] },
+      { source: ancestorSrc, items: [makeItem({ id: "i-anc", sourceId: "anc-1", name: "CLAUDE.md", path: ancestorSrc.path })] },
     ],
   }
 
@@ -133,6 +133,10 @@ test("organizeMemoryList separates global, project, auto memory, agent memory, a
   assert.equal(all.projects[1]?.autoMemory?.items.length, 0)
   assert.equal(all.ancestors.length, 1)
   assert.equal(all.ancestors[0]?.cwd, "/work")
+
+  const byInstruction = organizeMemoryList(list, "AGENTS.md")
+  assert.deepEqual(byInstruction.projects[0]?.instructions.map((entry) => entry.displayName), ["AGENTS.md"])
+  assert.equal(byInstruction.global.instructions.length, 0)
 
   const byFile = organizeMemoryList(list, "MEMORY.md")
   assert.equal(byFile.global.instructions.length, 0)

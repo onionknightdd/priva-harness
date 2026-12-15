@@ -104,25 +104,41 @@ Custom files and the installed package files are not rewritten.
 ## Memory
 
 ```text
-Claude                              Pi
-  User CLAUDE.md / rules               Global context file
-  Ancestor/project/local files         Ancestor/project context files
-  (CLAUDE.md, AGENTS.md, rules)        (native SDK candidate precedence)
-  Managed CLAUDE.md
-  Project automatic memory            Project automatic memory (pi-code)
-  Per-agent user/project/local        Per-agent user/project/local (Tintin)
+Memory page, new instruction
+  Project -> <cwd>/AGENTS.md        (Claude and Pi)
+  User    -> ~/.pi/agent/AGENTS.md  (Pi)
+          -> ~/.claude/AGENTS.md    (Claude, with CLAUDE.md -> AGENTS.md on save)
+
+Claude instruction selection per project directory
+  AGENTS.md or .claude/AGENTS.md eligible?
+     yes -> load those files, skip CLAUDE.md and .claude/CLAUDE.md at this level
+     no  -> keep CLAUDE.md and .claude/CLAUDE.md at this level
+  Keep CLAUDE.local.md, rules, user and managed instructions separately.
 ```
 
-Claude project and ancestor discovery includes `CLAUDE.md`, `.claude/CLAUDE.md`,
-`CLAUDE.local.md`, `AGENTS.md`, `.claude/AGENTS.md`, and `.claude/rules/*.md`.
-Active status mirrors Claude Code `2.1.301`'s built-in `cc-plugin-agents-md`
-settings (`enabledPlugins` and trusted-tier `pluginConfigs["cc-plugin-agents-md@builtin"].options` /
-`agents-md@builtin`, supporting `instructionFiles` modes `claude-md-or-agents-md`,
-`claude-md-and-agents-md`, `claude-md`, `managed-only`, and legacy
-`projectInstructions`). Same-directory symlink aliases between instruction files
-(such as `CLAUDE.md -> AGENTS.md` or `AGENTS.md -> CLAUDE.md`) collapse onto the
-canonical regular file in both Claude and Pi while preserving active status;
-symlinks pointing outside the directory remain listed as read-only.
+The Memory page offers only `AGENTS.md` for uncreated instructions. Listing or
+opening an empty entry never creates a file. On the first Claude user save the
+runner creates a relative `CLAUDE.md -> AGENTS.md` link in the native config
+directory. Claude reads its usual entry and the page edits the regular target.
+An independent user `CLAUDE.md` stays in place. Project saves create no link.
+
+By default the runner [selects project instructions](../../services/agent-runner/ts/src/core/resource/claude-instructions.ts)
+independently at each level. A parent with only `CLAUDE.md` stays active when a
+child uses `AGENTS.md`. A sibling `CLAUDE.md` remains visible and editable with
+inactive status. A same-directory symlink alias in either direction collapses
+onto the regular file in Claude and Pi. External links remain read-only.
+
+[Claude session settings](../../services/agent-runner/ts/src/provider/claude/claude-instruction-settings.ts)
+enable the built-in `claude-md-and-agents-md` mode and add exact
+`claudeMdExcludes` patterns for shadowed project files. The SDK and terminal
+use the same flags. Native loading, imports, path-scoped rules and lazy reads
+stay with Claude. The runner preserves explicit `instructionFiles` modes
+(`claude-md-or-agents-md`, `claude-md-and-agents-md`, `claude-md`, `managed-only`),
+native `projectInstructions`, plugin disablement and configured file exclusions.
+It reads plugin options only from user, flag and managed sources under
+`cc-plugin-agents-md@builtin` or `agents-md@builtin`. See
+[Claude's instruction modes](https://code.claude.com/docs/en/memory#choose-which-instruction-files-load)
+and [terminal configuration](claude-tui-chat-mode.md#46-claude-tui-启动).
 
 Pi instruction discovery calls the SDK's `loadProjectContextFiles`, preserving
 its candidate precedence and linked-worktree handling. Other context candidates

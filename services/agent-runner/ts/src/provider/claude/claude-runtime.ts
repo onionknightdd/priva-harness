@@ -1,5 +1,6 @@
 import { resolveBuiltinPlugins } from '../../core/plugin/builtin-plugins.js'
 import { enabledPluginMcpServers, type PluginMcpServer } from '../../core/plugin/plugin-mcp.js'
+import { claudeInstructionSettings } from './claude-instruction-settings.js'
 import { claudeSystemPrompt } from './claude-system-prompt.js'
 import { DEFAULT_CONTEXT_WINDOW } from '../../core/resource/model-context.js'
 import { claudeDisallowedTools, claudePluginMcpServers } from './claude-tool-policy.js'
@@ -111,7 +112,7 @@ export class ClaudeRuntime implements AgentRuntime {
     try {
       await this.deliveries.start(this.sessionId)
       const message = await claudeUserMessage(turn)
-      this.ensureQuery(turn)
+      await this.ensureQuery(turn)
       this.mapper.beginUserTurn()
       this.input?.push(message)
       if (context.signal.aborted) onAbort()
@@ -175,7 +176,7 @@ export class ClaudeRuntime implements AgentRuntime {
     return Promise.resolve()
   }
 
-  private ensureQuery(turn: UserTurn): void {
+  private async ensureQuery(turn: UserTurn): Promise<void> {
     if (this.query !== undefined) return
     const input = new PushableStream<SDKUserMessage>()
     const abortController = new AbortController()
@@ -189,7 +190,7 @@ export class ClaudeRuntime implements AgentRuntime {
     const active = this.startQuery({
       prompt: input,
       options: {
-        ...resolveClaudeQueryOptions(
+        ...await resolveClaudeQueryOptions(
           this.spec,
           target,
           abortController,
@@ -370,13 +371,13 @@ function mainAssistantId(message: SDKMessage): string | undefined {
   return event?.['type'] === 'message_start' ? stringField(asRecord(event['message']) ?? {}, 'id') : undefined
 }
 
-export function resolveClaudeQueryOptions(
+export async function resolveClaudeQueryOptions(
   spec: ProviderRunSpec,
   target: SessionTarget = { kind: 'new', provider: 'claude' },
   abortController?: AbortController,
   tools: readonly ToolDefinition[] = [],
   emitters: ClaudeToolEmitters = {},
-): Options {
+): Promise<Options> {
   assertClaudeEffort(spec.effort)
   const ids = spec.enabledPluginIds ?? []
   // The SDK normally generates the ID later. A session-bound MCP needs it before launch.
@@ -402,7 +403,7 @@ export function resolveClaudeQueryOptions(
     promptSuggestions: spec.promptSuggestions !== false,
     systemPrompt: claudeSystemPrompt(spec),
     settingSources: ['user', 'project', 'local'],
-    settings: resolveClaudeQuerySettings(spec, pluginServers),
+    settings: await resolveClaudeQuerySettings(spec, pluginServers),
     env: resolveClaudeQueryEnv(spec),
     ...(abortController === undefined ? {} : { abortController }),
   }
@@ -443,11 +444,11 @@ export function resolveClaudeQueryOptions(
   return options
 }
 
-export function resolveClaudeQuerySettings(
-  spec: Pick<ProviderRunSpec, 'provider' | 'model' | 'baseUrl' | 'authToken'>,
+export async function resolveClaudeQuerySettings(
+  spec: Pick<ProviderRunSpec, 'cwd' | 'provider' | 'model' | 'baseUrl' | 'authToken'>,
   pluginServers: readonly PluginMcpServer[] = [],
   existingHooks?: Settings['hooks'],
-): Settings {
+): Promise<Settings> {
   const hooks = { ...existingHooks }
   // A stateful plugin server learns that a turn or subagent stopped from the host, never from the model.
   const stateful = pluginServers.flatMap((server) => server.turnEndTool ? [{ server: server.name, tool: server.turnEndTool }] : [])
@@ -464,6 +465,7 @@ export function resolveClaudeQuerySettings(
     }
   }
   return {
+    ...await claudeInstructionSettings(spec.cwd),
     ...(Object.keys(hooks).length ? { hooks } : {}),
     crossSessionInbound: 'accept',
     enableAllProjectMcpServers: true,

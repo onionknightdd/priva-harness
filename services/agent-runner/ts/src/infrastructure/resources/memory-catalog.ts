@@ -1,69 +1,19 @@
-import { lstat, readdir, realpath, stat } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { lstat, readdir, readlink, realpath, stat } from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
 
 import { resolveSettings, type ResolvedSettings } from '@anthropic-ai/claude-agent-sdk'
 import { loadProjectContextFiles } from '@earendil-works/pi-coding-agent'
 
 import type { AutoMemoryProject, MemoryDetail, MemoryList, MemorySummary } from '../../core/resource/agent-resources.js'
+import { claudeInstructionLayer, claudeInstructionPolicy, instructionAncestors, type ClaudeInstructionPolicy } from '../../core/resource/claude-instructions.js'
 import { ResourceError, type ResourceDiagnostic, type ResourceQuery, type ResourceSource } from '../../core/resource/resource-catalog.js'
 import { claudeMemoryDirectory } from './claude-memory-paths.js'
 import { memoryProjectRoot, piAgentMemoryDirectory, piMemoryModule } from './pi-resource-modules.js'
 import type { ProjectDirectories } from './project-directories.js'
-import { exists, missing, record, resourceId, type ResourceFiles } from './resource-files.js'
+import { exists, missing, resourceId, type ResourceFiles } from './resource-files.js'
 import { markdownPaths, ResourceMarkdown } from './resource-markdown.js'
 import { source, type ResourceEnvironment } from './resource-sources.js'
 import type { SubagentCatalog } from './subagent-catalog.js'
-
-export type ClaudeInstructionMode = 'claude-md' | 'claude-md-or-agents-md' | 'claude-md-and-agents-md' | 'managed-only'
-
-const CLAUDE_INSTRUCTION_FILES = ['CLAUDE.md', '.claude/CLAUDE.md', 'CLAUDE.local.md'] as const
-const AGENTS_INSTRUCTION_FILES = ['AGENTS.md', '.claude/AGENTS.md'] as const
-const AGENTS_PLUGIN_KEYS = ['agents-md@builtin', 'cc-plugin-agents-md@builtin'] as const
-const CLAUDE_INSTRUCTION_MODES: readonly ClaudeInstructionMode[] = [
-  'claude-md',
-  'claude-md-or-agents-md',
-  'claude-md-and-agents-md',
-  'managed-only',
-]
-const LEGACY_PROJECT_INSTRUCTIONS: Record<string, ClaudeInstructionMode> = {
-  none: 'managed-only',
-  claude: 'claude-md',
-  'agents-fallback': 'claude-md-or-agents-md',
-  both: 'claude-md-and-agents-md',
-}
-const DEFAULT_CLAUDE_INSTRUCTION_MODE: ClaudeInstructionMode = 'claude-md-or-agents-md'
-
-export function resolveClaudeInstructionMode(settings: ResolvedSettings): ClaudeInstructionMode {
-  let pluginEnabled: boolean | undefined
-  for (const entry of settings.sources) {
-    const enabled = record(entry.settings.enabledPlugins)
-    const value = enabled['cc-plugin-agents-md@builtin'] !== undefined
-      ? enabled['cc-plugin-agents-md@builtin']
-      : enabled['agents-md@builtin']
-    if (value !== undefined) pluginEnabled = value === true
-  }
-  if (pluginEnabled === false) return 'claude-md'
-
-  // Claude only reads built-in plugin userConfig options from user, flag, and managed tiers.
-  let options: Record<string, unknown> = {}
-  for (const entry of settings.sources) {
-    if (entry.source !== 'user' && entry.source !== 'flag' && entry.source !== 'managed') continue
-    const configs = record(entry.settings.pluginConfigs)
-    for (const key of AGENTS_PLUGIN_KEYS) {
-      const pluginOptions = record(configs[key])['options']
-      if (pluginOptions && typeof pluginOptions === 'object' && !Array.isArray(pluginOptions)) {
-        options = { ...options, ...record(pluginOptions) }
-      }
-    }
-  }
-
-  const instructionFiles = CLAUDE_INSTRUCTION_MODES.find((mode) => mode === options['instructionFiles']) ?? DEFAULT_CLAUDE_INSTRUCTION_MODE
-  const rawLegacy = options['projectInstructions']
-  const legacy = rawLegacy === undefined
-    ? undefined
-    : (typeof rawLegacy === 'string' ? LEGACY_PROJECT_INSTRUCTIONS[rawLegacy] : undefined) ?? 'claude-md'
-  return legacy !== undefined && instructionFiles === DEFAULT_CLAUDE_INSTRUCTION_MODE ? legacy : instructionFiles
-}
 
 interface InstructionCandidate {
   readonly path: string
@@ -101,6 +51,22 @@ async function deduplicateInstructionAliases(candidates: readonly InstructionCan
     })
   }
   return result
+}
+
+// Claude reads a single user entry. A new one can point at AGENTS.md, but an
+// existing independent file (including a link elsewhere) always keeps its identity.
+async function claudeUserInstruction(dir: string) {
+  const native = join(dir, 'CLAUDE.md')
+  const agents = join(dir, 'AGENTS.md')
+  try {
+    if ((await lstat(native)).isSymbolicLink() && resolve(dir, await readlink(native)) === agents) {
+      return { path: agents, linked: true }
+    }
+    return { path: native, linked: false }
+  } catch (error) {
+    if (!missing(error)) throw error
+    return { path: agents, linked: false }
+  }
 }
 
 export class MemoryCatalog {
@@ -186,92 +152,67 @@ export class MemoryCatalog {
         }
       }
     } else {
-      const projectModes = new Map<string, ClaudeInstructionMode>()
+      const policies = new Map<string, ClaudeInstructionPolicy>()
       for (const cwd of selected) {
         try {
-          projectModes.set(cwd, resolveClaudeInstructionMode(await resolveClaudeSettings(cwd)))
+          policies.set(cwd, claudeInstructionPolicy(await resolveClaudeSettings(cwd)))
         } catch (error) {
           diagnostics.push({ path: cwd, message: error instanceof Error ? error.message : 'Could not resolve Claude settings' })
-          projectModes.set(cwd, DEFAULT_CLAUDE_INSTRUCTION_MODE)
+          policies.set(cwd, claudeInstructionPolicy())
         }
       }
-      let userEnabled: boolean
-      if (selected.length > 0) {
-        userEnabled = [...projectModes.values()].some((mode) => mode !== 'managed-only')
-      } else {
+      const userPolicies = [...policies.values()]
+      if (!userPolicies.length) {
         try {
-          userEnabled = resolveClaudeInstructionMode(await resolveSettings({ settingSources: ['user'] })) !== 'managed-only'
+          userPolicies.push(claudeInstructionPolicy(await resolveSettings({ settingSources: ['user'] })))
         } catch (error) {
           diagnostics.push({ path: this.environment.claudeDir, message: error instanceof Error ? error.message : 'Could not resolve Claude settings' })
-          userEnabled = true
+          userPolicies.push(claudeInstructionPolicy())
         }
       }
-      await instruction(join(this.environment.claudeDir, 'CLAUDE.md'), null, 'user', true, userEnabled)
-      for (const path of await markdownPaths(join(this.environment.claudeDir, 'rules'), true)) await instruction(path, null, 'user', true, userEnabled)
+      const userEnabled = (path: string) => userPolicies.some((policy) => policy.mode !== 'managed-only' && !policy.excluded(path))
+      const user = await claudeUserInstruction(this.environment.claudeDir)
+      const native = join(this.environment.claudeDir, 'CLAUDE.md')
+      const connected = user.path === native || user.linked || !await exists(user.path)
+      await instruction(user.path, null, 'user', true, connected && userEnabled(native))
+      for (const path of await markdownPaths(join(this.environment.claudeDir, 'rules'), true)) await instruction(path, null, 'user', true, userEnabled(path))
       const managedDir = process.platform === 'darwin' ? '/Library/Application Support/ClaudeCode' : process.platform === 'win32' ? join(process.env['ProgramFiles'] ?? 'C:\\Program Files', 'ClaudeCode') : '/etc/claude-code'
       for (const path of [join(managedDir, 'CLAUDE.md'), ...await markdownPaths(join(managedDir, '.claude/rules'), true)]) if (await exists(path)) await instruction(path, null, 'managed', false)
-      for (const cwd of selected) {
-        const mode = projectModes.get(cwd) ?? DEFAULT_CLAUDE_INSTRUCTION_MODE
-        const walk: { dir: string; claudePaths: { name: string; path: string }[]; agentsPaths: { name: string; path: string }[]; rules: string[] }[] = []
-        let current = cwd
-        for (;;) {
-          const claudePaths: { name: string; path: string }[] = []
-          const agentsPaths: { name: string; path: string }[] = []
-          for (const name of CLAUDE_INSTRUCTION_FILES) {
-            const path = join(current, name)
-            if (await exists(path)) claudePaths.push({ name, path })
-          }
-          for (const name of AGENTS_INSTRUCTION_FILES) {
-            const path = join(current, name)
-            if (await exists(path)) agentsPaths.push({ name, path })
-          }
-          walk.push({ dir: current, claudePaths, agentsPaths, rules: await markdownPaths(join(current, '.claude/rules'), true) })
-          if (dirname(current) === current) break
-          current = dirname(current)
-        }
+      for (const [cwd, policy] of policies) {
+        const { mode, excluded } = policy
+        const walk = await Promise.all(instructionAncestors(cwd).map((dir) => claudeInstructionLayer(dir, this.environment.claudeDir, policy)))
         const claudeEnabled = mode !== 'managed-only'
-        const hasClaudeOnWalk = walk.some((entry) => entry.claudePaths.length > 0)
-        const agentsEnabled = mode === 'claude-md-and-agents-md' || (mode === 'claude-md-or-agents-md' && !hasClaudeOnWalk)
-        // If an active CLAUDE.* symlink targets an AGENTS.* file (e.g. CLAUDE.md -> AGENTS.md),
-        // editing that AGENTS.* file directly affects what Claude loads.
+        const agentsEnabled = mode === 'agents-first' || mode === 'claude-md-and-agents-md' ||
+          (mode === 'claude-md-or-agents-md' && !walk.some((layer) => layer.claude.some((file) => !file.excluded)))
         const activeClaudeLinkTargets = new Set<string>()
-        if (claudeEnabled) {
-          for (const entry of walk) {
-            for (const { path } of entry.claudePaths) {
-              try {
-                if ((await lstat(path)).isSymbolicLink()) activeClaudeLinkTargets.add(await realpath(path))
-              } catch { /* ignore unreadable or broken symlink */ }
+        if (claudeEnabled && !agentsEnabled) {
+          for (const layer of walk) {
+            for (const file of layer.claude) {
+              if (!file.excluded && (await lstat(file.path)).isSymbolicLink()) activeClaudeLinkTargets.add(await realpath(file.path))
             }
           }
         }
-        for (const entry of walk) {
-          const level = entry.dir === cwd ? 'project' : 'ancestor'
-          if (entry.dir === cwd && entry.claudePaths.length === 0 && entry.agentsPaths.length === 0) {
-            await instruction(join(cwd, 'CLAUDE.md'), cwd, 'project', true, claudeEnabled)
+        for (const { dir, claude, agents } of walk) {
+          const level = dir === cwd ? 'project' : 'ancestor'
+          if (dir === cwd && !agents.length && !claude.some((file) => file.name !== 'CLAUDE.local.md')) {
+            const path = join(cwd, 'AGENTS.md')
+            await instruction(path, cwd, 'project', true, agentsEnabled && !excluded(path))
           }
-          const dirCandidates: InstructionCandidate[] = [
-            ...entry.claudePaths.map(({ name, path }) => ({
-              path,
-              level: name === 'CLAUDE.local.md' ? 'local' : level,
-              writable: true,
-              enabled: claudeEnabled,
-            })),
-            ...await Promise.all(entry.agentsPaths.map(async ({ path }) => {
-              let enabled = agentsEnabled
-              if (!enabled && activeClaudeLinkTargets.size > 0) {
-                try {
-                  if (!(await lstat(path)).isSymbolicLink() && activeClaudeLinkTargets.has(await realpath(path))) enabled = true
-                } catch { /* ignore unreadable path */ }
-              }
-              return { path, level, writable: true, enabled }
-            })),
-          ]
-          for (const candidate of await deduplicateInstructionAliases(dirCandidates)) {
-            await instruction(candidate.path, entry.dir, candidate.level, candidate.writable, candidate.enabled)
+          const candidates: InstructionCandidate[] = []
+          for (const file of agents) {
+            const alias = activeClaudeLinkTargets.size > 0 && activeClaudeLinkTargets.has(await realpath(file.path))
+            candidates.push({ path: file.path, level, writable: true, enabled: alias || (agentsEnabled && !file.excluded) })
           }
-          for (const path of entry.rules) {
-            await instruction(path, entry.dir, level, true, claudeEnabled)
+          for (const file of claude) {
+            candidates.push({ path: file.path, level: file.name === 'CLAUDE.local.md' ? 'local' : level,
+              writable: true, enabled: claudeEnabled && !file.shadowed && !file.excluded })
           }
+          for (const candidate of await deduplicateInstructionAliases(candidates)) {
+            await instruction(candidate.path, dir, candidate.level, candidate.writable, candidate.enabled)
+          }
+          const rulesDir = join(dir, '.claude/rules')
+          if (rulesDir === join(this.environment.claudeDir, 'rules')) continue
+          for (const path of await markdownPaths(rulesDir, true)) await instruction(path, dir, level, true, claudeEnabled && !excluded(path))
         }
       }
     }
@@ -315,7 +256,8 @@ export class MemoryCatalog {
     const detail = await this.get(query, id)
     if (!detail.source.writable) throw new ResourceError(403, 'This memory source is read-only')
     if (detail.kind !== 'instruction' && !detail.exists) throw new ResourceError(404, 'Memory file no longer exists')
-    await this.markdown.write(detail.path, content, revision)
+    const userAgents = query.harness === 'claude' && detail.source.level === 'user' && detail.path === join(this.environment.claudeDir, 'AGENTS.md')
+    await this.markdown.write(detail.path, content, revision, userAgents ? 'CLAUDE.md' : undefined)
     return await this.get(query, id)
   }
 

@@ -34,9 +34,9 @@ describe('Claude sessions with plugin MCP servers', () => {
     await rm(scratchDir, { recursive: true, force: true })
   })
 
-  it('gives SDK sessions the declared servers, hides host-only tools and reports turn ends to stateful servers', () => {
+  it('gives SDK sessions the declared servers, hides host-only tools and reports turn ends to stateful servers', async () => {
     const spec = testRunSpec({ cwd: scratchDir, enabledPluginIds: ['computer-use'] })
-    const options = resolveClaudeQueryOptions(spec)
+    const options = await resolveClaudeQueryOptions(spec)
     expect(pluginMcp.enabledPluginMcpServers).toHaveBeenCalledWith(['computer-use'], { provider: 'claude', cwd: scratchDir, sessionId: options.sessionId })
     expect(options.mcpServers).toEqual(stdio)
     expect(options.disallowedTools).toEqual(expect.arrayContaining(hidden))
@@ -63,9 +63,9 @@ describe('Claude sessions with plugin MCP servers', () => {
     expect(settings.hooks).toEqual({ Stop: [turnEnd('Stop')], SubagentStop: [turnEnd('SubagentStop')] })
   })
 
-  it('leaves sessions without plugin servers free of MCP configuration and hooks', () => {
+  it('leaves sessions without plugin servers free of MCP configuration and hooks', async () => {
     vi.mocked(pluginMcp.enabledPluginMcpServers).mockReturnValue([])
-    const options = resolveClaudeQueryOptions(testRunSpec({ cwd: scratchDir }))
+    const options = await resolveClaudeQueryOptions(testRunSpec({ cwd: scratchDir }))
     expect(options.mcpServers).toBeUndefined()
     expect(options.disallowedTools?.some((tool) => tool.startsWith('mcp__'))).toBe(false)
     const settings = options.settings

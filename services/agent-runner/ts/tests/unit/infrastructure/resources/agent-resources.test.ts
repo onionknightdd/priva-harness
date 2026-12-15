@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -143,8 +143,54 @@ describe('subagent and memory resources', () => {
     expect(await readFile(join(root, 'elsewhere.md'), 'utf8')).toBe('Keep this')
   })
 
-  it('discovers Claude AGENTS.md instructions with fallback, ancestor, symlink and edit semantics', async () => {
-    // Pure AGENTS.md project: active by default (claude-md-or-agents-md), editable, and no missing CLAUDE.md placeholder.
+  it('offers only AGENTS.md for new Claude user and project instructions and links the native user entry on save', async () => {
+    const query = { harness: 'claude' as const, cwd }
+    const instructions = async () => (await service.memory.list(query)).groups.flatMap((group) => group.items)
+      .filter((item) => item.kind === 'instruction' && [cwd, claudeDir].includes(dirname(item.path)))
+    const initial = await instructions()
+    const path = join(claudeDir, 'AGENTS.md')
+    const native = join(claudeDir, 'CLAUDE.md')
+    expect(initial).toMatchObject([
+      { path, name: 'AGENTS.md', exists: false, enabled: true },
+      { path: join(cwd, 'AGENTS.md'), name: 'AGENTS.md', exists: false, enabled: true },
+    ])
+    const user = await service.memory.get(query, required(initial[0]).id)
+    await expect(readlink(native)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(service.memory.update(query, user.id, 'Invalid', 'bad-revision')).rejects.toMatchObject({ statusCode: 409 })
+    await expect(readlink(native)).rejects.toMatchObject({ code: 'ENOENT' })
+    const saved = await service.memory.update(query, user.id, 'User rules', user.revision)
+    expect(saved).toMatchObject({ id: user.id, path, exists: true, enabled: true, source: { writable: true } })
+    expect(await readlink(native)).toBe('AGENTS.md')
+    await service.memory.update(query, user.id, 'Updated user rules', saved.revision)
+    await expect(service.memory.update(query, user.id, 'Stale', saved.revision)).rejects.toMatchObject({ statusCode: 409 })
+    expect(await readFile(native, 'utf8')).toBe('Updated user rules')
+    expect((await instructions()).map((item) => item.path)).toEqual([path, join(cwd, 'AGENTS.md')])
+  })
+
+  it('preserves independent Claude user instructions and never replaces external links', async () => {
+    const query = { harness: 'claude' as const, cwd }
+    const native = join(claudeDir, 'CLAUDE.md')
+    const agents = join(claudeDir, 'AGENTS.md')
+    await file(native, 'User rules')
+    await file(agents, 'Independent')
+    const getUser = async () => {
+      const group = required((await service.memory.list(query)).groups.find((group) => group.source.level === 'user'))
+      return await service.memory.get(query, required(group.items[0]).id)
+    }
+    const user = await getUser()
+    expect(user).toMatchObject({ path: native, enabled: true, content: 'User rules' })
+    await service.memory.update(query, user.id, 'Updated', user.revision)
+    expect(await readFile(agents, 'utf8')).toBe('Independent')
+    await rm(native)
+    await symlink(join(root, 'outside.md'), native)
+    await file(join(root, 'outside.md'), 'External')
+    const linked = await getUser()
+    expect(linked).toMatchObject({ path: native, source: { writable: false } })
+    await expect(service.memory.update(query, linked.id, 'Overwrite', linked.revision)).rejects.toMatchObject({ statusCode: 403 })
+    expect(await readFile(native, 'utf8')).toBe('External')
+  })
+
+  it('prefers AGENTS.md at each Claude project level, preserving personal instructions and aliases', async () => {
     await file(join(cwd, 'AGENTS.md'), 'Project agents instructions')
     await file(join(cwd, '.claude/AGENTS.md'), 'Nested claude-dir agents instructions')
     const query = { harness: 'claude' as const, cwd }
@@ -158,24 +204,24 @@ describe('subagent and memory resources', () => {
     await service.memory.update(query, detail.id, 'Updated agents instructions', detail.revision)
     expect(await readFile(join(cwd, 'AGENTS.md'), 'utf8')).toBe('Updated agents instructions')
 
-    // Empty project still exposes an uncreated CLAUDE.md placeholder.
-    const emptyItems = (await service.memory.list({ harness: 'claude', cwd: other })).groups.flatMap((group) => group.items)
-    expect(emptyItems.find((item) => item.path === join(other, 'CLAUDE.md'))).toMatchObject({ exists: false, enabled: true })
-
-    // Adding a separate CLAUDE.md in the project shadows AGENTS.md under default fallback mode.
     await file(join(cwd, 'CLAUDE.md'), 'Project claude instructions')
+    await file(join(cwd, '.claude/CLAUDE.md'), 'Nested project claude instructions')
+    await file(join(cwd, 'CLAUDE.local.md'), 'Personal instructions')
+    await file(join(cwd, '.claude/rules/style.md'), 'Project rule')
+    await file(join(root, 'CLAUDE.md'), 'Ancestor with only Claude instructions')
     items = (await service.memory.list(query)).groups.flatMap((group) => group.items)
-    expect(items.find((item) => item.path === join(cwd, 'CLAUDE.md'))?.enabled).toBe(true)
-    expect(items.find((item) => item.path === join(cwd, 'AGENTS.md'))?.enabled).toBe(false)
-    expect(items.find((item) => item.path === join(cwd, '.claude/AGENTS.md'))?.enabled).toBe(false)
-
-    // Ancestor CLAUDE.md also shadows a child project's AGENTS.md under default fallback mode.
+    for (const path of ['CLAUDE.md', '.claude/CLAUDE.md']) {
+      expect(items.find((item) => item.path === join(cwd, path))?.enabled).toBe(false)
+    }
+    for (const path of ['AGENTS.md', '.claude/AGENTS.md', 'CLAUDE.local.md', '.claude/rules/style.md', '../CLAUDE.md']) {
+      expect(items.find((item) => item.path === join(cwd, path))?.enabled).toBe(true)
+    }
     const nested = join(cwd, 'packages/web')
-    await mkdir(nested, { recursive: true })
     await file(join(nested, 'AGENTS.md'), 'Nested package agents')
     const nestedItems = (await service.memory.list({ harness: 'claude', cwd: nested })).groups.flatMap((group) => group.items)
-    expect(nestedItems.find((item) => item.path === join(cwd, 'CLAUDE.md'))?.enabled).toBe(true)
-    expect(nestedItems.find((item) => item.path === join(nested, 'AGENTS.md'))?.enabled).toBe(false)
+    expect(nestedItems.find((item) => item.path === join(cwd, 'CLAUDE.md'))?.enabled).toBe(false)
+    expect(nestedItems.find((item) => item.path === join(nested, 'AGENTS.md'))?.enabled).toBe(true)
+    expect(nestedItems.find((item) => item.path === join(root, 'CLAUDE.md'))?.enabled).toBe(true)
 
     // When CLAUDE.md is a symlink to AGENTS.md in the same directory, collapse the alias onto the editable target file.
     await file(join(other, 'AGENTS.md'), 'Canonical instructions')
@@ -207,6 +253,29 @@ describe('subagent and memory resources', () => {
     }
   })
 
+  it('does not shadow a CLAUDE.md with an excluded AGENTS.md or repeat global entries as ancestor instructions', async () => {
+    const home = join(root, 'home')
+    const config = join(home, '.claude')
+    const dir = join(home, 'app')
+    await file(join(dir, 'AGENTS.md'), 'Excluded project agents')
+    await file(join(dir, 'CLAUDE.md'), 'Project Claude')
+    await file(join(home, 'CLAUDE.md'), 'Parent Claude')
+    await file(join(config, 'AGENTS.md'), 'Global')
+    await symlink('AGENTS.md', join(config, 'CLAUDE.md'))
+    await file(join(config, 'rules/user.md'), 'Personal')
+    await file(join(config, 'settings.json'), JSON.stringify({ claudeMdExcludes: ['**/app/AGENTS.md'] }))
+    vi.stubEnv('CLAUDE_CONFIG_DIR', config)
+    const resources = new LocalResourceService({ activeCwd: dir, claudeDir: config, claudeConfigFilePath: join(config, '.claude.json'),
+      piDir, discoverProjects: () => Promise.resolve([]) })
+    const items = (await resources.memory.list({ harness: 'claude', cwd: dir })).groups.flatMap((group) => group.items)
+    expect(items.filter((item) => item.path.startsWith(config))).toMatchObject([
+      { path: join(config, 'AGENTS.md'), enabled: true }, { path: join(config, 'rules/user.md'), enabled: true },
+    ])
+    expect(items.find((item) => item.path === join(dir, 'AGENTS.md'))?.enabled).toBe(false)
+    expect(items.find((item) => item.path === join(dir, 'CLAUDE.md'))?.enabled).toBe(true)
+    expect(items.find((item) => item.path === join(home, 'CLAUDE.md'))?.enabled).toBe(true)
+  })
+
   it('respects Claude cc-plugin-agents-md instructionFiles modes, legacy options, plugin disablement and shared ancestors', async () => {
     await file(join(claudeDir, 'CLAUDE.md'), 'User instructions')
     await file(join(claudeDir, 'rules/user-rule.md'), 'User rule')
@@ -215,6 +284,15 @@ describe('subagent and memory resources', () => {
     await file(join(cwd, 'AGENTS.md'), 'Project agents')
     await file(join(cwd, '.claude/rules/project-rule.md'), 'Project rule')
     await file(join(other, 'AGENTS.md'), 'Other agents only')
+
+    // An explicit native default retains Claude's walk-wide precedence.
+    await file(join(claudeDir, 'settings.json'), JSON.stringify({
+      pluginConfigs: { 'cc-plugin-agents-md@builtin': { options: { instructionFiles: 'claude-md-or-agents-md' } } },
+    }))
+    const nativeItems = (await service.memory.list({ harness: 'claude', cwd })).groups.flatMap((group) => group.items)
+    expect(nativeItems.find((item) => item.path === join(cwd, 'CLAUDE.md'))?.enabled).toBe(true)
+    expect(nativeItems.find((item) => item.path === join(cwd, 'AGENTS.md'))?.enabled).toBe(false)
+    expect(nativeItems.find((item) => item.path === join(root, 'AGENTS.md'))?.enabled).toBe(false)
 
     // Multi-project browsing keeps shared ancestor AGENTS.md enabled when at least one project activates it.
     const multiItems = (await service.memory.list({ harness: 'claude' })).groups.flatMap((group) => group.items)

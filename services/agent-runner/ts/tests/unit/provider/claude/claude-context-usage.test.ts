@@ -20,7 +20,7 @@ const probeTool: ToolDefinition = {
 describe('measureClaudeContextUsage', () => {
   it('resumes the session without persisting, then closes the query', async () => {
     const spec = testRunSpec({ cwd: '/work/repo' })
-    const options = resolveClaudeContextQueryOptions(spec, 'sess-cold')
+    const options = await resolveClaudeContextQueryOptions(spec, 'sess-cold')
     expect(options.resume).toBe('sess-cold')
     expect(options.persistSession).toBe(false)
     expect(options.mcpServers).toMatchObject({ streaming_apps: { alwaysLoad: true } })

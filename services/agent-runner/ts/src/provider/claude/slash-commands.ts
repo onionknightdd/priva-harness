@@ -30,13 +30,13 @@ export type ClaudeSlashQueryStart = (args: {
   options: Options
 }) => ClaudeSlashQuery
 
-export function resolveClaudeListingQueryOptions(
+export async function resolveClaudeListingQueryOptions(
   spec: ProviderRunSpec,
   abortController?: AbortController,
   tools: readonly ToolDefinition[] = [],
-): Options {
+): Promise<Options> {
   return {
-    ...resolveClaudeQueryOptions(
+    ...await resolveClaudeQueryOptions(
       spec,
       { kind: 'new', provider: 'claude' },
       abortController,
@@ -101,7 +101,7 @@ export async function listClaudeSlashCommands(options: {
   const startQuery = options.startQuery ?? ((args) => query(args))
   const active = startQuery({
     prompt: input,
-    options: resolveClaudeListingQueryOptions(
+    options: await resolveClaudeListingQueryOptions(
       options.spec,
       abortController,
       options.tools ?? [],

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { FastifyInstance } from 'fastify'
@@ -82,12 +82,16 @@ describe('agent resource HTTP endpoints', () => {
   it('lists and edits instructions with the same scoped resource contract', async () => {
     const response = await server.inject({ url: url('memory') })
     expect(response.statusCode).toBe(200)
-    const item = response.json<MemoryList>().groups.flatMap((group) => group.items).find((item) => item.path === join(root, 'CLAUDE.md'))
-    expect(item).toBeDefined()
+    const items = response.json<MemoryList>().groups.flatMap((group) => group.items)
+    const item = items.find((item) => item.path === join(root, 'AGENTS.md'))
+    expect(item).toMatchObject({ name: 'AGENTS.md', exists: false, enabled: true })
+    expect(items.some((item) => item.path === join(root, 'CLAUDE.md'))).toBe(false)
     const detail = (await server.inject({ url: url(`memory/${item?.id ?? ''}`) })).json<MemoryDetail>()
     const updated = await server.inject({ method: 'PATCH', url: url(`memory/${detail.id}`), payload: { content: 'Project instructions', revision: detail.revision } })
     expect(updated.statusCode).toBe(200)
-    expect(updated.json<MemoryDetail>().content).toBe('Project instructions')
+    expect(updated.json<MemoryDetail>()).toMatchObject({ id: detail.id, name: 'AGENTS.md', content: 'Project instructions', exists: true })
+    expect(await readFile(join(root, 'AGENTS.md'), 'utf8')).toBe('Project instructions')
+    await expect(readFile(join(root, 'CLAUDE.md'))).rejects.toMatchObject({ code: 'ENOENT' })
     expect((await server.inject({ method: 'PUT', url: url('memory/auto/enabled'), payload: { enabled: false } })).statusCode).toBe(200)
     expect((await server.inject({ url: '/api/sandbox/resource/memory?harness=invalid' })).statusCode).toBe(422)
     expect(recorder.ofKind('audit').map(({ action, target, details }) => ({ action, target, details }))).toEqual([

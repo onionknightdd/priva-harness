@@ -53,7 +53,7 @@ export async function claudeTerminalLaunch(input: ClaudeTerminalLaunchInput): Pr
   await saveClaudeTerminalSelection(context.scratchDir, spec)
   await writeFile(settingsPath, JSON.stringify({
     ...bridge,
-    ...resolveClaudeQuerySettings(spec, pluginServers, bridge?.hooks),
+    ...await resolveClaudeQuerySettings(spec, pluginServers, bridge?.hooks),
     skipDangerousModePermissionPrompt: true,
     ...(spec.promptSuggestions === undefined ? {} : { promptSuggestionEnabled: spec.promptSuggestions }),
   }, null, 2), { mode: 0o600 })

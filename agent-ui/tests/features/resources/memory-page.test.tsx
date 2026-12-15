@@ -26,8 +26,8 @@ function buildFixture() {
     harness: "claude" as const,
     scope: "global" as const,
     origin: "directory",
-    label: "user · CLAUDE.md",
-    path: "/home/u/.claude/CLAUDE.md",
+    label: "user · AGENTS.md",
+    path: "/home/u/.claude/AGENTS.md",
     cwd: null,
     writable: true,
     canAdd: false,
@@ -50,8 +50,8 @@ function buildFixture() {
     harness: "claude" as const,
     scope: "project" as const,
     origin: "directory",
-    label: "project · CLAUDE.md",
-    path: "/work/app/CLAUDE.md",
+    label: "project · AGENTS.md",
+    path: "/work/app/AGENTS.md",
     cwd: "/work/app",
     writable: true,
     canAdd: false,
@@ -117,7 +117,7 @@ function buildFixture() {
     "id-global": {
       id: "id-global",
       sourceId: globalSource.id,
-      name: "CLAUDE.md",
+      name: "AGENTS.md",
       path: globalSource.path,
       kind: "instruction",
       exists: true,
@@ -145,7 +145,7 @@ function buildFixture() {
     "id-missing": {
       id: "id-missing",
       sourceId: projectSource.id,
-      name: "CLAUDE.md",
+      name: "AGENTS.md",
       path: projectSource.path,
       kind: "instruction",
       exists: false,
@@ -241,15 +241,18 @@ test("MemoryBrowser lists sections, creates missing instructions, edits with liv
   try {
     await flush()
     assert.ok(page.host.querySelector('[data-memory-list-header]'))
-    assert.ok(page.host.querySelector('[data-memory-item="id-global"]'))
-    assert.ok(page.host.querySelector('[data-memory-item="id-missing"]'))
+    assert.ok(page.host.querySelector('[data-memory-item="id-global"]')?.textContent?.includes("AGENTS.md"))
+    const missing = page.host.querySelector<HTMLElement>('[data-memory-item="id-missing"]')!
+    assert.ok(missing.textContent?.includes("AGENTS.md"))
+    assert.equal(missing.textContent?.includes("CLAUDE.md"), false)
     assert.ok(page.host.textContent?.includes("Discovery diagnostics (1)"))
 
     // Open missing instruction -> shows missing hint & Create & edit button
-    await click(page.host.querySelector<HTMLElement>('[data-memory-item="id-missing"]')!)
+    await click(missing)
     await act(async () => { await import("../../../src/features/resources/memory-detail.tsx") })
     await flush()
     assert.ok(page.host.textContent?.includes("has not been created yet"))
+    assert.ok(page.host.textContent?.includes("/work/app/AGENTS.md"))
     await click(button("Create & edit"))
 
     const editor = page.host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Memory file content"]')!

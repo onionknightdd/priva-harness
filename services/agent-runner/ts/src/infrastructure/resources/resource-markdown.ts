@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { link, lstat, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { link, lstat, mkdir, readdir, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
 import { parseDocument, stringify } from 'yaml'
 
 import { ResourceError } from '../../core/resource/resource-catalog.js'
@@ -22,6 +22,9 @@ export function agentMarkdown(definition: Record<string, unknown>, prompt: strin
   return `---\n${stringify(definition, { lineWidth: 0 })}---\n\n${prompt.trim()}\n`
 }
 
+// Keep a missing revision distinct from any file content, including the text "missing".
+const MISSING_REVISION = resourceId('markdown', 'missing')
+
 // One cache for raw content and parsed frontmatter; listing never opens a model session.
 export class ResourceMarkdown {
   private readonly cache = new Map<string, { stamp: string; content: string; revision: string }>()
@@ -30,7 +33,7 @@ export class ResourceMarkdown {
   async read(path: string) {
     let info
     try { info = await stat(path, { bigint: true }) } catch (error) {
-      if (missing(error)) return { content: '', revision: resourceId('missing'), exists: false, size: 0 }
+      if (missing(error)) return { content: '', revision: MISSING_REVISION, exists: false, size: 0 }
       throw error
     }
     const stamp = `${info.ino}:${info.mtimeNs}:${info.ctimeNs}:${info.size}`
@@ -44,14 +47,15 @@ export class ResourceMarkdown {
     return { content: cached.content, revision: cached.revision, exists: true, size: Number(info.size) }
   }
 
-  async write(path: string, content: string, revision?: string): Promise<void> {
+  async write(path: string, content: string, revision?: string, aliasName?: string): Promise<void> {
     if (Buffer.byteLength(content) > 1024 * 1024) throw new ResourceError(413, 'Content must be 1 MB or smaller')
     await this.mutate(path, revision, async () => {
       await mkdir(dirname(path), { recursive: true, mode: 0o700 })
       const temp = `${path}.${randomUUID()}.tmp`
       try {
         await writeFile(temp, content, { flag: 'wx', mode: 0o600 })
-        if (revision === undefined) {
+        if (aliasName) await ensureAlias(path, aliasName)
+        if (revision === undefined || revision === MISSING_REVISION) {
           // Exclusive creation also protects against external writers between discovery and save.
           try { await link(temp, path) } catch (error) {
             if (hasErrorCode(error, 'EEXIST')) throw new ResourceError(409, 'A file with this name already exists')
@@ -81,6 +85,20 @@ export class ResourceMarkdown {
     })
     this.writes.set(path, next)
     try { await next } finally { if (this.writes.get(path) === next) this.writes.delete(path) }
+  }
+}
+
+// Reserve the native entry under the same write lock before publishing the new file.
+// Never replace an unrelated file or follow an alias supplied by another writer.
+async function ensureAlias(path: string, name: string): Promise<void> {
+  const alias = join(dirname(path), name)
+  try {
+    await symlink(basename(path), alias, 'file')
+  } catch (error) {
+    if (!hasErrorCode(error, 'EEXIST')) throw error
+    if (!(await lstat(alias)).isSymbolicLink() || resolve(dirname(path), await readlink(alias)) !== path) {
+      throw new ResourceError(409, `The instruction file at ${alias} changed. Reload before saving.`)
+    }
   }
 }
 

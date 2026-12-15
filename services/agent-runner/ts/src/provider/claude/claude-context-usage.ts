@@ -25,14 +25,14 @@ export type ClaudeContextQueryStart = (args: {
   options: Options
 }) => ClaudeContextQuery
 
-export function resolveClaudeContextQueryOptions(
+export async function resolveClaudeContextQueryOptions(
   spec: ProviderRunSpec,
   sessionId: string,
   abortController?: AbortController,
   tools: readonly ToolDefinition[] = [],
-): Options {
+): Promise<Options> {
   return {
-    ...resolveClaudeQueryOptions(
+    ...await resolveClaudeQueryOptions(
       spec,
       { kind: 'resume', session: { provider: 'claude', id: sessionId } },
       abortController,
@@ -54,7 +54,7 @@ export async function measureClaudeContextUsage(options: {
   const tools = options.tools ?? []
   const active = startQuery({
     prompt: input,
-    options: resolveClaudeContextQueryOptions(
+    options: await resolveClaudeContextQueryOptions(
       options.spec,
       options.sessionId,
       abortController,

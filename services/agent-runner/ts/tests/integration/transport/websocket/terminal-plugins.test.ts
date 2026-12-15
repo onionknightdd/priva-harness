@@ -30,7 +30,7 @@ describe.skipIf(!nativeClaudeAvailable())('native Claude product skill plugins',
           baseUrl: fixture.profile.baseUrl, authToken: fixture.profile.authToken, enabledPluginIds: selected }
         const target = sessionId ? { kind: 'resume' as const, session: { provider: 'claude' as const, id: sessionId } }
           : { kind: 'new' as const, provider: 'claude' as const }
-        const run = query({ prompt: 'Check the dashboard skill', options: resolveClaudeQueryOptions(spec, target) })
+        const run = query({ prompt: 'Check the dashboard skill', options: await resolveClaudeQueryOptions(spec, target) })
         const messages: SDKMessage[] = []
         try { for await (const message of run) messages.push(message) } finally { run.close() }
         const init = messages.find((message) => message.type === 'system' && message.subtype === 'init')

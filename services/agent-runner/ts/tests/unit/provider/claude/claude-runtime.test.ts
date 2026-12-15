@@ -14,9 +14,9 @@ import { userTurnFromText } from '../../../../src/core/run/user-turn.js'
 import { defineTool } from '../../../../src/core/tool/define-tool.js'
 
 describe('ClaudeRuntime stream input', () => {
-  it('rejects Pi-only effort levels before calling the Claude SDK', () => {
+  it('rejects Pi-only effort levels before calling the Claude SDK', async () => {
     for (const effort of ['off', 'minimal'] as const) {
-      expect(() => resolveClaudeQueryOptions(testRunSpec({ effort }))).toThrow('Unsupported Claude effort')
+      await expect(resolveClaudeQueryOptions(testRunSpec({ effort }))).rejects.toThrow('Unsupported Claude effort')
     }
   })
 

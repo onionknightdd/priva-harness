@@ -152,9 +152,9 @@ it('rejects invalid inspection requests and ambiguous edits before worker startu
   expect(workers).toHaveLength(0)
 })
 
-it('offers only local tools and binds SDK and Pi launches without changing the global environment', () => {
+it('offers only local tools and binds SDK and Pi launches without changing the global environment', async () => {
   const spec = testRunSpec({ cwd: '/tmp', enabledPluginIds: ['openmotion'] })
-  const options = resolveClaudeQueryOptions(spec)
+  const options = await resolveClaudeQueryOptions(spec)
   expect(options.sessionId).toBeTruthy()
   expect(options.mcpServers?.['openmotion']).toMatchObject({ env: {
     PRIVA_PLUGIN_SESSION: JSON.stringify({ provider: 'claude', sessionId: options.sessionId, cwd: spec.cwd }),
