@@ -265,7 +265,7 @@ export function AgentMessage({
     <>
     {showDetails && (
       <MotionConfig reducedMotion="user">
-        <SessionDetails plan={plan} git={git} modelReference={modelReference} />
+        <SessionDetails plan={plan} git={git} />
       </MotionConfig>
     )}
     <section

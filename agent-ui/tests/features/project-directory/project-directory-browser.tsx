@@ -188,9 +188,18 @@ async function runChecks() {
       if (!initiallyOpen) await click(details)
       const card = document.querySelector<HTMLElement>('[data-slot="session-details"]')!
       check("details show the current session folder and tracked branch", card.textContent?.includes("other") && card.textContent.includes("origin/main"))
-      const brand = card.querySelector('[role="img"][aria-label]')?.getAttribute("aria-label")
+      const project = button(t("agentMessage.details.openFiles"), card)
+      const logo = project.querySelector('[role="img"][aria-label]')
+      const brand = logo?.getAttribute("aria-label")
+      check("the project button contains the folder name and details omit the model",
+        project.textContent?.trim() === "other" && !card.textContent?.includes("test-model"))
       check("the harness is identified by its logo and accessible name only",
-        Boolean(brand && card.querySelector('[role="img"] img') && !card.textContent?.includes(brand)))
+        Boolean(brand && logo?.querySelector("img") && !card.textContent?.includes(brand)))
+      const projectBounds = project.getBoundingClientRect()
+      const logoBounds = logo!.getBoundingClientRect()
+      check("the harness logo sits at the right of the same project row",
+        projectBounds.right - logoBounds.right < logoBounds.width &&
+        Math.abs(projectBounds.top + projectBounds.height / 2 - logoBounds.top - logoBounds.height / 2) < 1)
       const changes = card.querySelector<HTMLElement>(`button[aria-label^="${t("agentMessage.details.changes")}"]`)!
       check("the changes row includes file count, additions and deletions",
         ["5", "+128", "−32"].every((text) => changes.textContent?.includes(text)))

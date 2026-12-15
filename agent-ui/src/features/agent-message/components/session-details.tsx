@@ -1,6 +1,6 @@
 import {
   ActivityIcon, ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, ChevronRightIcon,
-  CircleAlertIcon, FileDiffIcon, FolderOpenIcon, GitBranchIcon, GitCommitHorizontalIcon,
+  CircleAlertIcon, FileDiffIcon, GitBranchIcon, GitCommitHorizontalIcon,
   LaptopIcon, ListChecksIcon, MoveRightIcon,
 } from "lucide-react"
 import { AnimatePresence, LayoutGroup, motion, useIsPresent, useReducedMotionConfig } from "motion/react"
@@ -19,7 +19,6 @@ import { TooltipHint } from "@/components/ui/tooltip"
 import { useActiveSession } from "@/features/chat-session"
 import { DesktopAppContext } from "@/features/desktop-app/context"
 import { ComputerPreview, DesktopAppPreview } from "@/features/desktop-app/preview"
-import { displayModelName } from "@/features/model-settings/model-provider"
 import { HarnessBrandLogo } from "@/features/sidebar/header/harness-brand-logo"
 import { useHarness } from "@/features/sidebar/header/harness-context"
 import { getHarnessOption } from "@/features/sidebar/header/harness-options"
@@ -31,13 +30,11 @@ import { cn } from "@/lib/utils"
 
 import { AGENT_CHAT_HEADER_HEIGHT } from "../agent-chat-layout"
 import { type BackgroundTask, taskIsActive, useBackgroundTasks } from "../background-task-store"
-import { parseModelReference } from "../composer-model-selection"
 import { useSessionView } from "../session-view-context"
 import type { TaskPlan } from "../task-plan"
 import type { useProjectGitStatus } from "../use-project-git-status"
 
 type DetailsProps = {
-  modelReference: string | null
   plan: TaskPlan | null
   git: ReturnType<typeof useProjectGitStatus>
 }
@@ -118,7 +115,7 @@ export function SessionDetails(props: DetailsProps) {
   )
 }
 
-function DetailsContent({ modelReference, plan, git }: DetailsProps) {
+function DetailsContent({ plan, git }: DetailsProps) {
   const { t } = useTranslation()
   const present = useIsPresent()
   const reduced = useReducedMotionConfig()
@@ -129,7 +126,6 @@ function DetailsContent({ modelReference, plan, git }: DetailsProps) {
   const files = useOptionalWorkspaceFiles()
   const { openTasks } = useWorkspaceWorkflow()
   const tasks = useBackgroundTasks(`${runHarnessId}:${runSessionId}`).filter(taskIsActive)
-  const model = parseModelReference(modelReference)?.modelId
   const gitState = git.error ? "error" : !git.summary ? "loading" : git.summary.root ? "repository" : null
   const rowLayout = {
     layout: reduced ? false : "position",
@@ -146,6 +142,18 @@ function DetailsContent({ modelReference, plan, git }: DetailsProps) {
     exit: reduced ? undefined : { opacity: 0, transition: leave },
   } as const
   const harness = runHarnessId ? t(getHarnessOption(runHarnessId).nameKey) : undefined
+  const projectHint = [runCwd, harness].filter(Boolean).join("\n")
+  const project = (
+    <>
+      <LaptopIcon className={icon} />
+      <span className="truncate text-sm">{fileNameFromPath(runCwd) || runCwd}</span>
+      {runHarnessId && (
+        <span role="img" aria-label={harness} className="ml-auto shrink-0">
+          <HarnessBrandLogo harnessId={runHarnessId} className="size-[17px]" />
+        </span>
+      )}
+    </>
+  )
 
   function navigate(action: () => void) {
     if (details.mode !== "inline") details.setOpen(false)
@@ -155,27 +163,15 @@ function DetailsContent({ modelReference, plan, git }: DetailsProps) {
   return (
     <div data-slot="session-details" inert={!present} className="relative divide-y divide-border/80 tabular-nums [&>div]:px-2 [&>div]:py-[7px]">
       <motion.div {...rowLayout}>
-        <TooltipHint content={runCwd}>
-          <div className={row}>
-            <LaptopIcon className={icon} />
-            <span className="truncate text-sm">{fileNameFromPath(runCwd) || runCwd}</span>
-            {files && runCwd && (
-              <Button variant="ghost" size="icon-sm" className="-mr-2 ml-auto h-7 text-muted-foreground max-md:size-10"
-                aria-label={t("agentMessage.details.openFiles")}
-                onClick={() => navigate(() => files.openDirectoryInWorkspace(runCwd))}>
-                <FolderOpenIcon />
-              </Button>
-            )}
-          </div>
+        <TooltipHint content={projectHint}>
+          {files && runCwd ? (
+            <Button variant="ghost" className={action}
+              aria-label={t("agentMessage.details.openFiles")} aria-description={projectHint}
+              onClick={() => navigate(() => files.openDirectoryInWorkspace(runCwd))}>
+              {project}
+            </Button>
+          ) : <div className={row}>{project}</div>}
         </TooltipHint>
-        {runHarnessId && <TooltipHint content={model ? `${harness}\n${model}` : harness}>
-          <div className={row}>
-            <span role="img" aria-label={harness} className="shrink-0">
-              <HarnessBrandLogo harnessId={runHarnessId} className="size-[17px]" />
-            </span>
-            {model && <DetailLabel className={cn(secondary, "block")} text={displayModelName(model)} />}
-          </div>
-        </TooltipHint>}
       </motion.div>
       <AnimatePresence key={runCwd} initial={false} mode="popLayout">
         {(plan || tasks.length > 0) && (
