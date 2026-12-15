@@ -38,6 +38,11 @@ async function setup() {
       { id: 'freecad', name: 'FreeCAD', description: 'Solid', extensions: ['fcstd'], kind: 'project' },
     ]),
     connect: () => new Socket(),
+    interact(command) {
+      calls.push(command.action)
+      return Promise.resolve(command.action === 'observe'
+        ? { width: 1280, height: 800, dialog: false, image: '/9j/2Q==' } : undefined)
+    },
     async desktop({ action }, files) {
       calls.push(action)
       if (action === 'open' && files?.input) copy = await readFile(files.input, 'utf8')
@@ -101,7 +106,7 @@ describe('Streaming Apps', () => {
   })
 
   it('loads the resident stdio MCP without a selected plugin and binds it to one conversation', async () => {
-    const { session, scope, app, endpoint, invoke, post, calls, cleanup } = await setup()
+    const { session, scope, app, endpoint, invoke, post, calls, cleanup, computerActivity } = await setup()
     const client = new Client({ name: 'streaming-apps-test', version: '1' })
     try {
       const spec = enabledPluginMcpServers([], session).find(server => server.name === 'streaming_apps')
@@ -109,7 +114,8 @@ describe('Streaming Apps', () => {
       await client.connect(new StdioClientTransport({ command: spec.command, args: [...spec.args],
         env: { ...spec.env, [WHITEBOARD_ENDPOINT_ENV]: endpoint, PATH: process.env['PATH'] ?? '' } }))
       expect((await client.listTools()).tools.map(tool => tool.name).sort()).toEqual([
-        'streaming_apps_close', 'streaming_apps_list', 'streaming_apps_open', 'streaming_apps_status',
+        'streaming_apps_act', 'streaming_apps_close', 'streaming_apps_context', 'streaming_apps_list',
+        'streaming_apps_observe', 'streaming_apps_open', 'streaming_apps_status',
       ])
       const result = await client.callTool({ name: 'streaming_apps_open', arguments: { app: 'mousepad' } })
       const block = result.content[0]
@@ -117,6 +123,29 @@ describe('Streaming Apps', () => {
       const { id, epoch } = stream.parse(JSON.parse(block.text))
       expect((await invoke('open', { app: 'mousepad' })).json()).toMatchObject({ id })
       expect(calls).toEqual(['open'])
+      const context = async () => {
+        const result = await client.callTool({ name: 'streaming_apps_context', arguments: { event: 'PostToolBatch' } })
+        const first = result.content[0]
+        if (result.isError || first?.type !== 'text') throw new Error('Expected context')
+        return JSON.parse(first.text) as unknown
+      }
+      expect(spec.hiddenTools).toContain('streaming_apps_context')
+      const args = { id, expectedEpoch: epoch, action: { type: 'click', x: 10, y: 20 } }
+      expect((await invoke('act', args)).statusCode).toBe(409)
+      const frame = await client.callTool({ name: 'streaming_apps_observe', arguments: { id } })
+      const metadata = z.object({ type: z.literal('text'), text: z.string() }).parse(frame.content[0])
+      expect(JSON.parse(metadata.text)).toMatchObject({ id, epoch, width: 1280, height: 800 })
+      expect(frame.content[1]).toEqual({ type: 'image', data: '/9j/2Q==', mimeType: 'image/jpeg' })
+      for (const action of [{ type: 'key', key: 's --window 2' }, { type: 'click', x: 1280, y: 20 },
+        { type: 'type', text: 'abc', display: ':99' }, { type: 'launch_app', app: 'browser' }]) {
+        expect((await invoke('act', { ...args, action })).statusCode).toBe(400)
+      }
+      const other = { ...session, sessionId: randomUUID() }
+      expect((await invoke('observe', { id }, other)).statusCode).toBe(404)
+      expect((await invoke('act', args, other)).statusCode).toBe(404)
+      expect((await client.callTool({ name: 'streaming_apps_act', arguments: args })).isError).toBeFalsy()
+      expect(calls).toEqual(['open', 'observe', 'act'])
+      expect(computerActivity.scope).toBeUndefined()
       expect((await invoke('status', {}, { ...session, provider: 'claude' })).json()).toEqual({ active: null })
       expect((await invoke('close', { id }, { ...session, sessionId: randomUUID() })).statusCode).toBe(404)
       expect((await invoke('open', { app: 'mousepad', command: 'other' })).statusCode).toBe(400)
@@ -128,11 +157,18 @@ describe('Streaming Apps', () => {
       expect((await ticket('preview', epoch)).statusCode).toBe(200)
       expect((await ticket('watch', epoch)).statusCode).toBe(200)
       const held = stream.parse((await post('/' + id + '/control', { requestId: randomUUID(), action: 'take', expectedEpoch: epoch })).json())
+      const hook = z.object({ hookSpecificOutput: z.object({ hookEventName: z.literal('PostToolBatch'), additionalContext: z.string() }) })
+      expect(hook.parse(await context()).hookSpecificOutput.additionalContext).toContain('The user has taken control')
+      expect((await invoke('act', { ...args, expectedEpoch: held.epoch })).statusCode).toBe(409)
+      await post('/' + id + '/control', { requestId: randomUUID(), action: 'renew', expectedEpoch: held.epoch })
+      expect(await context()).toEqual({})
       expect((await ticket('preview', held.epoch)).statusCode).toBe(409)
       expect((await ticket('watch', held.epoch)).statusCode).toBe(409)
       expect((await ticket('input', held.epoch)).statusCode).toBe(200)
       expect((await invoke('close', { id })).statusCode).toBe(409)
       await post('/' + id + '/control', { requestId: randomUUID(), action: 'release', expectedEpoch: held.epoch })
+      expect(hook.parse(await context()).hookSpecificOutput.additionalContext).toContain('returned control')
+      expect((await invoke('act', args)).statusCode).toBe(409)
       expect((await invoke('close', { id })).json()).toEqual({ closed: true })
     } finally { await client.close(); await cleanup() }
   })

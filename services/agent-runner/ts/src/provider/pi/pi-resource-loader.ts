@@ -3,6 +3,7 @@ import { enabledPluginMcpServers } from '../../core/plugin/plugin-mcp.js'
 import { createMcpExtension, createToolSearchExtension, DefaultPackageManager, DefaultResourceLoader, type ExtensionFactory, type EventBus, type InlineExtension, type SettingsManager } from '@earendil-works/pi-coding-agent'
 import { assertNativePiMcpConfiguration } from '../../pi-config.js'
 import { piMemoryModule, piSubagentFactory, piCodeRoot, subagentsRoot } from './pi-agent-extensions.js'
+import { StreamingContext } from '../streaming-apps/streaming-apps-client.js'
 import { createProductCodemodeExtension } from './pi-codemode-extension.js'
 
 export async function createPiResourceLoader(cwd: string, agentDir: string, settingsManager: SettingsManager, eventBus?: EventBus, hostExtensions: InlineExtension[] = [], appendSystemPrompt: readonly string[] = [], enabledPluginIds: readonly string[] = [], sessionId?: string): Promise<DefaultResourceLoader> {
@@ -17,6 +18,17 @@ export async function createPiResourceLoader(cwd: string, agentDir: string, sett
   const nativeMcp: ExtensionFactory = async (api) => {
     // Factories run again on /reload, before native MCP can connect these files.
     await assertNativePiMcpConfiguration(cwd, agentDir, settingsManager.isProjectTrusted())
+    if (sessionId) {
+      const stream = new StreamingContext()
+      // Context is transient, so refresh it for every model call without
+      // persisting a user message or waking an idle session.
+      api.on('context', async event => {
+        const content = await stream.read({ provider: 'pi', sessionId, cwd }, true)
+        if (content) return { messages: [...event.messages, {
+          role: 'custom', customType: 'streaming-apps', content, display: false, timestamp: Date.now(),
+        }] }
+      })
+    }
     for (const server of enabledPluginMcpServers(enabledPluginIds, sessionId ? { provider: 'pi', sessionId, cwd } : undefined)) {
       api.registerMcpServer(server.name, {
         type: 'stdio', command: server.command, args: [...server.args], env: { ...server.env }, exposure: 'direct',

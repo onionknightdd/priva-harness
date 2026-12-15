@@ -540,11 +540,11 @@ Browser -> UI proxy -> Runner :8001 ----- existing Computer display
        /data/workspace  +-- /run/priva-apps/worker.sock --> desktop-app-worker
        (Runner only)    +-- /run/priva-apps/<id>/...   <-- private RFB
                                                           |
-                                                 Xvfb :100 + one app
+                                          CUA Sky -> Xvfb :100 + one app
 ```
 
 - 在独立的 Linux Docker 环境按[仓库说明](../../AGENTS.md)构建两张镜像，先运行 `bash services/desktop-app-worker/tests/probe.sh`。需要启用 Landlock ABI 6 或更新版本的 Linux 内核。若宿主机或运行时禁止必需的系统调用，容器会失败退出，查看 `desktop-app-worker` 日志排查。不要通过特权容器或挂载现有 X11 插槽绕过。
-- `bash deploy/agent-runner/dev.sh build` 按节点架构顺序构建两张镜像。确认节点有资源后，`bash deploy/agent-runner/dev.sh deploy` 导入镜像并更新开发 Deployment。代码同步只更新 Runner，修改图形工作容器需要重建镜像。首次升级需迁移至包含两个容器的 Pod 规格，无需转换工作目录中的已有文件。
+- `bash deploy/agent-runner/dev.sh build` 按节点架构先构建 Runner，再通过 `RUNNER_IMAGE` 指定其镜像供 Worker 复制 Linux Sky 可执行文件及许可声明。手动构建 Worker 默认使用 `priva-harness/agent-runner:debian13-dev`，两张镜像需要相同架构。确认节点有资源后，`bash deploy/agent-runner/dev.sh deploy` 导入镜像并更新开发 Deployment。代码同步只更新 Runner，更新 GUI 控制能力需要一起重建和部署两张镜像。
 - `PRIVA_DESKTOP_APP_ROOT=/run/priva-apps` 指向 Pod 私有的共享临时卷。Worker 使用 UID 1001、GID 1000，只挂载 1 GiB 通信卷、3 GiB 临时目录和 256 MiB 共享内存。Runner 使用 UID 1000。该容器不挂载数据 PVC、凭证或常规桌面，没有需要转发的服务端口。图形应用使用 Mesa 软件绘制和 CPU Cycles。浏览器连接须保留 Origin、Cookie、WebSocket Upgrade 与子协议，按需设置 `COMPUTER_ALLOWED_ORIGINS`。
 - 两个容器分别限制为 2 CPU 和 4 GiB，内存上限之和没有包含集群其他工作负载、构建器和文件缓存。不要在运行接近内存上限的集群的 Docker 虚拟机内并发构建镜像、跑图形测试或重建依赖。开发机实测共享 8 GiB Docker 虚拟机在此类并发负载下发生过 OOM。可把构建和验证放到另一台临时虚拟机，按顺序执行。观察实际资源占用后再安排更新。
 - 进入 Workspace 的 3D 标签，选择工作目录并打开 Pocket 01，分别在 Studio 和 CAD 中打开原生窗口检查连接。以只读状态进入，点「接手」后才能操控。AI 入口需在对话的插件菜单中启用 3D Creativity。工程文件保存在工作目录的 `.creativity-3d` 下。

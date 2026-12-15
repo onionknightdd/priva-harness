@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { streamIdleMs } from './computer-activity.js'
-import type { DesktopWorker, StreamMode } from '../../core/contract/desktop-app.js'
+import type { AppInput, DesktopWorker, StreamMode } from '../../core/contract/desktop-app.js'
 import { errorMessage } from '../../core/util/errors.js'
 
 export interface BrowserIdentity { principal: string; tab: string }
@@ -24,6 +24,8 @@ export interface Application<B extends AppBinding = AppBinding> {
   binding: B
   browser: BrowserIdentity | undefined
   epoch: number
+  observedEpoch?: number
+  takeoverEpoch?: number
   dirty: boolean
   leaseUntil: number
   lastSeen: number
@@ -40,6 +42,8 @@ export function state(app: Application) {
 export const busy = 'BUSY: Finish or close the other native application first'
 const denied = 'NOT_FOUND: Application session unavailable'
 const stale = 'VERSION_CONFLICT: Control changed. Reconnect in observation mode.'
+const taken = 'CONTROL_HELD: The user has taken control of this streamed app. Stop input, including pending actions. Do not switch to Computer Use. Wait for handoff and call streaming_apps_observe again.'
+const processing = 'BUSY: Application is processing a task. Try again when it finishes.'
 const leaseMs = 30_000
 
 export class DesktopAppService {
@@ -48,6 +52,7 @@ export class DesktopAppService {
   private tail = Promise.resolve()
   private pending = 0
   private checking = false
+  private interaction: AbortController | undefined
   private readonly transitions = new Set<Promise<void>>()
   private starting: { scope: string | undefined; workspace: string } | undefined
   private readonly retiring = new Set<string>()
@@ -58,7 +63,7 @@ export class DesktopAppService {
 
   constructor(private readonly worker?: DesktopWorker) {
     this.timer = setInterval(() => {
-      if (!this.app || this.checking) return
+      if (!this.app || this.checking || this.interaction) return
       this.checking = true
       void this.exclusive(async () => await this.monitor()).catch((error: unknown) => {
         if (this.app) this.app.error = errorMessage(error)
@@ -90,10 +95,17 @@ export class DesktopAppService {
     finally { this.transitions.delete(pending) }
   }
 
-  async once(identity: BrowserIdentity, requestId: string, body: string, operation: () => Promise<object>, take = false) {
+  async once(identity: BrowserIdentity, requestId: string, body: string, operation: () => Promise<object>, take?: { id: string; epoch: number }) {
     const key = identity.principal + identity.tab + requestId
     // Never grant a stale takeover after a render or a long publication.
-    if (take && this.pending > Number(this.checking) && !this.receipts.has(key)) throw new Error('BUSY: Application is processing a task. Try again when it finishes.')
+    if (take && !this.receipts.has(key)) {
+      // Only a valid takeover can interrupt input. The exclusive queue waits for
+      // the worker to release pressed keys and buttons before issuing a lease.
+      const app = this.access(take.id, identity, take.epoch)
+      if (app.leaseUntil) throw new Error(stale)
+      if (this.pending > Number(this.checking) + Number(!!this.interaction)) throw new Error(processing)
+      this.interaction?.abort(new Error(taken))
+    }
     return await this.exclusive(async () => {
       const saved = this.receipts.get(key)
       if (saved) {
@@ -132,7 +144,8 @@ export class DesktopAppService {
   }
 
   requireFreeWorker() {
-    if (this.app?.leaseUntil || this.app?.dirty || this.app?.error) {
+    if (this.app?.leaseUntil) throw new Error(taken)
+    if (this.app?.dirty || this.app?.error) {
       throw new Error('CONTROL_HELD: Return controls and save a checkpoint before editing')
     }
   }
@@ -189,11 +202,61 @@ export class DesktopAppService {
     } finally { this.starting = undefined }
   }
 
-  async closeForAgent(id: string, scope: string) {
+  private scoped(id: string, scope: string) {
+    if (this.app?.id !== id || this.app.scope !== scope) throw new Error(denied)
+    return this.app
+  }
+
+  async interact(id: string, scope: string, input?: { expectedEpoch: number; action: AppInput }) {
+    const app = this.scoped(id, scope)
+    if (input && app.leaseUntil) throw new Error(taken)
+    // Never buffer gestures behind other gestures, a render or an ownership change.
+    if (this.interaction || this.pending > Number(this.checking)) throw new Error(processing)
+    const controller = new AbortController()
+    this.interaction = controller
     return await this.exclusive(async () => {
-      if (this.app?.id !== id || this.app.scope !== scope) throw new Error(denied)
-      this.requireFreeWorker()
-      await this.stop(this.app, true)
+      const { signal } = controller
+      try {
+        signal.throwIfAborted()
+        this.scoped(id, scope)
+        if (!this.worker) throw new Error('OFFLINE: Application worker unavailable')
+        const target = { engine: app.app, session: id }
+        const epoch = app.epoch
+        if (input) {
+          if (app.leaseUntil) throw new Error(taken)
+          if (input.expectedEpoch !== epoch || app.observedEpoch !== epoch) {
+            throw new Error('VERSION_CONFLICT: Call streaming_apps_observe again before acting. Do not replay old input.')
+          }
+          if (app.error) throw new Error('CONTROL_HELD: Resolve the failed checkpoint in Workspace before editing.')
+          // Even an interrupted gesture can have changed the working copy.
+          if (input.action.type !== 'move') app.dirty = true
+          await this.worker.interact({ ...target, action: 'act', inputEvent: input.action }, signal)
+          signal.throwIfAborted()
+          return state(app)
+        }
+        const frame = await this.worker.interact({ ...target, action: 'observe' }, signal)
+        signal.throwIfAborted()
+        if (!frame || epoch !== app.epoch) throw new Error('VERSION_CONFLICT: Observe the current application again')
+        if (!app.leaseUntil) app.observedEpoch = epoch
+        return { ...state(app), ...frame }
+      } catch (error) {
+        signal.throwIfAborted()
+        throw error
+      } finally { this.interaction = undefined }
+    })
+  }
+
+  async closeForAgent(id: string, scope: string) {
+    const app = this.scoped(id, scope)
+    const epoch = app.epoch
+    if (app.leaseUntil) throw new Error(taken)
+    if (this.interaction) throw new Error(processing)
+    return await this.exclusive(async () => {
+      this.scoped(id, scope)
+      if (app.leaseUntil) throw new Error(taken)
+      if (app.epoch !== epoch) throw new Error(stale)
+      if (app.error) throw new Error('CONTROL_HELD: Resolve the failed checkpoint before closing.')
+      await this.stop(app, true)
       return { closed: true }
     })
   }
@@ -300,6 +363,7 @@ export class DesktopAppService {
       case 'take':
         if (app.leaseUntil) throw new Error(stale)
         this.revoke(app)
+        app.takeoverEpoch = app.epoch
         this.renew(app)
         break
       case 'renew':

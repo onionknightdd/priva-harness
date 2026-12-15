@@ -91,6 +91,7 @@ registry 在开发和生产使用相同相对路径，构建整体复制插件�
 | `inheritEnv` | 从 Runner 进程转发的环境变量名，只转发已设置的 |
 | `hiddenTools` | 只给宿主用的工具，不提供给模型 |
 | `turnEndTool` | 轮次或子代理结束时由宿主调用的工具，自动隐藏 |
+| `contextTool` | 自动隐藏的上下文工具。Claude 在提交提示和工具批次结束后调用。Pi 通过原生 context hook 读取串流状态 |
 
 内置插件默认可选，按会话的 `enabledPluginIds` 加载。声明 `activation: "always"` 的插件由宿主常驻加载，
 排除在可选列表之外。[Streaming Apps](native-application-streaming.md) 使用这一机制。环境变量不会隐式启用插件。

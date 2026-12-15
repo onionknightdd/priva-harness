@@ -450,6 +450,14 @@ export async function resolveClaudeQuerySettings(
   existingHooks?: Settings['hooks'],
 ): Promise<Settings> {
   const hooks = { ...existingHooks }
+  const context = pluginServers.flatMap(server => server.contextTool ? [{ server: server.name, tool: server.contextTool }] : [])
+  if (context.length) {
+    for (const event of ['UserPromptSubmit', 'PostToolBatch'] as const) {
+      hooks[event] = [...(hooks[event] ?? []), { hooks: context.map(({ server, tool }) => ({
+        type: 'mcp_tool', server, tool, input: { event }, timeout: 2,
+      })) }]
+    }
+  }
   // A stateful plugin server learns that a turn or subagent stopped from the host, never from the model.
   const stateful = pluginServers.flatMap((server) => server.turnEndTool ? [{ server: server.name, tool: server.turnEndTool }] : [])
   if (stateful.length) {

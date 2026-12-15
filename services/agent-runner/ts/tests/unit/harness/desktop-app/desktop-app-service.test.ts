@@ -16,8 +16,9 @@ describe('Native Application Streaming', () => {
   const browser = { principal: randomUUID(), tab: randomUUID() }
   const checkpoint = vi.fn<() => Promise<void>>()
   const run = vi.fn<DesktopWorker['desktop']>()
+  const interact = vi.fn<DesktopWorker['interact']>()
   const connect = vi.fn(() => new Socket())
-  const worker = { catalog: () => Promise.resolve([{ id: 'blender', kind: 'project' as const, name: 'Blender', extensions: ['blend'], description: 'Studio' }]), desktop: run, connect }
+  const worker = { catalog: () => Promise.resolve([{ id: 'blender', kind: 'project' as const, name: 'Blender', extensions: ['blend'], description: 'Studio' }]), desktop: run, connect, interact }
   beforeEach(async () => {
     cwd = await mkdtemp(join(tmpdir(), 'native-app-'))
     store = await storeFor({ provider: 'standalone', cwd }, randomUUID())
@@ -29,6 +30,7 @@ describe('Native Application Streaming', () => {
     project = { id: store.id, title: 'Project', head, history: [head], receipts: [], outputs: [] }
     run.mockReset().mockResolvedValue(undefined)
     checkpoint.mockReset().mockResolvedValue(undefined)
+    interact.mockReset()
     connect.mockClear()
     vi.useFakeTimers()
     service = new DesktopAppService(worker)
@@ -92,10 +94,54 @@ describe('Native Application Streaming', () => {
     const busy = service.exclusive(() => wait)
     try {
       await expect(service.once(browser, randomUUID(), 'take',
-        () => service.control(app.id, browser, app.epoch, 'take'), true)).rejects.toThrow('BUSY')
+        () => service.control(app.id, browser, app.epoch, 'take'), { id: app.id, epoch: app.epoch })).rejects.toThrow('BUSY')
     } finally { finish() }
     await busy
     expect(app.leaseUntil).toBe(0)
+  })
+
+  it('preempts an active gesture, waits for button release and requires a fresh observation after handoff', async () => {
+    const app = await projects.open(store, project, source, 'session', browser)
+    const { id, epoch } = app
+    const frame = { width: 1280, height: 800, dialog: false, image: '/9j/2Q==' } as const
+    interact.mockResolvedValueOnce(frame)
+    await service.interact(id, 'session')
+    const action = { type: 'drag', x: 10, y: 40, to: { x: 140, y: 40 } } as const
+    const act = (expectedEpoch: number) => service.interact(id, 'session', { expectedEpoch, action })
+    const take = (identity = browser, version = epoch) => service.once(identity, randomUUID(), 'take',
+      () => service.control(id, identity, version, 'take'), { id, epoch: version })
+    let signal!: AbortSignal
+    let drained!: () => void
+    interact.mockImplementationOnce((_, pending) => new Promise(resolve => {
+      signal = pending
+      drained = () => resolve(undefined)
+    }))
+    const running = act(epoch)
+    await Promise.resolve()
+    await expect(take({ ...browser, tab: randomUUID() })).rejects.toThrow('NOT_FOUND')
+    await expect(take(browser, epoch + 1)).rejects.toThrow('VERSION_CONFLICT')
+    expect(signal.aborted).toBe(false)
+    await expect(act(epoch)).rejects.toThrow('BUSY')
+    const held = take()
+    expect(signal.aborted).toBe(true)
+    expect(app.leaseUntil).toBe(0)
+    await expect(act(epoch)).rejects.toThrow('BUSY')
+    drained()
+    await expect(running).rejects.toThrow('The user has taken control')
+    await expect(held).resolves.toMatchObject({ owner: 'human' })
+    await expect(act(epoch)).rejects.toThrow('CONTROL_HELD')
+    await expect(projects.writable(store)).rejects.toThrow('CONTROL_HELD')
+    await expect(service.closeForAgent(id, 'session')).rejects.toThrow('CONTROL_HELD')
+    interact.mockResolvedValueOnce(frame)
+    await expect(service.interact(id, 'session')).resolves.toMatchObject({ owner: 'human', ...frame })
+    await service.control(id, browser, app.epoch, 'release')
+    await expect(act(app.epoch)).rejects.toThrow('observe')
+    interact.mockResolvedValueOnce(frame)
+    await service.interact(id, 'session')
+    await expect(act(epoch)).rejects.toThrow('VERSION_CONFLICT')
+    await expect(act(app.epoch)).resolves.toMatchObject({ id, owner: 'agent' })
+    expect(interact.mock.calls.filter(([command]) => command.action === 'act')).toHaveLength(2)
+    expect(interact).toHaveBeenLastCalledWith({ engine: app.app, session: id, action: 'act', inputEvent: action }, expect.any(AbortSignal))
   })
 
   it('only skips a checkpoint for a proven clean, ordinary handoff', async () => {

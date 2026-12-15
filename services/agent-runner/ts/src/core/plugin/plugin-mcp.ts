@@ -14,6 +14,7 @@ export interface PluginMcpServer {
   /** Tools kept from the model, including the turn-end tool. */
   readonly hiddenTools: readonly string[]
   readonly turnEndTool?: string
+  readonly contextTool?: string
 }
 
 const runtimeManifest = z.object({ target: z.string() })
@@ -73,8 +74,10 @@ export function resolvePluginMcpServers(
           ...Object.fromEntries(inherited),
           ...Object.fromEntries(Object.entries(declaration.env).map(([key, value]) => [key, expand(value)])),
         },
-        hiddenTools: [...new Set([...declaration.hiddenTools, ...(declaration.turnEndTool ? [declaration.turnEndTool] : [])])],
+        hiddenTools: [...new Set([...declaration.hiddenTools, declaration.turnEndTool, declaration.contextTool]
+          .filter((tool): tool is string => !!tool))],
         ...(declaration.turnEndTool ? { turnEndTool: declaration.turnEndTool } : {}),
+        ...(declaration.contextTool ? { contextTool: declaration.contextTool } : {}),
       })
     }
   }

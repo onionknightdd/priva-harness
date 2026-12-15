@@ -13,6 +13,7 @@ import { resolveBundledClaudeExecutable } from '../../../../src/provider/claude/
 import { ClaudeRuntime } from '../../../../src/provider/claude/claude-runtime.js'
 import { desktopRoutes } from '../../../../src/transport/http/route/streaming-apps.js'
 import { modelMessage, type ModelRequest } from '../../../fixtures/terminal/claude-tui-fixture.js'
+import { editor, takeEditor } from '../../../fixtures/streaming-apps/takeover.js'
 import { testRunSpec } from '../../../support/run-spec.js'
 
 it.skipIf(!resolveBundledClaudeExecutable())('offers 3D Creativity in a Claude SDK turn and reports successful preview navigation', async () => {
@@ -22,7 +23,7 @@ it.skipIf(!resolveBundledClaudeExecutable())('offers 3D Creativity in a Claude S
   const sessionId = randomUUID()
   const app = Fastify()
   await app.register(websocket)
-  await app.register(desktopRoutes, { allowedOrigins: [] })
+  await app.register(desktopRoutes, { allowedOrigins: [], worker: editor })
   const prefix = 'mcp__creativity_3d__creativity_3d_'
   const streamingPrefix = 'mcp__streaming_apps__streaming_apps_'
   const offered = new Set<string>()
@@ -30,11 +31,16 @@ it.skipIf(!resolveBundledClaudeExecutable())('offers 3D Creativity in a Claude S
   let skill = false
   let streamingSkill = false
   let phase = 0
+  let baseUrl = ''
+  let takeoverNotice = false
+  let hostToolVisible = false
   let projectId: string | undefined
   app.post('/v1/messages/count_tokens', () => ({ input_tokens: 10 }))
-  app.post('/v1/messages', (request, reply) => {
+  app.post('/v1/messages', async (request, reply) => {
     const body = request.body as ModelRequest
     const requestText = JSON.stringify(body)
+    if (requestText.includes('The user has taken control. Stop all app input')) takeoverNotice = true
+    if (body.tools?.some(tool => tool['name'] === 'mcp__streaming_apps__streaming_apps_context')) hostToolVisible = true
     if (requestText.includes('creativity-3d:creativity-3d')) skill = true
     if (requestText.includes('streaming-apps:streaming-apps')) streamingSkill = true
     for (const tool of body.tools ?? []) {
@@ -55,6 +61,7 @@ it.skipIf(!resolveBundledClaudeExecutable())('offers 3D Creativity in a Claude S
         const text = typeof content === 'string' ? content : z.array(z.object({ text: z.string() })).parse(content)[0]?.text
         projectId = z.object({ projectId: z.uuid() }).parse(JSON.parse(text ?? '')).projectId
         phase++
+        await takeEditor(app, baseUrl, { provider: 'claude', cwd, sessionId })
         return modelMessage(body, reply, [{ type: 'tool_use', id: 'show', name: prefix + 'open_preview', input: { projectId } }], 'show')
       }
     }
@@ -64,7 +71,7 @@ it.skipIf(!resolveBundledClaudeExecutable())('offers 3D Creativity in a Claude S
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 32_000)
   try {
-    const baseUrl = await app.listen({ host: '127.0.0.1', port: 0 })
+    baseUrl = await app.listen({ host: '127.0.0.1', port: 0 })
     const endpoint = join(cwd, 'endpoint.json')
     await writeFile(endpoint, JSON.stringify({ url: baseUrl }))
     vi.stubEnv(WHITEBOARD_ENDPOINT_ENV, endpoint)
@@ -85,9 +92,11 @@ it.skipIf(!resolveBundledClaudeExecutable())('offers 3D Creativity in a Claude S
     expect(failures).toEqual([])
     expect(skill).toBe(true)
     expect(streamingSkill).toBe(true)
+    expect(hostToolVisible).toBe(false)
+    expect(takeoverNotice).toBe(true)
     expect(offered).toEqual(new Set([
       ...Object.keys(creativityTools).map(name => prefix + name),
-      ...['list', 'open', 'status', 'close'].map(name => streamingPrefix + name),
+      ...['list', 'open', 'status', 'close', 'observe', 'act'].map(name => streamingPrefix + name),
     ]))
     expect(completed).toEqual([prefix + 'create_project', prefix + 'open_preview'])
     expect((await stat(join(cwd, '.creativity-3d', 'claude', sessionId, String(projectId), 'manifest.json'))).isFile()).toBe(true)

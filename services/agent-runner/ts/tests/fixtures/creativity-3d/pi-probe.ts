@@ -10,6 +10,7 @@ import websocket from '@fastify/websocket'
 import { z } from 'zod'
 import { creativityTools } from '../../../src/core/plugin/creativity-3d-tools.js'
 import { WHITEBOARD_ENDPOINT_ENV } from '../../../src/core/tool/whiteboard.js'
+import { editor, takeEditor } from '../streaming-apps/takeover.js'
 import { desktopRoutes } from '../../../src/transport/http/route/streaming-apps.js'
 
 const root = await realpath(await mkdtemp(join(os.tmpdir(), 'priva-pi-creativity-')))
@@ -22,7 +23,7 @@ await mkdir(cwd)
 await mkdir(agentDir)
 const api = Fastify()
 await api.register(websocket)
-await api.register(desktopRoutes, { allowedOrigins: [] })
+await api.register(desktopRoutes, { allowedOrigins: [], worker: editor })
 try {
   const url = await api.listen({ host: '127.0.0.1', port: 0 })
   const endpoint = join(root, 'endpoint.json')
@@ -48,13 +49,19 @@ try {
     const expected = Object.keys(creativityTools).map(name => prefix + name).sort()
     const deadline = Date.now() + 30_000
     const desktop = () => session.agent.state.tools.filter(tool => tool.name.startsWith('mcp__streaming_apps__'))
-    while ((tools().length < expected.length || desktop().length < 4) && Date.now() < deadline) await pause(50)
-    assert.deepEqual(desktop().map(tool => tool.name).sort(), ['close', 'list', 'open', 'status'].map(name => 'mcp__streaming_apps__streaming_apps_' + name))
+    while ((tools().length < expected.length || desktop().length < 6) && Date.now() < deadline) await pause(50)
+    assert.deepEqual(desktop().map(tool => tool.name).sort(), ['act', 'close', 'list', 'observe', 'open', 'status'].map(name => 'mcp__streaming_apps__streaming_apps_' + name))
     const status = desktop().find(tool => tool.name.endsWith('_status'))
     assert.ok(status)
     const response = await status.execute('pi-desktop-status', {})
     assert.ok(response.content[0]?.type === 'text')
     assert.deepEqual(JSON.parse(response.content[0].text), { active: null })
+    assert.deepEqual(await session.extensionRunner.emitContext([]), [])
+    const release = await takeEditor(api, url, { provider: 'pi', sessionId, cwd })
+    const held = await session.extensionRunner.emitContext([])
+    assert.match(JSON.stringify(held), /The user has taken control/u)
+    await release()
+    assert.match(JSON.stringify(await session.extensionRunner.emitContext([])), /user has returned control/u)
     assert.deepEqual(tools().map(tool => tool.name).sort(), expected)
     const call = async (name: string, args: object): Promise<unknown> => {
       const tool = tools().find(tool => tool.name === prefix + name)

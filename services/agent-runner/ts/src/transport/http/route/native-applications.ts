@@ -95,7 +95,8 @@ export function registerNativeApplications(server: FastifyInstance, native: Desk
       const { id } = params.parse(request.params)
       const browser = identity(request)
       const action = 'action' in args ? args.action : 'discard' in args ? args.discard ? 'discard' : 'close' : args.publish ? 'save' : 'checkpoint'
-      return await native.once(browser, args.requestId, JSON.stringify([id, args]), async () => await native.control(id, browser, args.expectedEpoch, action), action === 'take')
+      return await native.once(browser, args.requestId, JSON.stringify([id, args]), async () => await native.control(id, browser, args.expectedEpoch, action),
+        action === 'take' ? { id, epoch: args.expectedEpoch } : undefined)
     } })
   }
   server.get(path + '/stream', {

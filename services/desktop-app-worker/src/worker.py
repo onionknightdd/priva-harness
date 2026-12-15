@@ -1,4 +1,5 @@
 """Private Unix-socket engine worker. The Runner alone can submit a job."""
+from collections import deque
 from contextlib import suppress
 from http.server import BaseHTTPRequestHandler
 import json
@@ -31,6 +32,9 @@ MESH_FILES = {"check": [], "stl": ["mesh.stl"], "3mf": ["mesh.3mf"], "bundle": [
 active = None
 lock = threading.Lock()
 current = None
+# /cancel and /run arrive on different connections. A cancellation can reach
+# the worker before the input job has acquired the lock and installed its event.
+cancelled_jobs = deque(maxlen=32)
 
 
 def identifier(s):
@@ -77,6 +81,11 @@ class Application:
 
     def run(self, data, folder, cancelled):
         self.last = time.monotonic()
+        if data["action"] == "observe":
+            return self.display.observe()
+        if data["action"] == "act":
+            self.display.act(data["inputEvent"], cancelled)
+            return {}
         if data["action"] == 'release':
             self.display.release()
             return {}
@@ -154,9 +163,10 @@ def submit(data):
     engine, action = data["engine"], data["action"]
     if action == "manufacture" and data.get("target") not in MESH_FILES:
         raise ValueError("Choose a manufacturing output")
-    if engine in APPS and APPS[engine]["kind"] == "file" and action not in ("open", "close", "ping", "release", "quit", "export"):
+    desktop = ("open", "close", "ping", "release", "quit", "export", "observe", "act")
+    if engine in APPS and APPS[engine]["kind"] == "file" and action not in desktop:
         raise ValueError("Unsupported file application operation")
-    if engine not in APPS or action not in ("build", "edit", "import", "verify", "render", "manufacture", "open", "status", "checkpoint", "close", "ping", "release", "quit", "export"):
+    if engine not in APPS or action not in (*desktop, "build", "edit", "import", "verify", "render", "manufacture", "status", "checkpoint"):
         raise ValueError("Unsupported engine operation")
     folder = SHARED / identifier(data["job"])
     session = identifier(data["session"]) if data.get("session") else None
@@ -185,9 +195,12 @@ def submit(data):
         cancel = threading.Event()
         current = (data["job"], cancel)
         try:
+            if action == "act" and data["job"] in cancelled_jobs:
+                raise InterruptedError("Application input interrupted")
             return application.run(data, folder, cancel)
         except Exception as error:
-            if session and (action == 'open' or isinstance(error, (InterruptedError, TimeoutError))):
+            # Interrupting GUI input hands the same live document to the user.
+            if session and (action == 'open' or action != 'act' and isinstance(error, (InterruptedError, TimeoutError))):
                 application.close()
                 active = None
             raise
@@ -208,8 +221,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Invalid request length")
             data = json.loads(self.rfile.read(size))
             if self.path == "/cancel":
+                job = identifier(data["job"])
+                cancelled_jobs.append(job)
                 pending = current
-                if pending and identifier(data["job"]) == pending[0]:
+                if pending and job == pending[0]:
                     pending[1].set()
                 result = {}
             elif self.path == "/run":
@@ -223,7 +238,8 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as error:
             # Native stderr can contain project data. Return a bounded error
             # to the caller and keep file details out of the container logs.
-            print("Application request failed:", type(error).__name__, file=sys.stderr)
+            if not isinstance(error, InterruptedError):
+                print("Application request failed:", type(error).__name__, file=sys.stderr)
             self.send_response(400)
             body = json.dumps({"error": str(error)[:500]}).encode()
         self.send_header("Content-Type", "application/json")

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { appDefinition } from '../contract/desktop-app.js'
+import { appDefinition, appInput } from '../contract/desktop-app.js'
 import { motionSession } from './motion-tools.js'
 
 export const desktopSession = motionSession
@@ -14,6 +14,14 @@ export const desktopTools = {
       unit: z.enum(['mm', 'm', 'cm', 'in']).optional() }),
   },
   status: { description: 'Inspect this session’s active stream and control state.', schema: z.strictObject({}) },
+  observe: {
+    description: 'See the current streamed app and its dialogs. Returns a screenshot and epoch. Read-only, including during user takeover.',
+    schema: z.strictObject({ id: z.uuid() }),
+  },
+  act: {
+    description: 'Send one GUI action to this streamed app. Use the epoch from observe. Coordinates are absolute screenshot pixels. For Ctrl+S use key s and modifiers ["ctrl"]. Stop on user takeover. Never retry stale input or switch to Computer Use.',
+    schema: z.strictObject({ id: z.uuid(), expectedEpoch: z.int().positive(), action: appInput }),
+  },
   close: { description: 'Close this session’s stream if idle. Cannot override human control or discard work.',
     schema: z.strictObject({ id: z.uuid() }) },
 }

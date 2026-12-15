@@ -15,8 +15,16 @@ export class DesktopTools {
         return { apps: await this.service.catalog() }
       case 'status': {
         desktopTools.status.schema.parse(raw)
-        const current = this.service.active
-        return { active: current?.scope === scope ? state(current) : null }
+        return await this.service.observe(() => {
+          const current = this.service.active
+          if (current?.scope !== scope) return { active: null }
+          return { active: { ...state(current), takeoverEpoch: current.observedEpoch !== current.epoch ? current.takeoverEpoch : undefined } }
+        })
+      }
+      case 'observe': return await this.service.interact(desktopTools.observe.schema.parse(raw).id, scope)
+      case 'act': {
+        const input = desktopTools.act.schema.parse(raw)
+        return await this.service.interact(input.id, scope, input)
       }
       case 'close': return await this.service.closeForAgent(desktopTools.close.schema.parse(raw).id, scope)
       case 'open': {

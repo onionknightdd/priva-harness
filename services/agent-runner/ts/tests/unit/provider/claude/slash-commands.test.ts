@@ -1,3 +1,4 @@
+import { enabledPluginMcpServers } from '../../../../src/core/plugin/plugin-mcp.js'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -79,7 +80,7 @@ describe('Claude slash command catalog', () => {
     const spec = testRunSpec({ cwd: '/work/repo' })
     const options = await resolveClaudeListingQueryOptions(spec)
     expect(options.persistSession).toBe(false)
-    expect(options.settings).toEqual(await resolveClaudeQuerySettings(spec))
+    expect(options.settings).toEqual(await resolveClaudeQuerySettings(spec, enabledPluginMcpServers([])))
 
     const listed = await listClaudeSlashCommands({
       spec,

@@ -1,8 +1,12 @@
 """One private X display per interactive application, including dependent windows."""
+import base64
+import json
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
+import tempfile
 import time
 
 
@@ -75,8 +79,101 @@ class Display:
     def request_close(self):
         self.run("wmctrl", "-i", "-c", self.window_id)
 
-    def release(self):
-        self.run("xdotool", "keyup", "Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R",
+    def observe(self):
+        # Sky writes one JPEG under TMPDIR. Keep it outside the application's
+        # writable HOME and remove it even if the client leaves during capture.
+        with tempfile.TemporaryDirectory(prefix="app-frame-") as folder:
+            result = subprocess.run(["/usr/local/bin/cua-sky", "get_screenshot"], input=b"{}",
+                                    cwd=folder, env={**self.env, "TMPDIR": folder},
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=3, check=True)
+            frame, = json.loads(result.stdout)
+            path = Path(frame["filepath"])
+            if path.parent != Path(folder) or path.is_symlink() or path.stat().st_size > 2_250_000:
+                raise ValueError("Unexpected application screenshot")
+            image = base64.b64encode(path.read_bytes()).decode("ascii")
+        focused = self.run("xdotool", "getactivewindow", check=False).strip()
+        return dict(width=1280, height=800, dialog=bool(focused and int(focused) != int(self.window_id, 16)), image=image)
+
+    def _send(self, cancelled, command, **args):
+        if cancelled.is_set():
+            raise InterruptedError("Application input interrupted")
+        # A short-lived Sky helper owns just this action. Never let the
+        # caller select a CLI command, a display, a process or a window.
+        process = subprocess.Popen(["/usr/local/bin/cua-sky", "--timeout-ms", "3000", command],
+                                   cwd=self.home, env=self.env, start_new_session=True, stdin=subprocess.PIPE,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        payload = json.dumps(args).encode()
+        try:
+            end = time.monotonic() + 4
+            while True:
+                if cancelled.is_set():
+                    raise InterruptedError("Application input interrupted")
+                try:
+                    process.communicate(payload, timeout=.025)
+                    break
+                except subprocess.TimeoutExpired:
+                    if time.monotonic() >= end:
+                        raise TimeoutError("Application input timed out")
+                    payload = None
+            if process.returncode:
+                raise ValueError("Sky could not perform the action. Observe the app and check the focused window.")
+        finally:
+            if process.poll() is None:
+                stop(process)
+            if process.stdin:
+                process.stdin.close()
+
+    def act(self, event, cancelled):
+        kind = event["type"]
+        modifiers = event.get("modifiers", [])
+        if len(modifiers) > 4 or any(key not in ("ctrl", "shift", "alt", "super") for key in modifiers):
+            raise ValueError("Invalid modifiers")
+        chord = {"key": "+".join(modifiers)} if modifiers else {}
+        button = event.get("button", "left")
+        if button not in ("left", "middle", "right"):
+            raise ValueError("Invalid mouse button")
+        if kind == "key" and not re.fullmatch(r"[A-Za-z0-9_]{1,16}", event["key"]):
+            raise ValueError("Invalid key name")
+        try:
+            if kind == "type":
+                self._send(cancelled, "type_text", text=event["text"])
+            elif kind == "key":
+                self._send(cancelled, "press_key", key="+".join([*modifiers, event["key"]]))
+            elif kind == "move":
+                self._send(cancelled, "move", **point(event))
+            elif kind == "click":
+                self._send(cancelled, "click", **point(event), **chord, mouse_button=button, click_count=event.get("count", 1))
+            elif kind == "scroll":
+                self._send(cancelled, "scroll", **point(event), direction=event["direction"], pixels=event["steps"] * 100)
+            elif kind == "drag":
+                start, end = point(event), point(event["to"])
+                path = [{k: v + (end[k] - v) * i // 12 for k, v in start.items()} for i in range(13)]
+                if button == "left":
+                    self._send(cancelled, "drag", **chord, path=path)
+                else:
+                    # Sky only drags with the left button. CAD orbit and pan
+                    # need middle/right drag on this same private X display.
+                    self._send(cancelled, "move", **start)
+                    if modifiers:
+                        self.run("xdotool", "keydown", *modifiers)
+                    self.run("xdotool", "mousedown", "2" if button == "middle" else "3")
+                    for item in path[1:]:
+                        if cancelled.wait(.012):
+                            raise InterruptedError("Application input interrupted")
+                        self.run("xdotool", "mousemove", str(item["x"]), str(item["y"]))
+            else:
+                raise ValueError("Invalid input action")
+        except (InterruptedError, TimeoutError, ValueError, subprocess.SubprocessError):
+            # Sky may have stopped between press and release. Do this before
+            # acknowledging cancellation, while the user still has no input ticket.
+            keys = [event["key"]] if kind == "key" else ["v"] if kind == "type" else []
+            self.release(*keys)
+            raise
+        if kind == "drag" and button != "left":
+            self.release()
+
+    def release(self, *keys):
+        self.run("xdotool", "keyup", *keys, "Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R",
                  "Super_L", "Super_R", "mouseup", "1", "mouseup", "2", "mouseup", "3")
 
     def alive(self):
@@ -91,6 +188,13 @@ class Display:
             (self.share / name).unlink(missing_ok=True)
         if self.share.exists():
             self.share.rmdir()
+
+
+def point(target):
+    x, y = target["x"], target["y"]
+    if type(x) is not int or type(y) is not int or not (0 <= x < 1280 and 0 <= y < 800):
+        raise ValueError("Expected screen coordinates")
+    return dict(x=x, y=y)
 
 
 def environment(home):

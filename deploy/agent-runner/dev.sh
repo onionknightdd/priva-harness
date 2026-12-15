@@ -20,6 +20,7 @@ case "${1:-help}" in
       --tag "$IMAGE" "$RUNNER"
     docker build --platform "linux/$arch" \
       --build-arg "DEBIAN_MIRROR=${DEBIAN_MIRROR:-https://deb.debian.org}" \
+      --build-arg "RUNNER_IMAGE=$IMAGE" \
       --tag "$DESKTOP_APP_IMAGE" "$ROOT/services/desktop-app-worker"
     ;;
   deploy)

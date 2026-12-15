@@ -25,6 +25,8 @@ const mcpServerSchema = z.strictObject({
   hiddenTools: z.array(toolName).default([]),
   /** Tool the host calls when a turn or subagent stops. Always hidden from the model. */
   turnEndTool: toolName.optional(),
+  /** Host-only context hook for the next model call. */
+  contextTool: toolName.optional(),
 }).refine((server) => (server.command === undefined) !== (server.runnerModule === undefined), 'Declare exactly one of command and runnerModule')
 const mcpManifestSchema = z.record(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u), mcpServerSchema)
 

@@ -1,9 +1,11 @@
 ---
 name: computer-use
-description: Read and operate desktop applications on the computer this session runs on, through the cua_repl tool. Use it when a task needs a real application window and no dedicated tool, API or command line covers it.
+description: Use cua_repl for the full desktop, existing desktop windows, browser sessions, system settings or cross-app tasks. For a streamed app use streaming-apps.
 ---
 
 # Computer Use
+
+For a request about the current streamed app or its dialogs, use streaming_apps_status, streaming_apps_observe and streaming_apps_act in that session. Do not launch a duplicate or bypass user takeover. For a new, supported single-app GUI task prefer streaming-apps unless the user requested the desktop or an existing desktop instance.
 
 `cua_repl` controls the desktop of the computer running this session. In a hosted workspace that is the workspace's own desktop, the one shown in its Computer view. On a personal computer it is the user's own desktop and applications.
 

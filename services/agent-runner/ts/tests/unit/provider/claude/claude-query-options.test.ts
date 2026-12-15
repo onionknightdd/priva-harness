@@ -1,3 +1,4 @@
+import { enabledPluginMcpServers } from '../../../../src/core/plugin/plugin-mcp.js'
 import { resolveBuiltinPlugins } from '../../../../src/core/plugin/builtin-plugins.js'
 import { PLATFORM_INSTRUCTIONS } from '../../../../src/harness/prompt/platform-instructions.js'
 import { CLAUDE_DISALLOWED_TOOLS } from '../../../../src/provider/claude/claude-tool-policy.js'
@@ -22,7 +23,7 @@ const spec = {
 
 describe('resolveClaudeQuerySettings', () => {
   it('puts the profile overlay on flag-tier settings.env', async () => {
-    expect((await resolveClaudeQuerySettings(spec)).env).toEqual({
+    expect((await resolveClaudeQuerySettings(spec, enabledPluginMcpServers([]))).env).toEqual({
       ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic',
       ANTHROPIC_API_KEY: 'secret',
       ANTHROPIC_AUTH_TOKEN: 'secret',
@@ -69,7 +70,7 @@ describe('resolveClaudeQueryOptions', () => {
     expect(options.model).toBe('deepseek-v4-flash')
     expect(options.agentProgressSummaries).toBe(true)
     expect(options.allowDangerouslySkipPermissions).toBe(true)
-    expect(options.disallowedTools).toEqual([...CLAUDE_DISALLOWED_TOOLS])
+    expect(options.disallowedTools).toEqual([...CLAUDE_DISALLOWED_TOOLS, 'mcp__streaming_apps__streaming_apps_context'])
     expect(options.disallowedTools).toContain('DesignSync')
     expect(options.disallowedTools).toContain('SendFeedback')
     expect(options.disallowedTools).not.toContain('CronCreate')
@@ -99,7 +100,7 @@ describe('resolveClaudeQueryOptions', () => {
     expect(options.env?.['ANTHROPIC_AUTH_TOKEN']).toBe('secret')
     expect(options.env?.['ANTHROPIC_MODEL']).toBe('deepseek-v4-flash')
     expect(options.env?.['CLAUDE_CODE_HARBOR_KITE']).toBe('1')
-    expect(options.settings).toEqual(await resolveClaudeQuerySettings(spec))
+    expect(options.settings).toEqual(await resolveClaudeQuerySettings(spec, enabledPluginMcpServers([])))
     expect(options.settings).toMatchObject({
       enableAllProjectMcpServers: true,
       env: {
@@ -180,7 +181,7 @@ describe('resolveClaudeQueryOptions', () => {
         ...spec,
         baseUrl: '  ',
         authToken: '',
-      }),
+      }, enabledPluginMcpServers([])),
     )
 
     const forked = await resolveClaudeQueryOptions(
@@ -260,7 +261,7 @@ it('replaces the Code prompt and excludes only the approved extra tools in Agent
   const code = await resolveClaudeQueryOptions(spec)
   expect(agent.systemPrompt).toBe(PLATFORM_INSTRUCTIONS)
   expect(code.systemPrompt).toEqual({ type: 'preset', preset: 'claude_code', append: PLATFORM_INSTRUCTIONS })
-  expect(agent.disallowedTools).toEqual([...CLAUDE_DISALLOWED_TOOLS, 'EnterPlanMode', 'ExitPlanMode', 'EnterWorktree', 'ExitWorktree', 'ReportFindings'])
-  expect(code.disallowedTools).toEqual([...CLAUDE_DISALLOWED_TOOLS])
+  expect(agent.disallowedTools).toEqual([...CLAUDE_DISALLOWED_TOOLS, 'EnterPlanMode', 'ExitPlanMode', 'EnterWorktree', 'ExitWorktree', 'ReportFindings', 'mcp__streaming_apps__streaming_apps_context'])
+  expect(code.disallowedTools).toEqual([...CLAUDE_DISALLOWED_TOOLS, 'mcp__streaming_apps__streaming_apps_context'])
   expect(agent.permissionMode).toBe(code.permissionMode)
 })

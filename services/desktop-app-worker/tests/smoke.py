@@ -1,5 +1,7 @@
 """Exercise the actual worker as the Runner uid inside an isolated Linux container."""
 from contextlib import ExitStack
+from concurrent.futures import ThreadPoolExecutor
+import base64
 from http.client import HTTPConnection
 import json
 import os
@@ -8,6 +10,7 @@ import shutil
 import socket
 import struct
 import tempfile
+import time
 import uuid
 from xml.etree import ElementTree
 import zipfile
@@ -22,14 +25,14 @@ def uid():
     return str(uuid.uuid4())
 
 
-def post(path, data):
+def post(path, data, expected=200):
     conn = HTTPConnection("localhost", timeout=100)
     conn.sock = socket.socket(socket.AF_UNIX)
     conn.sock.connect(str(ROOT / "worker.sock"))
     conn.request("POST", path, json.dumps(data))
     response = conn.getresponse()
     result = json.load(response)
-    assert response.status == 200, result
+    assert response.status == expected, result
     return result
 
 
@@ -85,6 +88,8 @@ def exercise(engine, files):
     session = uid()
     _, live = run("open", folder, session=session)
     try:
+        assert run("observe", session=session)[1]["image"].startswith("/9j/")
+        run("act", session=session, inputEvent=dict(type="move", x=480, y=350))
         for channel in ("preview", "watch", "input"):
             with socket.socket(socket.AF_UNIX) as connection:
                 connection.settimeout(8)
@@ -142,12 +147,38 @@ def test_editor():
         def editor(action, **extra):
             return post("/run", dict(engine="mousepad", action=action, job=directory.name, session=session, **extra))
 
-        editor("open", input="txt")
+        opened = editor("open", input="txt")
         for channel in ("preview", "watch", "input"):
             with socket.socket(socket.AF_UNIX) as stream:
                 stream.settimeout(8)
                 stream.connect(str(ROOT / session / channel))
                 assert stream.recv(12).startswith(b"RFB ")
+        frame = editor("observe")
+        assert (frame["width"], frame["height"]) == (1280, 800)
+        assert base64.b64decode(frame["image"]).startswith(b"\xff\xd8\xff")
+        cancelled = uid()
+        post("/cancel", dict(job=cancelled))
+        result = post("/run", dict(engine="mousepad", action="act", job=cancelled, session=session,
+                                   inputEvent=dict(type="type", text="stale")), 400)
+        assert "interrupted" in result["error"]
+
+        # Revoke a drag while the helper is running. This must leave the
+        # working copy and display alive and accept subsequent keyboard input.
+        job = uid()
+        with ThreadPoolExecutor(1) as pool:
+            drag = dict(type="drag", x=10, y=150, to=dict(x=900, y=650), modifiers=["shift"])
+            running = pool.submit(post, "/run", dict(engine="mousepad", action="act", job=job,
+                                                      session=session, inputEvent=drag), 400)
+            time.sleep(.07)
+            post("/cancel", dict(job=job))
+            assert "interrupted" in running.result()["error"]
+        assert editor("ping")["pid"] == opened["pid"]
+        editor("act", inputEvent=dict(type="click", x=150, y=155))
+        editor("act", inputEvent=dict(type="key", modifiers=["ctrl"], key="a"))
+        text = "Streaming Apps\n用户接管后交还".encode()
+        editor("act", inputEvent=dict(type="type", text=text.decode()))
+        editor("act", inputEvent=dict(type="key", modifiers=["ctrl"], key="s"))
+        time.sleep(.3)
         editor("release")
         editor("export")
         assert (directory / "saved").read_bytes() == text

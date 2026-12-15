@@ -33,7 +33,7 @@ describe('claudeTerminalLaunch', () => {
     expect(launch.args).toEqual(expect.arrayContaining([
       '--model', 'deepseek-v4-flash',
       '--permission-mode', 'bypassPermissions',
-      '--disallowedTools', CLAUDE_DISALLOWED_TOOLS.join(','),
+      '--disallowedTools', [...CLAUDE_DISALLOWED_TOOLS, 'mcp__streaming_apps__streaming_apps_context'].join(','),
       '--effort', 'high',
     ]))
     expect(launch.args.join(' ')).not.toContain('secret')
@@ -55,6 +55,10 @@ describe('claudeTerminalLaunch', () => {
     const settings = JSON.parse(await readFile(settingsPath ?? '', 'utf8')) as Record<string, unknown>
     expect(settings).toMatchObject({
       enableAllProjectMcpServers: true,
+      hooks: {
+        PostToolBatch: [{ hooks: [{ type: 'mcp_tool', server: 'streaming_apps', tool: 'streaming_apps_context' }] }],
+        UserPromptSubmit: [{ hooks: [{ type: 'mcp_tool', server: 'streaming_apps', tool: 'streaming_apps_context' }] }],
+      },
       skipDangerousModePermissionPrompt: true,
       env: { ANTHROPIC_AUTH_TOKEN: 'secret', ANTHROPIC_MODEL: 'deepseek-v4-flash',
         ANTHROPIC_DEFAULT_OPUS_MODEL: 'deepseek-v4-flash', ANTHROPIC_DEFAULT_SONNET_MODEL: 'deepseek-v4-flash',
