@@ -1,11 +1,12 @@
 "use client"
 
 import * as React from "react"
-import { CheckIcon, CopyIcon, MoreHorizontalIcon } from "lucide-react"
+import { CheckIcon, CopyIcon, MoreHorizontalIcon, SquareMenuIcon } from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
 import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/button"
+import { PopoverTrigger } from "@/components/ui/popover"
 import { useSidebar } from "@/components/ui/sidebar"
 import {
   DropdownMenu,
@@ -26,6 +27,7 @@ import {
   useActiveSession,
   useSessionList,
 } from "@/features/chat-session"
+import { useSessionView } from "../session-view-context"
 import { SessionViewToggle } from "./session-view-toggle"
 import { sessionDisplayTitle } from "@/features/sidebar/content/session-projects"
 import { writeClipboardText } from "@/lib/clipboard"
@@ -152,6 +154,9 @@ export function AgentChatHeader() {
     viewToggleMotion,
     workspaceDocked ? "mr-0" : VIEW_TOGGLE_CLOSED_OFFSET
   )
+  const { details } = useSessionView()
+  const { setLayout } = details
+  const headerRef = React.useRef<HTMLDivElement>(null)
   const shouldReduceMotion = Boolean(useReducedMotion())
   const { activeSession } = useActiveSession()
   const { rename } = useSessionList()
@@ -159,6 +164,21 @@ export function AgentChatHeader() {
   const title = activeSession
     ? sessionDisplayTitle(activeSession, untitled)
     : ""
+  React.useLayoutEffect(() => {
+    const header = headerRef.current
+    if (!header) return
+    const measure = () => {
+      const narrow = header.clientWidth < 260
+      // 4rem rail + 48rem conversation + 2rem gap + 17.5rem card + 1rem inset.
+      const width = header.closest("header")?.clientWidth ?? header.clientWidth
+      const fits = width >= 72.5 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
+      setLayout(isMobile || narrow ? "sheet" : !workspaceDocked && fits ? "inline" : "popover")
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(header)
+    return () => observer.disconnect()
+  }, [activeSession?.sessionId, isMobile, workspaceDocked, setLayout])
   const [editing, setEditing] = React.useState(false)
   const [draft, setDraft] = React.useState(title)
   const [displayTitle, setDisplayTitle] = React.useState(title)
@@ -236,8 +256,17 @@ export function AgentChatHeader() {
     )
   }
 
+  const label = t("agentMessage.details.title")
+  const toggle = (
+    <Button type="button" variant="ghost" size="icon-sm" aria-label={label}
+      aria-expanded={details.open}
+      className="h-[26px] w-7 rounded-md aria-expanded:bg-tabs-background"
+      onClick={details.mode === "inline" ? () => details.setOpen(!details.open) : undefined}>
+      <SquareMenuIcon aria-hidden="true" />
+    </Button>
+  )
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-2">
+    <div ref={headerRef} className="flex min-w-0 flex-1 items-center gap-2">
       {editing && activeSession ? (
         <motion.div
           className="grid w-fit max-w-full min-w-0 items-center"
@@ -278,13 +307,13 @@ export function AgentChatHeader() {
           />
         </motion.div>
       ) : (
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-1.5">
           <TooltipHint content={title}>
             <h1
               ref={titleRef}
               aria-label={title}
               className={cn(
-                "relative w-fit max-w-[160px] shrink-0 whitespace-nowrap text-sm font-medium",
+                "relative w-fit max-w-[160px] min-w-0 truncate text-sm font-medium",
                 activeSession && "cursor-text"
               )}
               onDoubleClick={() => {
@@ -324,6 +353,11 @@ export function AgentChatHeader() {
               <MoreHorizontalIcon className="size-3.5" aria-hidden="true" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" side="bottom" className="w-fit">
+              {details.mode === "sheet" && (
+                <DropdownMenuItem onClick={() => details.setOpen(true)}>
+                  <SquareMenuIcon /> {label}
+                </DropdownMenuItem>
+              )}
               {isMobile ? (
                 <>
                   <SessionIdCopyMenuItem sessionId={activeSession.sessionId} />
@@ -335,7 +369,14 @@ export function AgentChatHeader() {
           </DropdownMenu>
         </div>
       ) : null}
-      <SessionViewToggle className={viewToggleClassName} />
+      <div className={cn("flex shrink-0 items-center gap-2", viewToggleClassName)}>
+        {details.mode !== "sheet" && (
+          <TooltipHint content={label}>
+            {details.mode === "inline" ? toggle : <PopoverTrigger handle={details.handle} render={toggle} />}
+          </TooltipHint>
+        )}
+        <SessionViewToggle />
+      </div>
     </div>
   )
 }

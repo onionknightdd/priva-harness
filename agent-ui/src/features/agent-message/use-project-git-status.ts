@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 
-import { dispatchGitUpdated, GIT_UPDATED_EVENT, type GitUpdatedDetail } from "@/lib/api/git-repository"
+import { dispatchGitUpdated, GIT_UPDATED_EVENT, readGitSummary, type GitSummary, type GitUpdatedDetail } from "@/lib/api/git-repository"
 import { readGitStatus, type GitStatus } from "@/lib/api/git-status"
 
 export type ProjectGitStatusOptions = {
@@ -8,15 +8,17 @@ export type ProjectGitStatusOptions = {
   sessionId: string | null
   isStreaming: boolean
   enabled?: boolean
+  summary?: boolean
 }
 
 type State = {
   cwd: string
-  status: GitStatus | null
+  sessionId: string | null
+  status: GitStatus | GitSummary | null
   error: string | null
 }
 
-export function useProjectGitStatus({ cwd, sessionId, isStreaming, enabled = true }: ProjectGitStatusOptions) {
+export function useProjectGitStatus({ cwd, sessionId, isStreaming, enabled = true, summary = false }: ProjectGitStatusOptions) {
   const [state, setState] = useState<State | null>(null)
   const [revision, setRevision] = useState(0)
   const rootRef = useRef<{ cwd: string; root: string | null } | null>(null)
@@ -27,19 +29,20 @@ export function useProjectGitStatus({ cwd, sessionId, isStreaming, enabled = tru
     if (!enabled || !cwd) return
     let controller: AbortController | undefined
     const refresh = () => {
-      if (document.visibilityState === "hidden") return
       controller?.abort()
+      if (document.visibilityState === "hidden") return
       const request = new AbortController()
       controller = request
-      void readGitStatus(cwd, request.signal).then(
+      const read = summary ? readGitSummary : readGitStatus
+      void read(cwd, request.signal).then(
         (status) => {
           if (!request.signal.aborted) {
             rootRef.current = { cwd, root: status.root }
-            setState({ cwd, status, error: null })
+            setState({ cwd, sessionId, status, error: null })
           }
         },
         (error: unknown) => {
-          if (!request.signal.aborted) setState({ cwd, status: null, error: error instanceof Error ? error.message : String(error) })
+          if (!request.signal.aborted) setState({ cwd, sessionId, status: null, error: error instanceof Error ? error.message : String(error) })
         }
       )
     }
@@ -58,7 +61,7 @@ export function useProjectGitStatus({ cwd, sessionId, isStreaming, enabled = tru
       window.removeEventListener(GIT_UPDATED_EVENT, gitUpdated)
       document.removeEventListener("visibilitychange", refresh)
     }
-  }, [cwd, sessionId, isStreaming, enabled, revision])
+  }, [cwd, sessionId, isStreaming, enabled, revision, summary])
 
   useEffect(() => {
     const previous = previousScopeRef.current
@@ -76,9 +79,10 @@ export function useProjectGitStatus({ cwd, sessionId, isStreaming, enabled = tru
   }, [cwd, sessionId, isStreaming, enabled])
 
   // Do not show the previous project's branch while the next request loads.
-  const current = state?.cwd === cwd ? state : null
+  const current = enabled && state?.cwd === cwd && state.sessionId === sessionId ? state : null
   return {
     status: current?.status ?? null,
+    summary: summary && current?.status && "files" in current.status ? current.status : null,
     error: current?.error ?? null,
     retry: () => setRevision((value) => value + 1),
   }

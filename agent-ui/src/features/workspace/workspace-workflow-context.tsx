@@ -27,18 +27,19 @@ export function WorkspaceWorkflowProvider({ children }: { children: ReactNode })
     if (isMobile) setOpenMobile(true)
     else setOpen(true)
   }, [isMobile, setOpen, setOpenMobile, setActiveTabId])
+  const openTasks = useCallback(() => {
+    setTarget(null)
+    setAgentTarget(null)
+    setActiveTabId("tasks")
+    if (isMobile) setOpenMobile(true)
+    else setOpen(true)
+  }, [isMobile, setOpen, setOpenMobile, setActiveTabId])
   const openTask = useCallback((task: BackgroundTask, notificationId?: string) => {
     const catalog = agentCatalog.current
     const agent = catalog?.agents.find((item) => item.id === task.toolUseId || item.backgroundTask?.taskId === task.taskId)
     if (catalog && agent) openAgent(catalog.sourceKey, catalog.agents, agent.id, { tab: "result", notificationId })
-    else {
-      setTarget(null)
-      setAgentTarget(null)
-      setActiveTabId("tasks")
-      if (isMobile) setOpenMobile(true)
-      else setOpen(true)
-    }
-  }, [openAgent, isMobile, setOpen, setOpenMobile, setActiveTabId])
+    else openTasks()
+  }, [openAgent, openTasks])
   const syncAgents = useCallback((sourceKey: string, agents: AgentToolView[]) => {
     agentCatalog.current = { sourceKey, agents }
     setAgentTarget((current) => !current || current.sourceKey !== sourceKey ? null : { ...current, agents })
@@ -51,6 +52,6 @@ export function WorkspaceWorkflowProvider({ children }: { children: ReactNode })
       return workflow && workflow !== current.workflow ? { ...current, workflow } : current
     })
   }, [])
-  const value = useMemo(() => ({ target, agentTarget, openAgent, openTask, syncAgents, openWorkflow, syncWorkflows }), [target, agentTarget, openAgent, openTask, syncAgents, openWorkflow, syncWorkflows])
+  const value = useMemo(() => ({ target, agentTarget, openAgent, openTask, openTasks, syncAgents, openWorkflow, syncWorkflows }), [target, agentTarget, openAgent, openTask, openTasks, syncAgents, openWorkflow, syncWorkflows])
   return <WorkflowContext.Provider value={value}>{children}</WorkflowContext.Provider>
 }

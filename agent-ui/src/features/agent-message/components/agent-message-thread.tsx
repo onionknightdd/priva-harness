@@ -33,7 +33,7 @@ import { TickingNowProvider, useTickingNow } from "@/lib/relative-time"
 import { cn } from "@/lib/utils"
 
 import type { AgentThreadMessage } from "../agent-message-data"
-import { AGENT_CHAT_HEADER_HEIGHT } from "../agent-chat-layout"
+import { AGENT_CHAT_HEADER_HEIGHT, agentColumnClassName } from "../agent-chat-layout"
 import {
   captureExpandTrigger,
   isExpandScrollLocked,
@@ -64,6 +64,7 @@ import { MessageSelectionActions } from "./message-selection-actions"
 import { StickyFreeze } from "./sticky-freeze"
 import { ThreadGlass } from "./thread-glass"
 import { TaskPlanPopover } from "./task-plan-popover"
+import type { TaskPlan } from "../task-plan"
 import { WorkingStatusLine } from "./working-status-line"
 
 const MotionScrollerViewport = motion.create(MessageScrollerViewport)
@@ -75,9 +76,11 @@ const FILE_PREFETCH_TIMEOUT_MS = 400
 
 export function AgentMessageThread({
   messages,
+  taskPlan,
   onSelectionAction,
 }: {
   messages: AgentThreadMessage[]
+  taskPlan?: TaskPlan | null
   onSelectionAction?: OnQuoteInChat
 }) {
   const { t } = useTranslation()
@@ -279,10 +282,12 @@ export function AgentMessageThread({
           </LayoutGroup>
         </MotionConfig>
         <KeepExpandAnchor />
-        <div className="pointer-events-none absolute inset-x-0 bottom-2 z-20 flex justify-center">
-          <div className="pointer-events-auto flex items-center gap-2">
-            <TaskPlanPopover messages={messages} />
-            <FollowLatestMessage messages={messages} mounted={!preparing} releaseRef={releaseFollowRef} />
+        <div className="pointer-events-none absolute inset-x-0 bottom-2 z-20 pl-4 pr-5">
+          <div className={`${agentColumnClassName} flex justify-center`}>
+            <div className="pointer-events-auto flex items-center gap-2">
+              <TaskPlanPopover plan={taskPlan ?? null} />
+              <FollowLatestMessage messages={messages} mounted={!preparing} releaseRef={releaseFollowRef} />
+            </div>
           </div>
         </div>
       </MessageScroller>
@@ -301,7 +306,7 @@ export function AgentMessageThread({
 function ThreadMessageColumn({ children }: { children: ReactNode }) {
   return (
     <div className="min-w-0 pl-4 pr-5">
-      <div className="mx-auto w-full max-w-3xl">{children}</div>
+      <div className={agentColumnClassName}>{children}</div>
     </div>
   )
 }

@@ -126,7 +126,7 @@ export function resolveComposerSelection(input: {
   return selectionFromProfile(defaultProfile)
 }
 
-function parseModelReference(
+export function parseModelReference(
   value: string | null | undefined
 ): { profileId: string; modelId: string } | null {
   const reference = value?.trim() ?? ""

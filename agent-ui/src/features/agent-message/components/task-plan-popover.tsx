@@ -14,15 +14,9 @@ import {
 } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 
-import type { AgentThreadMessage } from "../agent-message-data"
-import { foldThreadTaskPlan, type TaskPlan } from "../task-plan"
+import type { TaskPlan } from "../task-plan"
 
-export function TaskPlanPopover({
-  messages,
-}: {
-  messages: readonly AgentThreadMessage[]
-}) {
-  const plan = foldThreadTaskPlan(messages)
+export function TaskPlanPopover({ plan }: { plan: TaskPlan | null }) {
   const shouldReduceMotion = Boolean(useReducedMotion())
 
   return (

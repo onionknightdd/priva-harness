@@ -16,13 +16,13 @@ Object.assign(globalThis, {
 })
 dom.window.matchMedia = (query) => ({ matches: true, media: query, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true, onchange: null })
 const originalFetch = globalThis.fetch
-type Pending = { cwd: string; signal: AbortSignal; resolve: (response: Response) => void }
+type Pending = { path: string; cwd: string; signal: AbortSignal; resolve: (response: Response) => void }
 const requests: Pending[] = []
 globalThis.fetch = async (input, init) => {
   const url = new URL(String(input), "http://localhost")
-  assert.equal(url.pathname, "/api/sandbox/git/status")
+  assert.match(url.pathname, /^\/api\/sandbox\/git\/(status|summary)$/)
   assert.equal(init?.cache, "no-store")
-  return new Promise<Response>((resolve) => requests.push({ cwd: url.searchParams.get("cwd")!, signal: init?.signal as AbortSignal, resolve }))
+  return new Promise<Response>((resolve) => requests.push({ path: url.pathname, cwd: url.searchParams.get("cwd")!, signal: init?.signal as AbortSignal, resolve }))
 }
 after(() => { dom.window.close(); globalThis.fetch = originalFetch })
 
@@ -37,6 +37,11 @@ const { zhCN } = await import("../../../src/i18n/locales/zh-CN.ts")
 await i18n.use(initReactI18next).init({ lng: "en", resources: { en: { translation: en }, "zh-CN": { translation: zhCN } } })
 const { TooltipProvider } = await import("../../../src/components/ui/tooltip.tsx")
 const { SessionGitIndicator } = await import("../../../src/features/agent-message/components/session-git-indicator.tsx")
+const { useProjectGitStatus } = await import("../../../src/features/agent-message/use-project-git-status.ts")
+function Indicator(options: ProjectGitStatusOptions) {
+  const git = useProjectGitStatus(options)
+  return <><SessionGitIndicator {...git} />{git.summary && <output>{git.summary.additions}/{git.summary.deletions}</output>}</>
+}
 const { dispatchGitUpdated, GIT_UPDATED_EVENT } = await import("../../../src/lib/api/git-repository.ts")
 
 const latest = () => requests.at(-1)!
@@ -54,12 +59,37 @@ async function mount(initial: Partial<ProjectGitStatusOptions> = {}) {
   const update = async (next: Partial<ProjectGitStatusOptions>) => {
     options = { ...options, ...next }
     await act(async () => root.render(<React.StrictMode><I18nextProvider i18n={i18n}><MotionConfig reducedMotion="always"><TooltipProvider>
-      <SessionGitIndicator {...options} />
+      <Indicator {...options} />
     </TooltipProvider></MotionConfig></I18nextProvider></React.StrictMode>))
   }
   await update({})
   return { host, update, close: async () => { await act(async () => root.unmount()); host.remove() } }
 }
+
+test("visible session details share one Git request with the branch indicator", async () => {
+  const view = await mount({ sessionId: "one" })
+  try {
+    const branchRequest = latest()
+    assert.equal(branchRequest.path, "/api/sandbox/git/status")
+    const before = requests.length
+    await view.update({ summary: true })
+    assert.equal(branchRequest.signal.aborted, true)
+    assert.equal(requests.length, before + 1)
+    assert.equal(latest().path, "/api/sandbox/git/summary")
+    const data = { ...status(latest().cwd, "main"), files: 3, additions: 128, deletions: 32 }
+    await respond(latest(), data)
+    assert.ok(view.host.querySelector('[aria-label="Git branch: main"]'))
+    assert.equal(view.host.querySelector("output")?.textContent, "128/32")
+    await view.update({ sessionId: "two" })
+    assert.equal(view.host.textContent, "")
+    const pending = latest()
+    await view.update({ summary: false })
+    assert.equal(pending.signal.aborted, true)
+    assert.equal(latest().path, "/api/sandbox/git/status")
+    await respond(pending, data)
+    assert.equal(view.host.querySelector("output"), null)
+  } finally { await view.close() }
+})
 
 test("a draft displays the branch and refreshes after a run, focus, and a session change", async () => {
   const view = await mount()

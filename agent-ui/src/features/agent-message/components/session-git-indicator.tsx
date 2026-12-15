@@ -7,13 +7,12 @@ import { TooltipHint } from "@/components/ui/tooltip"
 import { EASE_OUT } from "@/lib/ease"
 import { focusRing } from "@/lib/surfaces"
 import { cn } from "@/lib/utils"
-import { useProjectGitStatus, type ProjectGitStatusOptions } from "../use-project-git-status"
+import type { useProjectGitStatus } from "../use-project-git-status"
 
-export function SessionGitIndicator(options: ProjectGitStatusOptions) {
-  const { status, error, retry } = useProjectGitStatus(options)
+export function SessionGitIndicator({ status, error, retry }: ReturnType<typeof useProjectGitStatus>) {
   const { t } = useTranslation()
   const reducedMotion = useReducedMotion()
-  const value = status?.branch ?? status?.commit
+  const value = status?.branch ?? (status && "files" in status ? status.commit?.slice(0, 7) : status?.commit)
   if (!error && !value) return null
 
   const detached = !status?.branch

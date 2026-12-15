@@ -20,6 +20,8 @@ type WorkspaceTabContextValue = {
 }
 
 type WorkspaceFilesContextValue = {
+  pendingDirectory: { cwd: string; gitRoot: string | null } | null
+  openDirectoryInWorkspace: (cwd: string, gitRoot?: string) => void
   pendingFilePath: string | null
   pendingPreviewMode: FilePreviewMode | null
   pendingAnnotation: SpatialFileAnnotation | null
@@ -60,6 +62,7 @@ export function WorkspaceFilesProvider({
   const [pendingPreviewMode, setPendingPreviewMode] =
     React.useState<FilePreviewMode | null>(null)
   const [fileOpenNonce, setFileOpenNonce] = React.useState(0)
+  const [pendingDirectory, setPendingDirectory] = React.useState<WorkspaceFilesContextValue["pendingDirectory"]>(null)
   const [pendingAnnotation, setPendingAnnotation] = React.useState<SpatialFileAnnotation | null>(null)
   const composer = React.useRef<((items: readonly FileAnnotationInput[]) => boolean) | null>(null)
   const pendingAnnotations = React.useRef<FileAnnotationInput[]>([])
@@ -111,8 +114,17 @@ export function WorkspaceFilesProvider({
     else setOpen(true)
   }, [isMobile, setOpen, setOpenMobile])
 
+  const openDirectoryInWorkspace = React.useCallback((cwd: string, gitRoot?: string) => {
+    setPendingFilePath(null)
+    setPendingPreviewMode(null)
+    setPendingAnnotation(null)
+    setPendingDirectory({ cwd, gitRoot: gitRoot ?? null })
+    openWorkspaceTab("files")
+  }, [openWorkspaceTab])
+
   const openFileInWorkspace = React.useCallback(
     (path: string, options?: OpenFileInWorkspaceOptions) => {
+      setPendingDirectory(null)
       setPendingFilePath(path)
       setPendingPreviewMode(options?.previewMode ?? null)
       setPendingAnnotation(options?.annotation ?? null)
@@ -129,6 +141,8 @@ export function WorkspaceFilesProvider({
 
   const filesValue = React.useMemo(
     () => ({
+      pendingDirectory,
+      openDirectoryInWorkspace,
       pendingFilePath,
       pendingPreviewMode,
       pendingAnnotation,
@@ -142,7 +156,7 @@ export function WorkspaceFilesProvider({
       registerAttachmentComposer,
       clearPendingAnnotation,
     }),
-    [fileOpenNonce, openFileInWorkspace, pendingFilePath, pendingPreviewMode, pendingAnnotation, insertFileAnnotation, insertFileAnnotations, registerFileAnnotationComposer, canAttachFiles, addAttachmentFiles, registerAttachmentComposer, clearPendingAnnotation]
+    [pendingDirectory, openDirectoryInWorkspace, fileOpenNonce, openFileInWorkspace, pendingFilePath, pendingPreviewMode, pendingAnnotation, insertFileAnnotation, insertFileAnnotations, registerFileAnnotationComposer, canAttachFiles, addAttachmentFiles, registerAttachmentComposer, clearPendingAnnotation]
   )
 
   return (

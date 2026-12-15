@@ -36,6 +36,14 @@ export interface GitRepository {
   readonly branches: GitBranch[]
 }
 
+export interface GitSummary extends Pick<GitRepository, 'cwd' | 'root' | 'branch' | 'commit' | 'upstream' | 'ahead' | 'behind'> {
+  readonly files: number
+  readonly conflicts: number
+  readonly additions: number | null
+  readonly deletions: number | null
+  readonly partial: boolean
+}
+
 export interface GitCommit {
   readonly id: string
   readonly shortId: string

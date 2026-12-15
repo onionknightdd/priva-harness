@@ -7,6 +7,7 @@ export function parseStatus(output: string) {
   let commit: string | null = null
   let ahead = 0
   let behind = 0
+  let upstream: string | null = null
   let hasUpstream = false
   for (let index = 0; index < records.length; index++) {
     const record = records[index]
@@ -15,6 +16,7 @@ export function parseStatus(output: string) {
       const [, key, value, other] = record.split(' ')
       if (key === 'branch.oid' && value !== '(initial)') commit = value ?? null
       if (key === 'branch.head' && value !== '(detached)') branch = value ?? null
+      if (key === 'branch.upstream') upstream = value ?? null
       if (key === 'branch.ab' && value !== '+?') {
         hasUpstream = true
         ahead = Number(value)
@@ -37,7 +39,7 @@ export function parseStatus(output: string) {
       conflicted,
     })
   }
-  return { changes, branch, commit, hasUpstream, ahead, behind }
+  return { changes, branch, commit, hasUpstream, upstream: hasUpstream ? upstream : null, ahead, behind }
 }
 
 export function parseBranches(output: string): GitBranch[] {
@@ -67,7 +69,7 @@ export function parseCommit(output: string): GitCommit | undefined {
   return { ...commitSummary(fields, 0), body: fields[6]?.trimEnd() ?? '' }
 }
 
-export function parseCommitFiles(names: string, numstat: string): GitCommitFile[] {
+export function parseNumstat(numstat: string) {
   const stats = new Map<string, { additions: number | null; deletions: number | null }>()
   const counts = numstat.split('\0')
   for (let i = 0; i < counts.length; i++) {
@@ -81,6 +83,11 @@ export function parseCommitFiles(names: string, numstat: string): GitCommitFile[
     if (!path) { i += 2; path = counts[i] ?? '' }
     stats.set(path, { additions: additions === '-' ? null : Number(additions), deletions: deletions === '-' ? null : Number(deletions) })
   }
+  return stats
+}
+
+export function parseCommitFiles(names: string, numstat: string): GitCommitFile[] {
+  const stats = parseNumstat(numstat)
   const fields = names.split('\0')
   const files: GitCommitFile[] = []
   for (let i = 0; i < fields.length; i++) {

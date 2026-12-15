@@ -17,6 +17,7 @@ type WorkflowContextValue = {
   agentTarget: WorkspaceAgentTarget | null
   openAgent: (sourceKey: string, agents: AgentToolView[], selectedId: string, navigation?: AgentNavigation) => void
   openTask: (task: BackgroundTask, notificationId?: string) => void
+  openTasks: () => void
   syncAgents: (sourceKey: string, agents: AgentToolView[]) => void
   target: (WorkspaceWorkflowTarget & { navigationId: number }) | null
   openWorkflow: (target: WorkspaceWorkflowTarget) => void

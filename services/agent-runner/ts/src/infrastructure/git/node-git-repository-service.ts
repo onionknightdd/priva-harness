@@ -1,11 +1,12 @@
 import { execFile } from 'node:child_process'
+import { constants } from 'node:fs'
 import { lstat, open, realpath, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 
 import type { GitRepositoryService } from '../../core/contract/git-repository-service.js'
-import { GitRepositoryError, type GitAction, type GitChange, type GitCommit, type GitCommitFile, type GitDiff, type GitDiffArea, type GitHistoryOptions, type GitRepository } from '../../core/resource/git-repository.js'
-import { parseBranches, parseCommit, parseCommitFiles, parseHistory, parseStatus } from './git-output.js'
+import { GitRepositoryError, type GitAction, type GitChange, type GitCommit, type GitCommitFile, type GitDiff, type GitDiffArea, type GitHistoryOptions, type GitRepository, type GitSummary } from '../../core/resource/git-repository.js'
+import { parseBranches, parseCommit, parseCommitFiles, parseHistory, parseNumstat, parseStatus } from './git-output.js'
 import { hasErrorCode } from '../../core/util/errors.js'
 
 const execFileAsync = promisify(execFile)
@@ -13,6 +14,8 @@ const CONTENT_LIMIT = 256 * 1024
 const PATCH_LIMIT = 512 * 1024
 const LOG_FORMAT = '--format=%H%x00%h%x00%P%x00%s%x00%an%x00%aI'
 const STATUS = ['status', '--porcelain=v2', '--branch', '-z']
+const WORKTREE_STATUS = [...STATUS, '--ahead-behind', '--untracked-files=all']
+const SUMMARY_UNTRACKED_LIMIT = 128
 const mutationQueues = new Map<string, Promise<void>>()
 interface CommitDetails { commit: GitCommit; files: GitCommitFile[] }
 interface RepositoryContext { cwd: string; root: string; gitDirectory: string; commonDirectory: string }
@@ -32,10 +35,56 @@ export class NodeGitRepositoryService implements GitRepositoryService {
     return this.snapshot(context, signal)
   }
 
+  async summary(requestedCwd: string, signal?: AbortSignal): Promise<GitSummary> {
+    const cwd = await this.resolveDirectory(requestedCwd)
+    const context = await this.context(cwd, signal)
+    if (!context) return { cwd, root: null, branch: null, commit: null, upstream: null, ahead: 0, behind: 0, files: 0, conflicts: 0, additions: null, deletions: null, partial: false }
+    const { root } = context
+    const { branch, commit, upstream: tracking, ahead, behind, changes } = parseStatus(await this.git(root, WORKTREE_STATUS, { signal }))
+    // Status may qualify a remote as remotes/origin/main when a local branch has the same name.
+    const upstream = tracking && /^(heads|remotes|refs)\//u.test(tracking)
+      ? (await this.git(root, ['rev-parse', '--symbolic-full-name', '@{upstream}'], { signal })).trim().replace(/^refs\/(heads|remotes)\//u, '')
+      : tracking
+    const untracked = changes.filter((change) => change.indexStatus === '?')
+    let partial = untracked.length > SUMMARY_UNTRACKED_LIMIT
+    let additions = 0
+    let deletions = 0
+    let hasText = false
+    if (changes.length > untracked.length) {
+      // A single comparison includes the index and working tree without double-counting partial stages.
+      // Ask this repository for its empty tree ID so unborn SHA-256 branches work too.
+      const base = commit ?? (await this.git(root, ['hash-object', '-t', 'tree', '--stdin'], { signal, input: '' })).trim()
+      const stats = parseNumstat(await this.git(root, ['diff', '--no-ext-diff', '--no-textconv', '--find-renames', '--numstat', '-z', base, '--'], { signal }))
+      // A staged edit can be fully undone in the working copy, leaving a known zero net change.
+      if (!stats.size) hasText = true
+      for (const counts of stats.values()) {
+        if (counts.additions === null || counts.deletions === null) continue
+        hasText = true
+        additions += counts.additions
+        deletions += counts.deletions
+      }
+    }
+    // Git omits untracked files from diff. Bound both file count and bytes, as in single-file previews.
+    for (const { path } of untracked.slice(0, SUMMARY_UNTRACKED_LIMIT)) {
+      signal?.throwIfAborted()
+      const content = await this.worktreeContent(context, path)
+      if (content.truncated) partial = true
+      if (content.text === null) continue
+      hasText = true
+      for (const char of content.text) if (char === '\n') additions++
+      if (content.text && !content.text.endsWith('\n')) additions++
+    }
+    return {
+      cwd, root, branch, commit, upstream, ahead, behind, files: changes.length,
+      conflicts: changes.filter((change) => change.conflicted).length,
+      additions: hasText ? additions : null, deletions: hasText ? deletions : null, partial,
+    }
+  }
+
   private async snapshot(context: RepositoryContext, signal?: AbortSignal): Promise<GitRepository> {
     const { root, cwd } = context
     const [status, refs, remotesText] = await Promise.all([
-      this.git(root, [...STATUS, '--ahead-behind', '--untracked-files=all'], { signal }),
+      this.git(root, WORKTREE_STATUS, { signal }),
       this.git(root, ['for-each-ref', '--format=%(refname)%00%(HEAD)%00%(upstream)%00%(symref)%00%(objectname)', 'refs/heads/', 'refs/remotes/'], { signal }),
       this.git(root, ['remote'], { signal }),
     ])
@@ -280,11 +329,12 @@ export class NodeGitRepositoryService implements GitRepositoryService {
       const metadata = await lstat(target)
       if (!metadata.isFile()) return { text: null, binary: true, truncated: false }
       if (metadata.size > CONTENT_LIMIT) return { text: null, binary: false, truncated: true }
-      const file = await open(target, 'r')
+      await this.validatePath(context, path)
+      const file = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW)
       try {
-        const buffer = Buffer.alloc(CONTENT_LIMIT + 1)
+        const buffer = Buffer.alloc(metadata.size + 1)
         const { bytesRead } = await file.read(buffer, 0, buffer.length, 0)
-        return bytesRead > CONTENT_LIMIT ? { text: null, binary: false, truncated: true } : decodeContent(buffer.subarray(0, bytesRead))
+        return bytesRead > metadata.size ? { text: null, binary: false, truncated: true } : decodeContent(buffer.subarray(0, bytesRead))
       } finally { await file.close() }
     } catch (error) {
       if (hasErrorCode(error, 'ENOENT')) return emptyContent()
@@ -371,7 +421,7 @@ export class NodeGitRepositoryService implements GitRepositoryService {
       const execution = execFileAsync('git', ['--literal-pathspecs', '-c', 'core.quotepath=false', '-c', 'color.ui=false', '-c', 'core.pager=cat', '-C', cwd, ...args], {
         env: gitEnvironment(), signal: options.signal, encoding: 'buffer', timeout: options.remote ? 60_000 : 15_000, maxBuffer: options.maxBuffer ?? 4 * 1024 * 1024,
       })
-      if (options.input && execution.child.stdin) {
+      if (options.input !== undefined && execution.child.stdin) {
         execution.child.stdin.on('error', (error) => {
           if (!hasErrorCode(error, 'EPIPE')) execution.child.kill()
         })

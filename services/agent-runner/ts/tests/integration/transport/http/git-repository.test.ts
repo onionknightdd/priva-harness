@@ -50,6 +50,57 @@ describe('Git workspace HTTP API', () => {
   })
   afterEach(async () => { vi.unstubAllEnvs(); await server.close(); await rm(testRoot, { recursive: true, force: true }) })
 
+  it('summarizes net working tree changes without double counting staged edits or renames', async () => {
+    const sha = await commitFile('file.txt', 'a\nb\nc\n')
+    await git(['branch', 'base'])
+    await git(['branch', '--set-upstream-to=base'])
+    await commitFile('old.txt', 'same\n')
+    await git(['mv', 'old.txt', 'renamed\tfile.txt'])
+    await writeFile(join(repository, 'file.txt'), 'staged but replaced\n')
+    await git(['add', 'file.txt'])
+    await writeFile(join(repository, 'file.txt'), 'a\nchanged\nc\n')
+    await mkdir(join(repository, 'src'))
+    await writeFile(join(repository, 'src', 'new.txt'), 'new\r\nno trailing newline')
+    await writeFile(join(repository, 'data.bin'), Buffer.from([1, 0, 10]))
+    const before = await git(['status', '--porcelain'])
+    const response = await read('summary', { cwd: join(repository, 'src') })
+    expect(response.headers['cache-control']).toBe('no-store')
+    expect(response.json()).toMatchObject({ root: repository, branch: 'main', upstream: 'base', ahead: 1, behind: 0,
+      files: 4, conflicts: 0, additions: 3, deletions: 1, partial: false })
+    expect(await git(['status', '--porcelain'])).toBe(before)
+    expect(await git(['rev-parse', 'base'])).toBe(sha)
+  })
+
+  it('counts net zero for undone staged edits and bounds the scan of untracked files', async () => {
+    await commitFile('file.txt', 'original\n')
+    await writeFile(join(repository, 'file.txt'), 'stage me\n')
+    await git(['add', 'file.txt'])
+    await writeFile(join(repository, 'file.txt'), 'original\n')
+    expect((await read('summary')).json()).toMatchObject({ files: 1, additions: 0, deletions: 0, partial: false })
+    await Promise.all(Array.from({ length: 129 }, (_, i) => writeFile(join(repository, `new-${i}.txt`), 'text\n')))
+    expect((await read('summary')).json()).toMatchObject({ files: 130, additions: 128, deletions: 0, partial: true })
+  })
+
+  it('uses an empty tree before the first commit and flags incomplete text totals', async () => {
+    await writeFile(join(repository, 'first'), 'staged')
+    await git(['add', 'first'])
+    await writeFile(join(repository, 'first'), 'one\ntwo\n')
+    await writeFile(join(repository, 'large'), 'x'.repeat(256 * 1024 + 1))
+    await symlink(join(testRoot, 'outside'), join(repository, 'link'))
+    expect((await read('summary')).json()).toMatchObject({ branch: 'main', commit: null, files: 3, additions: 2, deletions: 0, partial: true })
+    expect((await read('summary', { cwd: workspace })).json()).toMatchObject({ root: null, files: 0 })
+    expect((await read('summary', { cwd: testRoot })).statusCode).toBe(403)
+    expect((await server.inject('/api/sandbox/git/summary')).statusCode).toBe(422)
+  })
+
+  it('keeps binary-only counts unknown and reports a clean detached checkout', async () => {
+    const commit = await commitFile()
+    await git(['switch', '--detach'])
+    expect((await read('summary')).json()).toMatchObject({ branch: null, commit, files: 0 })
+    await writeFile(join(repository, 'file.txt'), Buffer.from([0, 10]))
+    expect((await read('summary')).json()).toMatchObject({ files: 1, additions: null, deletions: null, partial: false })
+  })
+
   it('reads an unborn branch, stages literal filenames, unstages, and commits', async () => {
     const name = ':(glob)* weird\tname.txt'
     await writeFile(join(repository, name), 'hello\n')
@@ -206,6 +257,7 @@ describe('Git workspace HTTP API', () => {
     expect(response.statusCode, response.body).toBe(200)
     expect(response.json<{ repository: GitRepository }>().repository).toMatchObject({ branch: 'main', commit: initial, remote: 'origin' })
     expect(response.json<{ repository: GitRepository }>().repository.upstream).toBe('origin/release')
+    expect((await read('summary')).json()).toMatchObject({ upstream: 'origin/release', files: 1, additions: 1, deletions: 1 })
     expect(response.json<{ repository: GitRepository }>().repository.branches.find((branch) => branch.current)?.upstream).toBe('origin/release')
     expect(await git(['config', '--get', 'branch.main.merge'])).toBe('refs/heads/release')
     expect(await git(['rev-parse', '--symbolic-full-name', '@{upstream}'])).toBe('refs/remotes/origin/release')
@@ -378,6 +430,7 @@ describe('Git workspace HTTP API', () => {
     await expect(git(['merge', 'other'])).rejects.toThrow()
     expect((await snapshot()).operation).toBe('merge')
     expect((await snapshot()).changes[0]).toMatchObject({ conflicted: true })
+    expect((await read('summary')).json()).toMatchObject({ files: 1, conflicts: 1 })
     expect((await action({ action: 'commit', message: 'Merge' })).statusCode).toBe(409)
     await writeFile(join(repository, 'file.txt'), 'resolved\n')
     await action({ action: 'stage', paths: ['file.txt'] })

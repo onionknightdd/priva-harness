@@ -1,6 +1,7 @@
 import * as React from "react"
 
 import { getStrictContext } from "@/lib/get-strict-context"
+import { useSessionDetails } from "./use-session-details"
 import {
   initialSessionViewState,
   selectSessionView,
@@ -11,6 +12,7 @@ import {
 } from "./session-view"
 
 type SessionViewContextValue = SessionViewState & {
+  details: ReturnType<typeof useSessionDetails>
   canOpenTerminal: boolean
   setView: (view: SessionView) => void
   preserveViewForSession: (id: string) => void
@@ -25,6 +27,7 @@ export function SessionViewProvider({
   children,
 }: SessionViewIdentity & { children: React.ReactNode }) {
   const [state, setState] = React.useState<SessionViewState>(initialSessionViewState)
+  const details = useSessionDetails(sessionId, state.view)
   const reboundSession = React.useRef<string | null>(null)
   // Derived-from-props reset during render (React's "information from previous
   // renders" pattern) so the view never flashes the stale state for a frame.
@@ -42,8 +45,8 @@ export function SessionViewProvider({
   }, [canOpenTerminal])
   const preserveViewForSession = React.useCallback((id: string) => { reboundSession.current = id }, [])
   const value = React.useMemo<SessionViewContextValue>(
-    () => ({ view: state.view, terminalOpened: state.terminalOpened, canOpenTerminal, setView, preserveViewForSession }),
-    [state.view, state.terminalOpened, canOpenTerminal, setView, preserveViewForSession]
+    () => ({ details, view: state.view, terminalOpened: state.terminalOpened, canOpenTerminal, setView, preserveViewForSession }),
+    [details, state.view, state.terminalOpened, canOpenTerminal, setView, preserveViewForSession]
   )
   return <SessionViewContextProvider value={value}>{children}</SessionViewContextProvider>
 }

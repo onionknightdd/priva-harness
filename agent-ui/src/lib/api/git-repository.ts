@@ -31,6 +31,14 @@ export type GitRepository = {
   branches: GitBranch[]
 }
 
+export type GitSummary = Pick<GitRepository, "cwd" | "root" | "branch" | "commit" | "upstream" | "ahead" | "behind"> & {
+  files: number
+  conflicts: number
+  additions: number | null
+  deletions: number | null
+  partial: boolean
+}
+
 export type GitCommit = {
   id: string
   shortId: string
@@ -109,6 +117,10 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 export function readGitRepository(cwd: string, signal?: AbortSignal) {
   return requestJson<GitRepository>(`${GIT_API_PREFIX}/repository?${new URLSearchParams({ cwd })}`, { signal })
+}
+
+export function readGitSummary(cwd: string, signal: AbortSignal) {
+  return requestJson<GitSummary>(`${GIT_API_PREFIX}/summary?${new URLSearchParams({ cwd })}`, { signal })
 }
 
 export function readGitHistory(cwd: string, options: { scope: GitHistoryScope; search?: string; skip?: number; limit?: number }, signal?: AbortSignal) {

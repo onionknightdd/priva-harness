@@ -3062,8 +3062,8 @@ native selection + source role -> ProseMirror inline atom
 ### Composer 当前 Git 分支
 
 2026-09-22：Composer 下方的工作目录右侧显示当前 Git 分支；detached HEAD 显示短
-commit，未提交的初始仓库仍显示分支，非 Git 工作树不显示。新草稿与已有会话共用
-`GET /api/sandbox/git/status?cwd=...`，不依赖 provider 或历史会话的 `git_branch`。
+commit，未提交的初始仓库仍显示分支，非 Git 工作树不显示。新草稿与收起详情的会话使用
+`GET /api/sandbox/git/status?cwd=...`，展开详情时共用一次 `git/summary` 请求。
 
 ```text
 +------------------------------------------------------+
@@ -3078,7 +3078,7 @@ commit，未提交的初始仓库仍显示分支，非 Git 工作树不显示。
 reduced-motion 下立即更新。读取失败显示可点击的重试状态。
 
 打开会话、切换目录、运行开始 / 结束、窗口重新聚焦和页面恢复可见时刷新；隐藏的
-Chat 视图暂停请求。切目录立即移除旧标签，并取消 / 忽略过期请求；不做持续轮询。
+Chat 视图只在终端弹出详情时请求。切目录立即移除旧标签并取消过期请求，不做持续轮询。
 接口与边界状态见 [当前项目 Git 状态](architecture/project-git-status.md)。
 
 ### Composer @ 文件选择
@@ -3636,6 +3636,44 @@ Diff -> inline or split rows -> measured chunks -> visible chunks + overscan
 
 ```sh
 ./services/agent-runner/ts/node_modules/.bin/tsx --tsconfig agent-ui/tsconfig.app.json --test agent-ui/tests/features/git/*.test.ts agent-ui/tests/features/git/*.test.tsx agent-ui/tests/features/file-browser/*.test.ts agent-ui/tests/features/file-browser/*.test.tsx agent-ui/tests/features/agent-message/session-git-indicator.test.tsx
+```
+
+### 会话详情
+
+2026-12-15 · [会话详情](../agent-ui/src/features/agent-message/components/session-details.tsx)
+使用顶栏 `SquareMenu` 图标。会话获得 ID 后才显示入口。宽屏聊天中，工作区关闭且可用宽度
+达到 72.5rem 时，右上角默认常驻 17.5rem 宽的卡片。按会话记住本次页面内的收起偏好。
+正文、跟随按钮和输入框保持同一中心线，留足右侧空间后保持居中。
+
+```text
+[会话标题] [更多]              [详情] [聊天 | 终端] [工作区]
+                              +------------------------------+
+       消息和输入框           | priva-harness          [文件] |
+            |                 | Claude Agent SDK   Sonnet 4.6 |
+            |                 +------------------------------+
+            |                 | 运行回归测试          2/4 [v] |
+            |                 | 后台任务         1 个运行中 > |
+            |                 +------------------------------+
+            |                 | main -> origin/main      ↑ 2 |
+            |                 | 未提交变更 5 个文件 +128 −32 > |
+                              +------------------------------+
+窄桌面 / 终端 / 已打开工作区 -> 详情 -> Popover
+手机 / 极窄顶栏              -> 更多 -> 会话详情 -> 底部 Sheet
+```
+
+- 文件夹定位到当前工作目录，后台任务打开本会话列表，变更行打开工作区的 Git 变更列表。
+  工作区保留文件标签。切换会话、切换布局或打开工作区入口时关闭临时弹层。
+- 常驻时在卡内展开任务清单，收起后恢复原任务浮钮。任务和 Git 分组按数据显隐。
+  指标使用等宽数字和 `TextCascade`。状态错误可重试，部分统计用星号说明。
+- 文件数和增删行数覆盖整个工作树。统计口径和刷新时机见
+  [Git 状态](architecture/project-git-status.md#会话详情的工作树摘要)，
+  设计依据见 [T3 Code 对照](research/t3code-session-details.md)。
+- 从仓库根目录运行以下回归测试。开发服务器的
+  `/tests/features/project-directory/project-directory-browser.html?zh` 中点击
+  **Run project directory checks**，验证会话绑定、项目目录、分支、文件数和增删行数。
+
+```sh
+./services/agent-runner/ts/node_modules/.bin/tsx --tsconfig agent-ui/tsconfig.app.json --test agent-ui/tests/features/git/*.test.ts agent-ui/tests/features/git/*.test.tsx agent-ui/tests/features/file-browser/*.test.ts agent-ui/tests/features/file-browser/*.test.tsx agent-ui/tests/features/agent-message/session-git-indicator.test.tsx agent-ui/tests/features/agent-message/session-view-context.test.tsx agent-ui/tests/features/agent-message/session-view.test.ts agent-ui/tests/features/agent-message/task-plan.test.ts agent-ui/tests/features/workspace/*.test.tsx
 ```
 
 ## Layout approval

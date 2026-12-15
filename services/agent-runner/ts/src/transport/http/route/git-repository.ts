@@ -8,6 +8,8 @@ export const gitRepositoryRoutes: FastifyPluginCallback<{ service: GitRepository
   fastify.addHook('onRequest', async (_request, reply) => { void reply.header('Cache-Control', 'no-store') })
   fastify.get<{ Querystring: { cwd: string } }>('/api/sandbox/git/repository', { schema: gitRepositorySchema },
     async (request) => await service.read(request.query.cwd, request.signal))
+  fastify.get<{ Querystring: { cwd: string } }>('/api/sandbox/git/summary', { schema: gitRepositorySchema },
+    async (request) => await service.summary(request.query.cwd, request.signal))
   fastify.get<{ Querystring: { cwd: string } & GitHistoryOptions }>('/api/sandbox/git/history', { schema: gitHistorySchema },
     async (request) => await service.history(request.query.cwd, request.query, request.signal))
   fastify.get<{ Querystring: { cwd: string; commit: string } }>('/api/sandbox/git/commit', { schema: gitCommitSchema },

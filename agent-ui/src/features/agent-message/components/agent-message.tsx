@@ -15,7 +15,9 @@ import type { SlashCommand } from "@/lib/api/slash-commands"
 import { cn } from "@/lib/utils"
 
 import type { AgentThreadMessage } from "../agent-message-data"
-import { AGENT_CHAT_HEADER_HEIGHT } from "../agent-chat-layout"
+import { AGENT_CHAT_HEADER_HEIGHT, agentColumnClassName } from "../agent-chat-layout"
+import { foldThreadTaskPlan } from "../task-plan"
+import { useProjectGitStatus } from "../use-project-git-status"
 import type { ContextUsage } from "../context-usage"
 import { appendQuotedDraft } from "../quote-selection"
 import { hasUserMessageRail } from "../user-message-rail"
@@ -35,14 +37,13 @@ import { UiActionProvider } from "../ui-action-context"
 import type { ComposerEffort } from "./composer-model-selector"
 import { ComposerContextRing } from "./composer-context-ring"
 import { SessionCwdIndicator } from "./session-cwd-indicator"
+import { SessionDetails } from "./session-details"
 import { SessionGitIndicator } from "./session-git-indicator"
 
 const fadeTransition = {
   duration: 0.2,
   ease: "easeOut",
 } as const
-
-const agentColumnClassName = "mx-auto w-full max-w-3xl"
 
 export function AgentMessage({
   hidden = false,
@@ -136,7 +137,13 @@ export function AgentMessage({
   const { activeSession, forkError, runCwd, runSessionId } = useActiveSession()
   const { setDraftCwd } = useChatSessionActions()
   const workspaceFiles = useOptionalWorkspaceFiles()
-  const { setView } = useSessionView()
+  const { setView, details } = useSessionView()
+  const inlineDetails = activeSession && details.open && details.mode === "inline"
+  const plan = useMemo(() => foldThreadTaskPlan(messages), [messages])
+  const git = useProjectGitStatus({
+    cwd: runCwd, sessionId: runSessionId, isStreaming,
+    enabled: !hidden || details.open, summary: details.open,
+  })
   const shouldReduceMotion = Boolean(useReducedMotion())
   useLayoutEffect(() => {
     if (wasHidden.current && !hidden) {
@@ -251,10 +258,13 @@ export function AgentMessage({
     : fadeTransition
 
   return (
+    <>
+    {activeSession && <SessionDetails key={activeSession.sessionId} plan={plan} git={git} modelReference={modelReference} />}
     <section
       ref={sectionRef}
+      data-details-inline={inlineDetails || undefined}
       aria-label={t("agentMessage.contentLabel")}
-      className={cn("@container/agent-message flex min-h-0 flex-1 flex-col overflow-hidden pr-2 pb-4 pl-4", hidden && "hidden")}
+      className={cn("group/session @container/agent-message flex min-h-0 flex-1 flex-col overflow-hidden pr-5 pb-4 pl-4", hidden && "hidden")}
       style={{ marginTop: -AGENT_CHAT_HEADER_HEIGHT, paddingTop: AGENT_CHAT_HEADER_HEIGHT }}
     >
       <div className="relative min-h-0 flex-1">
@@ -279,7 +289,7 @@ export function AgentMessage({
           ) : (
             <motion.div
               key="agent-message-thread"
-              className="absolute -right-2 bottom-0 -left-4 min-h-0 overflow-hidden"
+              className="absolute -right-5 bottom-0 -left-4 min-h-0 overflow-hidden"
               style={{ top: -AGENT_CHAT_HEADER_HEIGHT }}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -288,6 +298,7 @@ export function AgentMessage({
             >
               <UiActionProvider onContinue={onContinue}>
               <AgentMessageThread
+                taskPlan={inlineDetails ? null : plan}
                 messages={messages}
                 onSelectionAction={onSelectionAction}
               />
@@ -357,7 +368,7 @@ export function AgentMessage({
                 className="min-w-0"
               />
             ) : null}
-            <SessionGitIndicator cwd={runCwd} sessionId={runSessionId} isStreaming={isStreaming} enabled={!hidden} />
+            <SessionGitIndicator {...git} />
           </div>
           <AnimatePresence initial={false}>
             {isEmpty ? null : (
@@ -397,5 +408,6 @@ export function AgentMessage({
         style={{ flexGrow: isEmpty ? 1 : 0 }}
       />
     </section>
+    </>
   )
 }

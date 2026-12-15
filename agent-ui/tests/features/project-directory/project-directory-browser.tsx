@@ -163,6 +163,7 @@ async function runChecks() {
     check("first send retains absolute paths from uploads before and after the directory change", String(init.text).includes("/workspace/work/new-project/.priva-attachments/ready.txt") && String(init.text).includes("/workspace/work/new-project/.priva-attachments/pending.txt") && String(init.text).includes("/workspace/work/other/.priva-attachments/later.txt"))
     check("the pasted image is sent through the existing attachment manifest", String(init.text).includes("/workspace/work/other/.priva-attachments/screenshot.png") && String(init.text).includes("MIME: image/png") && !String(init.text).includes("example.invalid"))
     check("cwd is locked as soon as the first message is sent", !host.querySelector('button[aria-label^="' + t("directoryPicker.change") + '"]'))
+    check("the draft has no session details before binding", !host.querySelector('[data-slot="session-details"]'))
     let sessionId = ""
     await act(async () => { sessionId = socket.bindSession() })
     await settle()
@@ -171,6 +172,18 @@ async function runChecks() {
       socket.reply({ v: 2, type: "run.completed", sessionId, runId: init.runId, streamId: `stream-${sessionId}`, seq: 2 })
     })
     await settle()
+    const details = host.querySelector<HTMLButtonElement>(`[data-slot="agent-chat-header"] button[aria-label="${t("agentMessage.details.title")}"]`)
+    if (details) {
+      const initiallyOpen = details.getAttribute("aria-expanded") === "true"
+      if (!initiallyOpen) await click(details)
+      const card = document.querySelector<HTMLElement>('[data-slot="session-details"]')!
+      check("details show the current session folder and tracked branch", card.textContent?.includes("other") && card.textContent.includes("origin/main"))
+      const changes = card.querySelector<HTMLElement>(`button[aria-label^="${t("agentMessage.details.changes")}"]`)!
+      check("the changes row includes file count, additions and deletions",
+        ["5", "+128", "−32"].every((text) => changes.textContent?.includes(text)))
+      check("the complete changes row fits inside the card", changes.scrollWidth <= changes.clientWidth && card.scrollWidth <= card.clientWidth)
+      if (!initiallyOpen) await click(details)
+    }
     const existingProject = [...host.querySelectorAll<HTMLElement>('[data-slot="collapsible"]')].find((item) => item.textContent?.includes("Existing conversation") && item.querySelector('button[aria-label="' + t("sidebar.projects.createSession") + '"]') && !item.textContent?.includes("New conversation"))
     if (!existingProject) throw new Error("Missing existing project group")
     await click(button(t("sidebar.projects.createSession"), existingProject))

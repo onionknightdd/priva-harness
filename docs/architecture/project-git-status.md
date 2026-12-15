@@ -7,7 +7,7 @@ session id 或模型调用，新对话也可使用；会话列表中的历史 `g
 Draft / active session cwd
           |
           v
-SessionGitIndicator -> GET /api/sandbox/git/status?cwd=...
+useProjectGitStatus -> GET /api/sandbox/git/status?cwd=...
                                   |
                                   v
                          GitStatusReader
@@ -41,7 +41,7 @@ Git 通过 `execFile` 参数数组执行，不经过 shell；每条命令限制�
 子进程清除会覆盖仓库位置的 Git 环境变量，防止 runner 的启动环境覆盖请求的 `cwd`。
 
 前端在打开会话、切换目录、运行开始 / 结束、窗口 focus、页面恢复可见和手动重试时读取。
-隐藏的聊天视图暂停请求；切目录时立即隐藏旧分支，取消过期请求并忽略迟到结果。
+聊天和详情都隐藏时暂停请求。切换目录或会话时立即隐藏旧分支，取消过期请求并忽略迟到结果。
 读取失败显示可重试状态，不当作非 Git 目录隐藏，也不继续显示旧分支。
 没有持续轮询：外部终端切换分支后，在上述刷新时机更新。
 
@@ -54,6 +54,38 @@ TMPDIR=/tmp npm test -- tests/integration/transport/http/git-status.test.ts
 测试使用临时真实仓库，覆盖首次提交前、分支切换、子目录、detached HEAD、worktree、
 非仓库、bare 仓库、目录校验、符号链接、Git 环境隔离、缺少 Git 与损坏的仓库。
 前端验证命令与布局见 [前端规范](../front-end-desgin.md#development-and-verification)。
+
+## 会话详情的工作树摘要
+
+```text
+当前会话 cwd -> useProjectGitStatus
+                |-- 详情已收起 -> GET /api/sandbox/git/status  -> 输入框分支
+                +-- 详情可见   -> GET /api/sandbox/git/summary -> 输入框分支 + 详情卡
+                                       |
+                                       +-- status --porcelain=v2 --branch -z
+                                       +-- diff --numstat -z <HEAD 或空树>
+                                       +-- 未跟踪文本文件 -> 新增行
+```
+
+`GET /api/sandbox/git/summary?cwd=...` 复用文件浏览器的仓库校验、只读命令和取消机制。
+摘要与 Git 变更页都覆盖当前目录所在的整个工作树。此接口无须读取提交历史或传输文件内容。
+会话详情展开、Git 操作完成和分支状态刷新时重新读取，输入框和卡片共享结果。
+
+- `cwd / root / branch / commit` 与仓库接口一致，`commit` 为完整 SHA。无仓库时 `root=null`。
+  `upstream / ahead / behind` 来自本地跟踪状态，不访问远端。
+- `files` 是 Git 状态中的变更记录数，`conflicts` 为其中未解决的冲突数。
+  同一条记录可同时有暂存和未暂存修改。增删行以实际工作树相对当前提交的净变化计算，
+  未产生首次提交时使用本仓库的空树。重命名启用 Git 检测。只发生重命名或在工作树撤回
+  暂存编辑时，净行数可以为零。
+- `additions / deletions` 仅累计文本行。未跟踪文件最多检查前 128 项，每个上限 256 KiB，
+  跳过符号链接和二进制内容。超出数量或大小上限时 `partial=true`，文件总数仍完整。
+  没有可统计的文本时两项为 `null`。变更行显示完整数字或紧凑数字，悬停可读精确值。
+
+在 `services/agent-runner/ts/` 中使用临时 Git 仓库验证。
+
+```sh
+TMPDIR=/tmp npx vitest run --maxWorkers=1 --testTimeout=30000 tests/integration/transport/http/git-repository.test.ts tests/integration/transport/http/git-status.test.ts
+```
 
 ## Workspace / 文件浏览器的 Git 双视图
 

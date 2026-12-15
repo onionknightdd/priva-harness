@@ -59,6 +59,7 @@ export function FileBrowserPage({
   const [announcement, setAnnouncement] = React.useState("")
   const [view, setView] = React.useState("files")
   const [gitViewRoot, setGitViewRoot] = React.useState<string | null>(null)
+  const [changesRequest, setChangesRequest] = React.useState(0)
   const [narrowContainer, setNarrowContainer] = React.useState(true)
   const narrow = isMobile || narrowContainer
   const [initializedDirectory, setInitializedDirectory] = React.useState<string | undefined>()
@@ -90,14 +91,36 @@ export function FileBrowserPage({
     }
   }, [browser.breadcrumb, git.repository, gitViewRoot, view])
 
+  const panels = useTreePanelVisibility(narrow)
+  const directoryRequest = compact && active ? workspaceFiles?.pendingDirectory : null
+  const consumedRequest = React.useRef<typeof directoryRequest>(null)
+  const revealDirectory = React.useEffectEvent((gitRoot: string | null) => {
+    if (gitRoot) {
+      setGitViewRoot(gitRoot)
+      // A direct link to changes should leave history and any narrow-screen preview.
+      setChangesRequest((revision) => revision + 1)
+      setView("git")
+    } else {
+      setView("files")
+      panels.setVisibility(true, true)
+    }
+  })
   React.useEffect(() => {
-    if (!initialDirectory || !browser.rootPath || initializedDirectory === initialDirectory) return
+    if (!initialDirectory || !browser.rootPath) return
+    const request = directoryRequest?.cwd === initialDirectory && directoryRequest !== consumedRequest.current
+      ? directoryRequest : null
+    if (!request && initializedDirectory === initialDirectory) return
     let cancelled = false
-    void goToDirectory(initialDirectory).then(() => {
-      if (!cancelled) setInitializedDirectory(initialDirectory)
+    void goToDirectory(initialDirectory).then((loaded) => {
+      if (cancelled) return
+      setInitializedDirectory(initialDirectory)
+      if (request) {
+        consumedRequest.current = request
+        if (loaded) revealDirectory(request.gitRoot)
+      }
     })
     return () => { cancelled = true }
-  }, [browser.rootPath, goToDirectory, initialDirectory, initializedDirectory])
+  }, [browser.rootPath, directoryRequest, goToDirectory, initialDirectory, initializedDirectory])
 
   React.useLayoutEffect(() => {
     if (!pageRef.current) return
@@ -125,7 +148,6 @@ export function FileBrowserPage({
     window.addEventListener(GIT_UPDATED_EVENT, onGitUpdated)
     return () => window.removeEventListener(GIT_UPDATED_EVENT, onGitUpdated)
   }, [active, gitCwd, handleGitMutation])
-  const panels = useTreePanelVisibility(narrow)
   const previewActive = active && view === "files"
   const currentFile = browser.openedFiles.find(file => file.id === browser.activeFileId)
   const watchPath = previewActive && currentFile && canEditOfficeFile(currentFile) ? currentFile.path : null
@@ -318,7 +340,7 @@ export function FileBrowserPage({
         {filePreview}
       </section>
       <div id={gitWorkspaceId} className={view === "git" ? "flex min-h-0 flex-1 flex-col" : "hidden"} inert={view !== "git"} aria-hidden={view !== "git"}>
-        <FileGitWorkspace key={gitCwd} compact={compact} narrow={narrow} active={active && view === "git"} controller={git}
+        <FileGitWorkspace key={`${gitCwd}:${changesRequest}`} compact={compact} narrow={narrow} active={active && view === "git"} controller={git}
           onOpenFile={(path) => { void openPath(path).then(() => {
             setView("files")
             setPreviewMode(undefined)

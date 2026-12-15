@@ -128,3 +128,31 @@ test("Pi exposes the same Chat / Terminal switch after a session is created", as
     assert.equal(view.value().terminalOpened, true)
   } finally { await view.close() }
 })
+
+test("session details remember wide layout choices and close overlays across conversations and views", async () => {
+  const view = await mount({ chatKey: "1", sessionId: null })
+  const details = () => view.value().details
+  try {
+    await act(async () => details().setLayout("inline"))
+    assert.equal(details().open, false)
+    await view.update({ chatKey: "1", sessionId: "first" })
+    assert.equal(details().open, true)
+    await act(async () => details().setOpen(false))
+    await view.update({ chatKey: "2", sessionId: "second" })
+    assert.equal(details().open, true)
+    await act(async () => view.value().setView("terminal"))
+    assert.equal(details().mode, "popover")
+    assert.equal(details().open, false)
+    await act(async () => details().setOpen(true))
+    await act(async () => view.value().setView("chat"))
+    assert.equal(details().mode, "inline")
+    assert.equal(details().open, true)
+    await act(async () => details().setLayout("sheet"))
+    assert.equal(details().open, false)
+    await act(async () => details().setOpen(true))
+    await view.update({ chatKey: "3", sessionId: "first" })
+    assert.equal(details().open, false)
+    await act(async () => details().setLayout("inline"))
+    assert.equal(details().open, false)
+  } finally { await view.close() }
+})

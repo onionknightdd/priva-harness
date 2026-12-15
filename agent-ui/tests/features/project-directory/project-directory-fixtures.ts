@@ -43,9 +43,13 @@ export function installProjectDirectoryFixtures() {
         operation: null, changes: [], branches: [],
       })
     }
-    if (url.pathname === "/api/sandbox/git/status") {
+    if (url.pathname === "/api/sandbox/git/status" || url.pathname === "/api/sandbox/git/summary") {
       const cwd = url.searchParams.get("cwd")
       const branch = new URLSearchParams(location.search).get("git-branch") ?? "main"
+      if (url.pathname.endsWith("/summary")) return Response.json({
+        cwd, root: cwd, branch, commit: "a1b2c3d", upstream: "origin/main", ahead: 2, behind: 0,
+        files: 5, conflicts: 0, additions: 128, deletions: 32, partial: false,
+      })
       return Response.json({ cwd, root: cwd, branch, commit: "a1b2c3d" })
     }
     if (url.pathname === "/api/sandbox/files/list") {
