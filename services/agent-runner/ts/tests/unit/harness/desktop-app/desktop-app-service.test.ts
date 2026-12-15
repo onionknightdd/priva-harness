@@ -103,18 +103,19 @@ describe('Native Application Streaming', () => {
   it('preempts an active gesture, waits for button release and requires a fresh observation after handoff', async () => {
     const app = await projects.open(store, project, source, 'session', browser)
     const { id, epoch } = app
-    const frame = { width: 1280, height: 800, dialog: false, image: '/9j/2Q==' } as const
-    interact.mockResolvedValueOnce(frame)
-    await service.interact(id, 'session')
+    const frame = { width: 1280, height: 800, dialog: false, ax: '0 frame Blender' } as const
+    interact.mockResolvedValue(frame)
+    await service.interact('session', { id })
     const action = { type: 'drag', x: 10, y: 40, to: { x: 140, y: 40 } } as const
-    const act = (expectedEpoch: number) => service.interact(id, 'session', { expectedEpoch, action })
+    const actions = [action, { type: 'key', key: 's' } as const]
+    const act = (expectedEpoch: number) => service.interact('session', { id, expectedEpoch, actions })
     const take = (identity = browser, version = epoch) => service.once(identity, randomUUID(), 'take',
       () => service.control(id, identity, version, 'take'), { id, epoch: version })
     let signal!: AbortSignal
     let drained!: () => void
     interact.mockImplementationOnce((_, pending) => new Promise(resolve => {
       signal = pending
-      drained = () => resolve(undefined)
+      drained = () => resolve(frame)
     }))
     const running = act(epoch)
     await Promise.resolve()
@@ -133,15 +134,30 @@ describe('Native Application Streaming', () => {
     await expect(projects.writable(store)).rejects.toThrow('CONTROL_HELD')
     await expect(service.closeForAgent(id, 'session')).rejects.toThrow('CONTROL_HELD')
     interact.mockResolvedValueOnce(frame)
-    await expect(service.interact(id, 'session')).resolves.toMatchObject({ owner: 'human', ...frame })
+    await expect(service.interact('session', { id })).resolves.toMatchObject({ owner: 'human', ...frame })
     await service.control(id, browser, app.epoch, 'release')
     await expect(act(app.epoch)).rejects.toThrow('observe')
     interact.mockResolvedValueOnce(frame)
-    await service.interact(id, 'session')
+    await service.interact('session', { id })
     await expect(act(epoch)).rejects.toThrow('VERSION_CONFLICT')
     await expect(act(app.epoch)).resolves.toMatchObject({ id, owner: 'agent' })
     expect(interact.mock.calls.filter(([command]) => command.action === 'act')).toHaveLength(2)
-    expect(interact).toHaveBeenLastCalledWith({ engine: app.app, session: id, action: 'act', inputEvent: action }, expect.any(AbortSignal))
+    expect(interact).toHaveBeenLastCalledWith({ engine: app.app, session: id, action: 'act', actions, screenshot: false }, expect.any(AbortSignal))
+  })
+
+  it('requires observation after a partial batch and never replays its input', async () => {
+    const { id, epoch } = await projects.open(store, project, source, 'session', browser)
+    const frame = { width: 1280, height: 800, dialog: false, ax: '0 frame Blender' }
+    interact.mockResolvedValue(frame)
+    await service.interact('session', { id })
+    const act = () => service.interact('session', { id, expectedEpoch: epoch,
+      actions: [{ type: 'click', element: 2 }, { type: 'type', text: 'Updated', element: 4 }] })
+    interact.mockRejectedValueOnce(new Error('Window changed'))
+    await expect(act()).rejects.toThrow('Window changed')
+    await expect(act()).rejects.toThrow('VERSION_CONFLICT')
+    expect(interact).toHaveBeenCalledTimes(2)
+    await service.interact('session', { id, screenshot: true })
+    await expect(act()).resolves.toMatchObject({ ...frame, dirty: true })
   })
 
   it('only skips a checkpoint for a proven clean, ordinary handoff', async () => {

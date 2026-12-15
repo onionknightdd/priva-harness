@@ -23,7 +23,7 @@ describe('measureClaudeContextUsage', () => {
     const options = await resolveClaudeContextQueryOptions(spec, 'sess-cold')
     expect(options.resume).toBe('sess-cold')
     expect(options.persistSession).toBe(false)
-    expect(options.mcpServers).toMatchObject({ streaming_apps: { alwaysLoad: true } })
+    expect(options.mcpServers).toMatchObject({ application_control: { alwaysLoad: true } })
     expect(options.tools).toBeUndefined()
 
     const started: Options[] = []

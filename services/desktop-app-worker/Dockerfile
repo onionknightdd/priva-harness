@@ -24,11 +24,10 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && ln -s /opt/google/chrome/chrome /usr/bin/chrome \
     && chrome --version && rm -rf /var/lib/apt/lists/*
 COPY chrome-policy.json /etc/opt/chrome/policies/managed/streaming.json
-# Use precisely the Linux input driver shipped with Computer Use. No Node REPL in the worker.
-COPY --from=runner /opt/cua_node/lib/node_modules/@oai/sky/bin/linux/ /opt/cua-sky/
-COPY --from=runner /opt/cua_node/LICENSE /opt/cua-sky/LICENSE
+# Use the same pinned Linux CUA REPL and Sky runtime as Computer Use.
+COPY --from=runner /opt/cua_node/ /opt/cua_node/
 COPY --from=runner /usr/share/doc/chatgpt-cua-runtime/ /usr/share/doc/chatgpt-cua-runtime/
-RUN ln -s /opt/cua-sky/sky_linux_* /usr/local/bin/cua-sky && /usr/local/bin/cua-sky --help >/dev/null
+RUN test -x /opt/cua_node/bin/node_repl && test -f /opt/cua_node/lib/node_modules/@oai/cua-repl/bin/cua-repl.mjs
 WORKDIR /opt/desktop-apps
 COPY src/ ./
 ENV LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

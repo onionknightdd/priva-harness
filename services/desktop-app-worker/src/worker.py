@@ -84,12 +84,11 @@ class Application:
 
     def run(self, data, folder, cancelled):
         self.last = time.monotonic()
-        if data["action"] == "observe":
-            return self.display.observe()
-        if data["action"] == "act":
-            self.display.act(data["inputEvent"], cancelled)
-            return {}
+        if data["action"] in ("observe", "act"):
+            actions = data["actions"] if data["action"] == "act" else None
+            return self.display.interact(actions, data.get("screenshot", False), cancelled)
         if data["action"] == 'release':
+            self.display.reset_repl()
             self.display.release()
             return {}
         if data["action"] == "ping":
@@ -198,12 +197,12 @@ def submit(data):
         cancel = threading.Event()
         current = (data["job"], cancel)
         try:
-            if action == "act" and data["job"] in cancelled_jobs:
+            if action in ("observe", "act") and data["job"] in cancelled_jobs:
                 raise InterruptedError("Application input interrupted")
             return application.run(data, folder, cancel)
         except Exception as error:
             # Interrupting GUI input hands the same live document to the user.
-            if session and (action == 'open' or action != 'act' and isinstance(error, (InterruptedError, TimeoutError))):
+            if session and (action == 'open' or action not in ('observe', 'act') and isinstance(error, (InterruptedError, TimeoutError))):
                 application.close()
                 active = None
             raise

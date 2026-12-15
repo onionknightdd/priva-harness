@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
-import { desktopSession, scopeOf } from '../../../core/plugin/streaming-apps-tools.js'
+import { desktopSession, scopeOf } from '../../../core/plugin/application-control-tools.js'
 import { streamMode } from '../../../core/contract/desktop-app.js'
 import type { ComputerActivity } from '../../../harness/desktop-app/computer-activity.js'
 import { state, type DesktopAppService } from '../../../harness/desktop-app/desktop-app-service.js'

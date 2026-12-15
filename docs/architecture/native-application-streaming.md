@@ -5,11 +5,11 @@
 ## 常驻插件与应用选择
 
 ```text
-Claude / Pi -- streaming_apps_open --------+--> File (Mousepad) ----------+
-                                          +--> Temporary window (Chrome) +
-                                          +--> Project binding ----------+--> DesktopAppService
-3D workbench / creativity_3d_open_preview ----> (Blender / FreeCAD)        |        |
-Agent ------ streaming_apps_observe/act ---------------------------------+        +--> worker.sock
+Claude / Pi --> application_control_open --+--> Mousepad / Chrome ---+
+                                         +--> Project binding -----+--> DesktopAppService
+3D workbench / creativity_3d_open_preview ---> Blender / FreeCAD ---+           |
+Agent ------> application_control_observe / act -------------------+           v
+                                                                           worker.sock
 Session sidebar <--- provider + active session IDs <--- /events
 Session details
   +-- Computer (read only) -- click --> Workspace / Computer ----+--> shared Xfce :99
@@ -18,21 +18,21 @@ Session details
           +-- preview 512x320 or mirror of watch/input ---------+
 ```
 
-[Streaming Apps](../../services/agent-runner/ts/src/resources/plugins/streaming-apps) 在 `plugin.json` 声明 `activation: "always"`。Claude SDK、Claude 原生终端与 Pi 在解析会话插件时自动加载技能和 MCP。可选列表和持久化的 `enabledPluginIds` 都排除常驻插件。加载插件不会启动应用。
+[Application Control](../../services/agent-runner/ts/src/resources/plugins/application-control) 在 `plugin.json` 声明 `activation: "always"`。Claude SDK、Claude 原生终端与 Pi 在解析会话插件时自动加载技能和 MCP。可选列表和持久化的 `enabledPluginIds` 都排除常驻插件。加载插件不会启动应用。
 
-[工具](../../services/agent-runner/ts/src/core/plugin/streaming-apps-tools.ts)通过本机 `POST /api/sandbox/streaming-apps/call` 调用 Runner。宿主通过 `PRIVA_PLUGIN_SESSION` 注入 provider、sessionId、cwd。工具参数无法指定其他会话、可执行文件、命令行、输入通道或强制丢弃。
+[工具](../../services/agent-runner/ts/src/core/plugin/application-control-tools.ts)通过本机 `POST /api/sandbox/application-control/call` 调用 Runner。宿主通过 `PRIVA_PLUGIN_SESSION` 注入 provider、sessionId、cwd。工具参数无法指定其他会话、可执行文件、命令行、输入通道或强制丢弃。
 
 | 工具 | 用途 |
 | --- | --- |
-| `streaming_apps_list` | 读取 Worker [注册表](../../services/desktop-app-worker/src/apps.py)中已安装应用的 ID、用途、扩展名与类型。Agent 按用户要求和文件类型选择 |
-| `streaming_apps_open` | 指定 app，可附工作目录相对路径 file 和模型单位 unit。启动或复用匹配的应用。已有不匹配窗口时返回 BUSY |
-| `streaming_apps_status` | 只返回本会话的活动窗口及控制权。无活动窗口时 active 为 null |
-| `streaming_apps_observe` | 指定 id，按需返回当前窗口和弹窗的 JPEG、画面尺寸、控制方与 epoch。用户接管后仍可观察 |
-| `streaming_apps_act` | 指定 id、expectedEpoch 和一个 action。可移动、单击或多击、拖拽、滚动、按键或输入文本。需要本轮控制权下成功观察的画面 |
-| `streaming_apps_close` | 指定 id。禁止越过用户的输入租约、未完成的检查点、未写回的文件或应用保存对话框 |
+| `application_control_list` | 读取 Worker [注册表](../../services/desktop-app-worker/src/apps.py)中已安装应用的 ID、用途、扩展名与类型。Agent 按用户要求和文件类型选择 |
+| `application_control_open` | 指定 app，可附工作目录相对路径 file 和模型单位 unit。启动或复用匹配的应用。已有不匹配窗口时返回 BUSY |
+| `application_control_status` | 只返回本会话的活动窗口及控制权。无活动窗口时 active 为 null |
+| `application_control_observe` | 指定 id，返回当前窗口或弹窗的可访问性树 ax、窗口尺寸、控制方与 epoch。用户接管后仍可观察。传入 `screenshot: true` 时附带 JPEG |
+| `application_control_act` | 指定 id、expectedEpoch 和 1 到 12 个 actions。成功时返回更新后的窗口状态，支持 `screenshot: true`。本轮取得控制权后必须先观察一次 |
+| `application_control_close` | 指定 id。禁止越过用户的输入租约、未完成的检查点、未写回的文件或应用保存对话框 |
 
 - [普通文件](../../services/agent-runner/ts/src/harness/desktop-app/file-binding.ts)使用经校验的私有副本。Mousepad 接受注册的常见文本扩展名，限 16 MiB，拒绝隐藏路径、链接和含 NUL 的文件。先在编辑器内按 Ctrl+S，再在应用窗口点「写回工作区」。Runner 核对原文件摘要后，用同目录的临时文件原子替换原文件。若原文件已改变，写回失败，副本仍保留在窗口中。不带 file 启动的是临时窗口。退出仅保留已写回的内容。
-- 串流浏览器使用 `streaming_apps_open({"app":"chrome"})`。Google Chrome 使用单独的临时 HOME 和浏览器配置，不接受工作区文件与启动参数。观察画面后用 Ctrl+L 输入 HTTP 或 HTTPS 地址并回车。同一会话再次打开会复用当前窗口，接管与交还不清除登录状态。关闭后删除 Cookie、缓存和下载文件。需要已有桌面标签或登录状态时，使用 Computer Use 操作桌面的 Chromium。
+- 串流浏览器使用 `application_control_open({"app":"chrome"})`。Google Chrome 使用单独的临时 HOME 和浏览器配置，不接受工作区文件与启动参数。首次观察后，把 Ctrl+L、输入 HTTP 或 HTTPS 地址和回车放在同一次 act 中。同一会话再次打开会复用当前窗口，接管与交还不清除登录状态。关闭后删除 Cookie、缓存和下载文件。需要已有桌面标签或登录状态时，使用 Computer Use 操作桌面的 Chromium。
 - [工程适配器](../../services/agent-runner/ts/src/harness/creativity-3d/desktop-binding.ts)负责模型来源、版本、草稿与校验。通用插件打开模型时先导入一个新工程，不覆盖原始文件。未提供模型时使用 Studio 或 CAD 起始工程。编辑已有工程优先用 `creativity_3d_open_preview` 指定 desktop 和来源。手动点击 3D 原生入口会切到「应用」，复用相同来源的 Live 进程。交还时按需生成草稿，保存版本时先验证再发布。
 - [会话详情](../../agent-ui/src/features/agent-message/components/session-details.tsx)在 Git 信息下方分别显示「电脑」与「应用」预览。点击预览切换到对应的 Workspace 标签。单应用默认只读，用户显式接管后才允许输入。摘要始终只显示只读 canvas。仅摘要可见时请求服务端缩小的画面，同一目标的工作区已连接时直接复用该解码画面。[画面镜像](../../agent-ui/src/features/desktop-app/stream-surface.ts)在支持的浏览器按画面更新复制，每秒最多 10 帧。离开视口或隐藏页面时停止复制。可见的单应用预览意外断流时，按 1、2、4 秒间隔最多重试三次，隐藏或切到 Workspace 时取消。重试只申请只读画面。
 - [Computer Use 观察器](../../services/agent-runner/ts/src/harness/desktop-app/computer-activity.ts)在本机 `cua_repl` 的 `js` 或 `js_reset` 调用开始时激活预览，包括浏览器操作、环境查询和原生应用操作。只匹配实时工具名，参数更新和历史回放不会重复激活。共享电脑只标记最近一次激活的会话。通用 `node_repl` 和登记的远程电脑不触发本机预览。电脑使用独立的只读端口，配置见[电脑接口](../development/debian-minikube.md#电脑接口与配置)。
@@ -43,20 +43,24 @@ Session details
 单应用任务从当前会话的窗口开始。用户说「继续操作刚才的应用」时，复用该窗口和私有副本，包括菜单和文件选择器。已有 3D 工程的精确编辑优先走绑定该工程的专用工具。完整桌面的已有窗口、系统设置、已有浏览器会话和跨应用工作交给 Computer Use。目标不明确时先确认。接管、忙碌和调用失败都不能成为切换到另一份副本的理由。
 
 ```text
-streaming_apps_observe/act --> Runner (scope, id, epoch, lease)
-                                  |
-                              worker.sock --> CUA Sky ----+
-                                                          v
-Workspace --> preview/watch or exclusive input --> Xvfb :100 / same app
-Computer Use --> cua_repl ----------------------> Xfce :99 / desktop
+Application Control --> Runner (scope, id, epoch, lease)
+      ^                    |
+      |                    v
+      +-- ax [+ JPEG] <-- worker.sock --> private CUA REPL --> Xvfb :100
+                                          |                      ^
+                                          +-- app.getAXState()   |
+Workspace ---------> preview / watch / exclusive input -----------+
+Computer Use ------> desktop CUA REPL -------------------> Xfce :99
 ```
 
-Worker 复用 Runner 镜像里 CUA 的 Linux Sky 驱动。每个调用只启动执行固定动作的短期进程，继承私有显示器的 Xauthority 和 D-Bus。截图使用独立临时目录，读出后删除。操作只接受[限定的动作](../../services/agent-runner/ts/src/core/contract/desktop-app.ts)，坐标基于 1280 × 800 原图。Sky 的拖拽接口只支持左键，CAD 中键和右键拖拽由同一显示器内的 xdotool 完成。Agent 无需第二路 VNC，不启用共享输入，也不调用本机 `cua_repl` 或激活电脑卡片。
+Worker 和 Computer Use 使用同一套 Linux CUA 运行时。Worker 首次观察时为当前串流启动[独立的 REPL](../../services/desktop-app-worker/src/cua.py)，使用私有显示器的 Xauthority、D-Bus 和单独的临时目录。它通过 `cua.getApp` 绑定前台窗口，在同一实例中保留最近一次观察的控件索引。Agent 只能提交[限定的动作](../../services/agent-runner/ts/src/core/contract/desktop-app.ts)。Worker 选择窗口和 API，参数一律作为 JSON 数据传入。该路径不会激活电脑卡片。
 
-每次接管或交还都会使之前的 epoch 失效。用户交还后，Agent 需要重新观察才能继续。下面的动作示例使用上一次观察返回的 id 和 epoch。
+- 首次调用 `observe` 后，根据 `ax` 中的编号执行 `click`、`type` 或 `scroll`。同一批次只提交能预先确定的步骤。Worker 逐步检查取消状态和活动窗口，批次结束时读回最新状态。下一步直接使用返回的编号和 epoch。超过 30,000 个字符的控件树保留首尾并提示截断。遇到新弹窗、异步页面加载或执行错误时重新判断。
+- 画布、图标和缺少可访问性信息的区域可以按需取图。Worker 拿到 JPEG 后立即删除 Sky 在独立临时目录中留下的副本。坐标相对 CUA 观察到的窗口，弹窗尺寸可能小于整个串流。普通拖拽使用 `app.drag`。移动指针、CAD 中键、右键及组合键拖拽由同一私有显示器内的 xdotool 执行。
+- 每次接管或交还都会使之前的 epoch 失效。批次失败或交还后先重新观察，禁止自动重放。下面的示例把选择全部、替换文字和保存放在一次调用中。
 
 ```json
-{"id":"01134125-618d-4769-a745-40234e21107d","expectedEpoch":3,"action":{"type":"key","key":"s","modifiers":["ctrl"]}}
+{"id":"01134125-618d-4769-a745-40234e21107d","expectedEpoch":3,"actions":[{"type":"key","key":"a","modifiers":["ctrl"]},{"type":"type","text":"示例"},{"type":"key","key":"s","modifiers":["ctrl"]}]}
 ```
 
 用户看到 Mousepad、Google Chrome、Blender 或 FreeCAD 及其菜单、偏好设置和文件对话框。每次原生会话创建独占的 1280 × 800 Xvfb、Xauthority、D-Bus 会话和 xfwm4，无桌面面板或文件管理器。只启动目标应用并最大化。采集整个私有显示器可以保留多个原生子窗口，避免裁切普通桌面或遗漏新的顶层窗口。多台应用同时平铺和广域网视频编码留待实测有需求后评估。
@@ -75,7 +79,7 @@ browser                      Runner                           worker
    | POST /attachments ------->| issue preview or watch ticket   |
    | upgrade /stream =========>| consume + relay ===============>| preview or watch
    | POST /control (take) ---->| validate browser + epoch        |
-   |                           | abort active GUI job ---------->| stop Sky, release input
+   |                           | abort active GUI job ---------->| stop CUA group, release input
    |                           | <-------------------------------| cleanup done
    |                           | revoke watch, epoch++, lease    |
    | POST /attachments ------->| issue new input ticket          |
@@ -104,9 +108,9 @@ browser                      Runner                           worker
 
 [原生会话服务](../../services/agent-runner/ts/src/harness/desktop-app/desktop-app-service.ts)与图形写操作共用串行入口，切换所有者先停旧连接并递增 epoch。一个 Runner 只允许一个原生进程会话和一路浏览器画面。三个 x11vnc 端点分别提供 `preview`（512 × 320，只读）、`watch`（1280 × 800，只读）与 `input`（1280 × 800，允许键盘、鼠标与按钮）。三路均使用私有 Unix socket，关闭 IPv4、IPv6 监听、远程控制指令和选区同步。
 
-同一时刻只接受一次 GUI 操作，并发输入直接拒绝。有效的用户接管可以中断这次操作，旧请求收到 `CONTROL_HELD`。已送到应用的部分输入无法撤销。Worker 处理提前到达的取消请求，退出辅助进程并释放按键，保留应用进程和文档。接管期间禁止 Agent 输入、关闭应用和覆盖 3D 工作副本。用户仍然可以通过只读摘要进入 Workspace。已开始的引擎重算、检查点和发布保留原子操作约束，忙碌时返回 `BUSY`。
+同一时刻只接受一个 GUI 批次，并发输入直接拒绝。有效的用户接管可以中断这次操作，旧请求收到 `CONTROL_HELD`。已送到应用的部分输入无法撤销。Worker 处理提前到达的取消请求。若批次正在运行，Worker 终止 REPL 和 Sky 进程组，放弃后续动作并释放按键，保留应用进程和文档。接管期间禁止 Agent 输入、关闭应用和覆盖 3D 工作副本。用户仍然可以通过只读摘要进入 Workspace。已开始的引擎重算、检查点和发布保留原子操作约束，忙碌时返回 `BUSY`。
 
-[接管提示](../../services/agent-runner/ts/src/provider/streaming-apps/streaming-apps-client.ts)按会话读取控制状态，不截图、不计观看、不发起新对话。Claude SDK 和原生终端通过隐藏的 `streaming_apps_context` 在 `UserPromptSubmit` 和 `PostToolBatch` 注入上下文，同一次接管的续租不重复通知。Pi 在 `context` hook 中向下一次模型调用附加临时状态。提示要求停止输入、保留当前窗口，交还后重新观察。权限检查由 Runner 独立执行，hook 延迟或失败不会恢复输入。
+[接管提示](../../services/agent-runner/ts/src/provider/application-control/application-control-client.ts)按会话读取控制状态，不截图、不计观看、不发起新对话。Claude SDK 和原生终端通过隐藏的 `application_control_context` 在 `UserPromptSubmit` 和 `PostToolBatch` 注入上下文，同一次接管的续租不重复通知。Pi 在 `context` hook 中向下一次模型调用附加临时状态。提示要求停止输入、保留当前窗口，交还后重新观察。权限检查由 Runner 独立执行，hook 延迟或失败不会恢复输入。
 
 [共用转发器](../../services/agent-runner/ts/src/transport/websocket/desktop-stream.ts)使用双向流和背压，单次输入上限 8 MiB，连接超时 10 秒，心跳 30 秒，关闭超时 2 秒。[浏览器表面](../../agent-ui/src/features/workspace/rfb-surface.ts)配置本地等比缩放、固定远端尺寸和点击聚焦。[工作台控制条](../../agent-ui/src/features/desktop-app/application-view.tsx)管理接管、释放焦点、软键盘、中键、重连和返回预览。普通 Computer 模块保留原有连接目标与重试行为。
 
@@ -160,4 +164,4 @@ Personal Runner (uid 1000)              Worker (uid 1001)
 
 ## 验证入口
 
-先看 [PoC 的实测与限制](../../experiments/native-app-streaming/README.md)，再按 [AGENTS.md](../../AGENTS.md)运行 [集成验证](../../services/desktop-app-worker/tests/probe.sh)。测试分别覆盖 Chrome 在容器回环网络的网页导航与跨窗口 Cookie 清理、Mousepad 会话预览、Sky 截图、拖拽中断、多行中文输入、浏览器接管和拒绝旧操作、私有文件写回、真实引擎创建和重开、同进程 Live、只读握手、单次票据、键鼠接管、掉线、人工写锁、FreeCAD 原生保存和浏览器的结果检查。Claude 本地模型和 Pi 原生扩展分别验证接管提示和工具可见性。控制权过期、阻塞与竞争还由 [Runner 单元测试](../../services/agent-runner/ts/tests/unit/harness/desktop-app)覆盖。保留 [Computer 路由回归](../../services/agent-runner/ts/tests/integration/transport/websocket/computer-route.test.ts)。
+先看 [PoC 的实测与限制](../../experiments/native-app-streaming/README.md)，再按 [AGENTS.md](../../AGENTS.md)运行 [集成验证](../../services/desktop-app-worker/tests/probe.sh)。测试分别覆盖 Chrome 批量导航、按编号输入和提交表单、跨窗口 Cookie 清理、Mousepad 会话预览、CUA 控件树和按需截图、批次中断、多行中文输入、浏览器接管和拒绝旧操作、私有文件写回、真实引擎创建和重开、同进程 Live、只读握手、单次票据、键鼠接管、掉线、人工写锁、FreeCAD 原生保存和浏览器的结果检查。Claude 本地模型和 Pi 原生扩展分别验证接管提示和工具可见性。控制权过期、阻塞与竞争还由 [Runner 单元测试](../../services/agent-runner/ts/tests/unit/harness/desktop-app)覆盖。保留 [Computer 路由回归](../../services/agent-runner/ts/tests/integration/transport/websocket/computer-route.test.ts)。

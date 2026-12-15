@@ -13,7 +13,7 @@ export function WorkspaceDesktopAppProvider({ children }: { children: ReactNode 
   const creativity = useCreativity()
   const conversation = useMemo(() => runSessionId && runHarnessId
     ? { provider: runHarnessId, sessionId: runSessionId } : undefined, [runSessionId, runHarnessId])
-  const show = useCallback(() => open("streaming-apps"), [open])
+  const show = useCallback(() => open("application-control"), [open])
   const closed = useCallback((app: DesktopApp) => {
     if (app.projectId && app.sourceId) creativity?.open({ projectId: app.projectId, sessionId: runSessionId,
       space: app.app === "blender" ? "studio" : "cad", selection: { sourceId: app.sourceId } })

@@ -6,6 +6,7 @@ from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import socket
@@ -90,8 +91,8 @@ def exercise(engine, files):
     session = uid()
     _, live = run("open", folder, session=session)
     try:
-        assert run("observe", session=session)[1]["image"].startswith("/9j/")
-        run("act", session=session, inputEvent=dict(type="move", x=480, y=350))
+        assert run("observe", session=session, screenshot=True)[1]["image"].startswith("/9j/")
+        run("act", session=session, actions=[dict(type="move", x=480, y=350)])
         for channel in ("preview", "watch", "input"):
             with socket.socket(socket.AF_UNIX) as connection:
                 connection.settimeout(8)
@@ -143,6 +144,7 @@ def test_chrome():
     # direct HTTP and real cookies without depending on an external site.
     visits = {}
     visited = threading.Event()
+    submitted = threading.Event()
 
     class Page(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -150,7 +152,10 @@ def test_chrome():
             self.send_header("Content-Type", "text/html")
             self.send_header("Set-Cookie", "visit=1; Path=/; Max-Age=3600")
             self.end_headers()
-            self.wfile.write(b"<title>Streaming Apps</title><p>Chrome test</p>")
+            self.wfile.write(b'<title>Application Control</title><form action="/submit">'
+                             b'<input name="item" aria-label="ItemName"><button>SubmitOrder</button></form>')
+            if self.path == "/submit?item=hello":
+                submitted.set()
             if self.path in ("/first", "/same", "/fresh"):
                 visits[self.path] = self.headers.get("Cookie")
                 visited.set()
@@ -166,16 +171,29 @@ def test_chrome():
 
                 opened = browser("open")
                 try:
+                    initial = browser("observe")
+                    assert "Google Chrome" in initial["ax"] and "image" not in initial
                     for path in paths:
                         visited.clear()
-                        browser("act", inputEvent=dict(type="key", modifiers=["ctrl"], key="l"))
-                        browser("act", inputEvent=dict(type="type", text=f"http://127.0.0.1:{server.server_port}{path}"))
-                        browser("act", inputEvent=dict(type="key", key="Return"))
+                        page = browser("act", actions=[
+                            dict(type="key", modifiers=["ctrl"], key="l"),
+                            dict(type="type", text=f"http://127.0.0.1:{server.server_port}{path}"),
+                            dict(type="key", key="Return")])
                         assert visited.wait(8), path
                         assert browser("ping")["pid"] == opened["pid"]
-                        assert base64.b64decode(browser("observe")["image"]).startswith(b"\xff\xd8\xff")
+                        assert "image" not in page
                     if "/same" in paths:
-                        browser("act", inputEvent=dict(type="key", modifiers=["ctrl"], key="n"))
+                        if "ItemName" not in page["ax"]:
+                            page = browser("observe")
+                        field = re.search(r"(\d+) entry .*ItemName", page["ax"])
+                        assert field, page["ax"]
+                        edited = browser("act", actions=[dict(type="type", element=int(field[1]), text="hello")])
+                        button = re.search(r"(\d+) button SubmitOrder", edited["ax"])
+                        assert button, edited["ax"]
+                        frame = browser("act", actions=[dict(type="click", element=int(button[1]))], screenshot=True)
+                        assert submitted.wait(8)
+                        assert base64.b64decode(frame["image"]).startswith(b"\xff\xd8\xff")
+                        browser("act", actions=[dict(type="key", modifiers=["ctrl"], key="n")])
                         deadline = time.monotonic() + 5
                         while not browser("observe")["dialog"]:
                             assert time.monotonic() < deadline, "Expected a second browser window"
@@ -194,7 +212,7 @@ def test_editor():
     directory.mkdir(mode=0o770)
     try:
         session = uid()
-        text = "Streaming Apps 测试".encode("utf-8")
+        text = "Application Control 测试".encode("utf-8")
         (directory / "input.txt").write_bytes(text)
 
         def editor(action, **extra):
@@ -206,31 +224,37 @@ def test_editor():
                 stream.settimeout(8)
                 stream.connect(str(ROOT / session / channel))
                 assert stream.recv(12).startswith(b"RFB ")
-        frame = editor("observe")
+        state = editor("observe")
+        assert "Mousepad" in state["ax"] and "image" not in state
+        frame = editor("observe", screenshot=True)
         assert (frame["width"], frame["height"]) == (1280, 800)
         assert base64.b64decode(frame["image"]).startswith(b"\xff\xd8\xff")
         cancelled = uid()
         post("/cancel", dict(job=cancelled))
         result = post("/run", dict(engine="mousepad", action="act", job=cancelled, session=session,
-                                   inputEvent=dict(type="type", text="stale")), 400)
+                                   actions=[dict(type="type", text="stale")]), 400)
         assert "interrupted" in result["error"]
 
-        # Revoke a drag while the helper is running. This must leave the
-        # working copy and display alive and accept subsequent keyboard input.
-        job = uid()
-        with ThreadPoolExecutor(1) as pool:
-            drag = dict(type="drag", x=10, y=150, to=dict(x=900, y=650), modifiers=["shift"])
-            running = pool.submit(post, "/run", dict(engine="mousepad", action="act", job=job,
-                                                      session=session, inputEvent=drag), 400)
-            time.sleep(.07)
-            post("/cancel", dict(job=job))
-            assert "interrupted" in running.result()["error"]
-        assert editor("ping")["pid"] == opened["pid"]
-        editor("act", inputEvent=dict(type="click", x=150, y=155))
-        editor("act", inputEvent=dict(type="key", modifiers=["ctrl"], key="a"))
-        text = "Streaming Apps\n用户接管后交还".encode()
-        editor("act", inputEvent=dict(type="type", text=text.decode()))
-        editor("act", inputEvent=dict(type="key", modifiers=["ctrl"], key="s"))
+        # Interrupt both a CUA drag and a modified CAD gesture. The queued
+        # Ctrl+Q must never reach the editor, even after another observation.
+        for modifiers in ([], ["shift"]):
+            job = uid()
+            drag = dict(type="drag", x=10, y=150, to=dict(x=900, y=650), modifiers=modifiers)
+            batch = dict(engine="mousepad", action="act", job=job, session=session,
+                         actions=[drag, dict(type="key", key="q", modifiers=["ctrl"])])
+            with ThreadPoolExecutor(1) as pool:
+                running = pool.submit(post, "/run", batch, 400)
+                time.sleep(.07)
+                post("/cancel", dict(job=job))
+                assert "interrupted" in running.result()["error"]
+            assert "Mousepad" in editor("observe")["ax"]
+            assert editor("ping")["pid"] == opened["pid"]
+        text = 'Application Control "quoted" \n用户接管后交还'.encode()
+        edited = editor("act", actions=[dict(type="click", x=150, y=155),
+                                        dict(type="key", modifiers=["ctrl"], key="a"),
+                                        dict(type="type", text=text.decode()),
+                                        dict(type="key", modifiers=["ctrl"], key="s")])
+        assert "Mousepad" in edited["ax"] and "image" not in edited
         time.sleep(.3)
         editor("release")
         editor("export")

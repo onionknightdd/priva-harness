@@ -1,0 +1,7 @@
+{
+  "id": "application-control",
+  "name": "Application Control",
+  "description": "Stream one desktop application and operate its controls through CUA. The user can take over in Workspace.",
+  "icon": "cast",
+  "activation": "always"
+}

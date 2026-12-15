@@ -1,10 +1,10 @@
-import { streamingAppsEn } from "./streaming-apps"
+import { applicationControlEn } from "./application-control"
 import { creativityEn } from "./creativity"
 import { resourcesEn } from "./resources"
 import { modelEn } from "./model"
 
 export const en = {
-  streamingApps: streamingAppsEn,
+  applicationControl: applicationControlEn,
   creativity: creativityEn,
   whiteboard: {
     loading: "Loading whiteboard…",

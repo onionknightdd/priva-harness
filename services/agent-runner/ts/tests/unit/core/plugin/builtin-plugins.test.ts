@@ -43,18 +43,18 @@ describe('built-in plugin registry', () => {
     expect(plugin.mcpServers['registered_computers']).not.toHaveProperty('command')
   })
 
-  it('always loads Streaming Apps outside selectable ids and normalizes duplicate selections', () => {
+  it('always loads Application Control outside selectable ids and normalizes duplicate selections', () => {
     expect(normalizeEnabledPluginIds(undefined)).toEqual([])
     const resident = resolveBuiltinPlugins([])
-    expect(resident).toMatchObject([{ id: 'streaming-apps', name: 'Streaming Apps', icon: 'cast', activation: 'always' }])
+    expect(resident).toMatchObject([{ id: 'application-control', name: 'Application Control', icon: 'cast', activation: 'always' }])
     const [plugin] = resident
     if (!plugin) throw new Error('Missing streaming plugin')
-    expect(Object.keys(plugin.mcpServers)).toEqual(['streaming_apps'])
+    expect(Object.keys(plugin.mcpServers)).toEqual(['application_control'])
     expect(plugin.skillDirs).toEqual([path.join(plugin.rootDir, 'skills', plugin.id)])
     const native: unknown = JSON.parse(readFileSync(path.join(plugin.rootDir, '.claude-plugin/plugin.json'), 'utf8'))
     expect(native).toEqual({ name: plugin.id, skills: './skills' })
-    expect(() => normalizeEnabledPluginIds(['streaming-apps'])).toThrow('Unknown built-in plugin')
-    expect(resolveBuiltinPlugins(['creativity-3d']).map(plugin => plugin.id)).toEqual(['creativity-3d', 'streaming-apps'])
+    expect(() => normalizeEnabledPluginIds(['application-control'])).toThrow('Unknown built-in plugin')
+    expect(resolveBuiltinPlugins(['creativity-3d']).map(plugin => plugin.id)).toEqual(['creativity-3d', 'application-control'])
     expect(normalizeEnabledPluginIds(['agent-dashboard', 'agent-dashboard'])).toEqual(['agent-dashboard'])
   })
 

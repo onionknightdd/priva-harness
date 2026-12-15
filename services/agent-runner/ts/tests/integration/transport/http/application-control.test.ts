@@ -16,16 +16,16 @@ import { appDefinition, type DesktopWorker } from '../../../../src/core/contract
 import { enabledPluginMcpServers } from '../../../../src/core/plugin/plugin-mcp.js'
 import { WHITEBOARD_ENDPOINT_ENV } from '../../../../src/core/tool/whiteboard.js'
 import { ComputerActivity } from '../../../../src/harness/desktop-app/computer-activity.js'
-import { desktopRoutes } from '../../../../src/transport/http/route/streaming-apps.js'
+import { desktopRoutes } from '../../../../src/transport/http/route/application-control.js'
 
 const native = '/api/sandbox/native-applications'
-const local = '/api/sandbox/streaming-apps/call'
+const local = '/api/sandbox/application-control/call'
 const model = { id: randomUUID(), name: 'Box', dimensions: [1, 1, 1] as [number, number, number],
   position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0] as [number, number, number],
   scale: [1, 1, 1] as [number, number, number], bevel: 0, material: {} }
 
 async function setup() {
-  const cwd = await mkdtemp(join(tmpdir(), 'streaming-apps-'))
+  const cwd = await mkdtemp(join(tmpdir(), 'application-control-'))
   const session = { provider: 'pi', sessionId: randomUUID(), cwd }
   const scope = { provider: session.provider, sessionId: session.sessionId }
   const calls: string[] = []
@@ -41,8 +41,9 @@ async function setup() {
     connect: () => new Socket(),
     interact(command) {
       calls.push(command.action)
-      return Promise.resolve(command.action === 'observe'
-        ? { width: 1280, height: 800, dialog: false, image: '/9j/2Q==' } : undefined)
+      return Promise.resolve({ width: 1280, height: 800, dialog: false,
+        ax: command.action === 'observe' ? '42 entry Name' : '42 entry Updated',
+        ...(command.screenshot ? { image: '/9j/2Q==' } : {}) })
     },
     async desktop({ action }, files) {
       calls.push(action)
@@ -78,7 +79,7 @@ async function setup() {
 
 const stream = z.object({ id: z.uuid(), epoch: z.number(), owner: z.string() })
 
-describe('Streaming Apps', () => {
+describe('Application Control', () => {
   it('reuses the temporary Chrome window without desktop activation or workspace files', async () => {
     const { invoke, calls, computerActivity, cleanup } = await setup()
     try {
@@ -89,7 +90,11 @@ describe('Streaming Apps', () => {
       const { id, epoch } = stream.parse((await invoke('open', { app: 'chrome' })).json())
       expect((await invoke('open', { app: 'chrome' })).json()).toMatchObject({ id, name: 'Google Chrome' })
       expect((await invoke('observe', { id })).statusCode).toBe(200)
-      expect((await invoke('act', { id, expectedEpoch: epoch, action: { type: 'key', key: 'l', modifiers: ['ctrl'] } })).statusCode).toBe(200)
+      const result = await invoke('act', { id, expectedEpoch: epoch, actions: [
+        { type: 'key', key: 'l', modifiers: ['ctrl'] }, { type: 'type', text: 'https://example.com' }, { type: 'key', key: 'Return' },
+      ] })
+      expect(result.json()).toMatchObject({ id, epoch, ax: '42 entry Updated' })
+      expect(result.json()).not.toHaveProperty('image')
       expect((await invoke('close', { id })).json()).toEqual({ closed: true })
       expect(calls).toEqual(['open', 'observe', 'act', 'release', 'quit', 'close'])
       expect(computerActivity.scope).toBeUndefined()
@@ -125,44 +130,52 @@ describe('Streaming Apps', () => {
 
   it('loads the resident stdio MCP without a selected plugin and binds it to one conversation', async () => {
     const { session, scope, app, endpoint, invoke, post, calls, cleanup, computerActivity } = await setup()
-    const client = new Client({ name: 'streaming-apps-test', version: '1' })
+    const client = new Client({ name: 'application-control-test', version: '1' })
     try {
-      const spec = enabledPluginMcpServers([], session).find(server => server.name === 'streaming_apps')
+      const spec = enabledPluginMcpServers([], session).find(server => server.name === 'application_control')
       if (!spec) throw new Error('Resident server is missing')
       await client.connect(new StdioClientTransport({ command: spec.command, args: [...spec.args],
         env: { ...spec.env, [WHITEBOARD_ENDPOINT_ENV]: endpoint, PATH: process.env['PATH'] ?? '' } }))
       expect((await client.listTools()).tools.map(tool => tool.name).sort()).toEqual([
-        'streaming_apps_act', 'streaming_apps_close', 'streaming_apps_context', 'streaming_apps_list',
-        'streaming_apps_observe', 'streaming_apps_open', 'streaming_apps_status',
+        'application_control_act', 'application_control_close', 'application_control_context', 'application_control_list',
+        'application_control_observe', 'application_control_open', 'application_control_status',
       ])
-      const result = await client.callTool({ name: 'streaming_apps_open', arguments: { app: 'mousepad' } })
+      const result = await client.callTool({ name: 'application_control_open', arguments: { app: 'mousepad' } })
       const block = result.content[0]
       if (block?.type !== 'text' || result.isError) throw new Error(JSON.stringify(block))
       const { id, epoch } = stream.parse(JSON.parse(block.text))
       expect((await invoke('open', { app: 'mousepad' })).json()).toMatchObject({ id })
       expect(calls).toEqual(['open'])
       const context = async () => {
-        const result = await client.callTool({ name: 'streaming_apps_context', arguments: { event: 'PostToolBatch' } })
+        const result = await client.callTool({ name: 'application_control_context', arguments: { event: 'PostToolBatch' } })
         const first = result.content[0]
         if (result.isError || first?.type !== 'text') throw new Error('Expected context')
         return JSON.parse(first.text) as unknown
       }
-      expect(spec.hiddenTools).toContain('streaming_apps_context')
-      const args = { id, expectedEpoch: epoch, action: { type: 'click', x: 10, y: 20 } }
+      expect(spec.hiddenTools).toContain('application_control_context')
+      const args = { id, expectedEpoch: epoch, actions: [{ type: 'click', element: 42 }, { type: 'type', text: 'Updated' }] }
       expect((await invoke('act', args)).statusCode).toBe(409)
-      const frame = await client.callTool({ name: 'streaming_apps_observe', arguments: { id } })
+      const frame = await client.callTool({ name: 'application_control_observe', arguments: { id } })
       const metadata = z.object({ type: z.literal('text'), text: z.string() }).parse(frame.content[0])
       expect(JSON.parse(metadata.text)).toMatchObject({ id, epoch, width: 1280, height: 800 })
-      expect(frame.content[1]).toEqual({ type: 'image', data: '/9j/2Q==', mimeType: 'image/jpeg' })
+      expect(frame.content.slice(1)).toEqual([{ type: 'text', text: '42 entry Name' }])
+      for (const actions of [[], Array.from({ length: 13 }, () => args.actions[0])]) {
+        expect((await invoke('act', { ...args, actions })).statusCode).toBe(400)
+      }
       for (const action of [{ type: 'key', key: 's --window 2' }, { type: 'click', x: 1280, y: 20 },
-        { type: 'type', text: 'abc', display: ':99' }, { type: 'launch_app', app: 'browser' }]) {
-        expect((await invoke('act', { ...args, action })).statusCode).toBe(400)
+        { type: 'type', text: 'abc', display: ':99' }, { type: 'launch_app', app: 'browser' },
+        { type: 'click', element: -1 }, { type: 'click', element: 42, x: 20, y: 30 }, { type: 'js', code: 'app.quit()' }]) {
+        expect((await invoke('act', { ...args, actions: [...args.actions, action] })).statusCode).toBe(400)
       }
       const other = { ...session, sessionId: randomUUID() }
       expect((await invoke('observe', { id }, other)).statusCode).toBe(404)
       expect((await invoke('act', args, other)).statusCode).toBe(404)
-      expect((await client.callTool({ name: 'streaming_apps_act', arguments: args })).isError).toBeFalsy()
-      expect(calls).toEqual(['open', 'observe', 'act'])
+      const updated = await client.callTool({ name: 'application_control_act', arguments: args })
+      expect(updated.content.slice(1)).toEqual([{ type: 'text', text: '42 entry Updated' }])
+      const visual = await client.callTool({ name: 'application_control_act', arguments: { ...args, screenshot: true } })
+      expect(visual.content.slice(1)).toEqual([{ type: 'text', text: '42 entry Updated' },
+        { type: 'image', data: '/9j/2Q==', mimeType: 'image/jpeg' }])
+      expect(calls).toEqual(['open', 'observe', 'act', 'act'])
       expect(computerActivity.scope).toBeUndefined()
       expect((await invoke('status', {}, { ...session, provider: 'claude' })).json()).toEqual({ active: null })
       expect((await invoke('close', { id }, { ...session, sessionId: randomUUID() })).statusCode).toBe(404)

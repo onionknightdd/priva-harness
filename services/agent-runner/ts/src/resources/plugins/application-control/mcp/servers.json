@@ -1,0 +1,7 @@
+{
+  "application_control": {
+    "runnerModule": "provider/application-control/application-control-mcp",
+    "contextTool": "application_control_context",
+    "inheritEnv": ["PRIVA_PLUGIN_SESSION", "PRIVA_WHITEBOARD_ENDPOINT_FILE"]
+  }
+}

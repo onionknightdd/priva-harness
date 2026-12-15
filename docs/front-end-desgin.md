@@ -1326,7 +1326,7 @@ Bash / shell 只检查首个执行文件，允许常见的 `cd … &&`、环境�
 | `rg` / `grep` / `git grep` / `fd`、原生 Grep / Glob / find | 文件外框固定，内容行复用 Bash 的分段上卷动效 | SearchCode |
 | `curl` / `wget` / HTTPie、WebFetch / WebSearch | 旋转地球 | 地球 |
 | 3D Creativity 技能、原生工具和 MCP（含打开项目） | 三色虚线立方体绕竖轴匀速旋转，每圈 3 秒 | 原版三色 `BoxDashed` |
-| Streaming Apps 技能、`streaming_apps_*` 和对应 MCP 调用 | 青绿信号弧由内向外依次亮起，每轮 1.5 秒 | 蓝色屏幕、青绿信号和橙色源点的 Lucide `Cast` |
+| Application Control 技能、`application_control_*` 和对应 MCP 调用 | 青绿信号弧由内向外依次亮起，每轮 1.5 秒 | 蓝色屏幕、青绿信号和橙色源点的 Lucide `Cast` |
 | 其他 Skill | Dashboard 星光、OpenMotion 场记板、Computer Use 指针；其余技能快速翻页 | 专属图标或与 Memory 共用书本 |
 | memory | 慢速翻页 | 书本 |
 | Read 单图、`image_read` | AnalyzingImage 扫描 | Codex 图片（imageView） |
@@ -3747,7 +3747,7 @@ o [动态串流] 设计零件          | +--------------------------+ |
 - 切换两个已展开的会话时保留卡片，避免重播入场动效。任务清单的展开状态属于当前会话。
   同目录切换时原位刷新 Git 数据，换目录时立即移除旧数据，并为分支和变更各预留一行。
 - 在 Git 分组下方按需显示[只读串流预览](../agent-ui/src/features/desktop-app/preview.tsx)，电脑在上，应用在下，各一张。常驻卡片、Popover 和手机底部 Sheet 使用相同内容。点击预览进入相应标签，只有 Workspace 可以操作电脑、接管应用、交还和保存。
-- [侧栏会话](../agent-ui/src/features/sidebar/content/project-session-item.tsx)在标题前显示一个动态彩色 [StreamingAppsIcon](../agent-ui/src/features/desktop-app/streaming-apps-icon.tsx)，保留运行状态点和任务数。任一串流存在就保留图标，减少动态效果时用静态图标。应用标签、空窗口、摘要与历史工具行用静态版本，当前技能和工具调用沿用[工具图标规则](#agent-工具图标)。
+- [侧栏会话](../agent-ui/src/features/sidebar/content/project-session-item.tsx)在标题前显示一个动态彩色 [ApplicationControlIcon](../agent-ui/src/features/desktop-app/application-control-icon.tsx)，保留运行状态点和任务数。任一串流存在就保留图标，减少动态效果时用静态图标。应用标签、空窗口、摘要与历史工具行用静态版本，当前技能和工具调用沿用[工具图标规则](#agent-工具图标)。
 - 可见的摘要或 Workspace 有人在看就保持连接。最后一个观看窗口离开 10 分钟后，电脑移除预览并保留系统桌面，单应用尝试安全退出。未写回文件或保存对话框阻止退出时保留恢复入口。详见[串流服务](architecture/native-application-streaming.md)。
 - 点击项目整行定位到当前工作目录，后台任务打开本会话列表，变更行打开工作区的 Git 变更列表。
   工作区保留文件标签。切换会话、切换布局或打开工作区入口时关闭临时弹层。
@@ -4838,7 +4838,7 @@ Trace 分组和工具图标识别回归从仓库根目录运行
 展开和收起，以及并发调用、Codemode 嵌套调用和本轮结束时的图标切换。
 还检查独立 Bash、分组后的静态 Bash、主聊天和子 Agent 滚轮及展开行的图标尺寸，
 快速连续插入时滚轮最多三行、收起后隐藏的转圈停止、重新展开后 Read 详情保持打开。
-Streaming Apps 覆盖技能、普通工具与 MCP 的三色图标，检查仅当前项的两条信号弧播放动效。
+Application Control 覆盖技能、普通工具与 MCP 的三色图标，检查仅当前项的两条信号弧播放动效。
 另用 390px 宽度和 `?dark&reduced-motion` 验证窄屏。
 
 图片工具卡片浏览器回归：在 `agent-ui/` 运行

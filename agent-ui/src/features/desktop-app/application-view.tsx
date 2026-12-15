@@ -22,7 +22,7 @@ export function ApplicationView({ initial, conversation, workspace, preview, onC
   onClose: (app: DesktopApp) => void; onStatus: (status: StreamStatus) => void
 }) {
   const { t } = useTranslation()
-  const label = (key: string) => t("streamingApps." + key)
+  const label = (key: string) => t("applicationControl." + key)
   const [compact, setCompact] = useState(true)
   const [saved, setSaved] = useState(false)
   const [mount] = useState(() => document.createElement("div"))

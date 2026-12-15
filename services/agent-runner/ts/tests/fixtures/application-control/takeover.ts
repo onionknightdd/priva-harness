@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import type { CreativityEngine } from '../../../src/core/contract/creativity-3d.js'
 import type { DesktopWorker } from '../../../src/core/contract/desktop-app.js'
-import type { DesktopSession } from '../../../src/core/plugin/streaming-apps-tools.js'
+import type { DesktopSession } from '../../../src/core/plugin/application-control-tools.js'
 
 export const editor: DesktopWorker & CreativityEngine = {
   catalog: () => Promise.resolve([{ id: 'mousepad', name: 'Mousepad', description: 'Text', extensions: ['txt'], kind: 'file' }]),
@@ -18,7 +18,7 @@ export const editor: DesktopWorker & CreativityEngine = {
 
 export async function takeEditor(api: FastifyInstance, origin: string, session: DesktopSession) {
   const native = '/api/sandbox/native-applications'
-  const opened = await api.inject({ method: 'POST', url: '/api/sandbox/streaming-apps/call',
+  const opened = await api.inject({ method: 'POST', url: '/api/sandbox/application-control/call',
     payload: { session, name: 'open', args: { app: 'mousepad' } } })
   const { id, epoch } = z.object({ id: z.uuid(), epoch: z.int() }).parse(opened.json())
   const browser = { origin, host: new URL(origin).host }

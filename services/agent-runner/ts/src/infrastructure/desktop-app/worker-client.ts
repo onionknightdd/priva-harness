@@ -74,7 +74,7 @@ export class DesktopWorkerClient implements DesktopWorker {
   async interact(command: Interaction, signal: AbortSignal) {
     // GUI requests and responses fit in the socket message. No staging files.
     const result = await this.dispatch(randomUUID(), command, signal)
-    return command.action === 'observe' ? appFrame.parse(result) : undefined
+    return appFrame.parse(result)
   }
 
   private async dispatch(job: string, command: object, signal?: AbortSignal) {

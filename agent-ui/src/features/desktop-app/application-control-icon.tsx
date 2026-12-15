@@ -2,7 +2,7 @@ import { CastIcon, type LucideProps } from "lucide-react"
 import { forwardRef } from "react"
 import { cn } from "@/lib/utils"
 
-export const StreamingAppsIcon = forwardRef<SVGSVGElement, LucideProps>(function StreamingAppsIcon(
+export const ApplicationControlIcon = forwardRef<SVGSVGElement, LucideProps>(function ApplicationControlIcon(
   { size = 16, className, ...props }, ref,
 ) {
   return (

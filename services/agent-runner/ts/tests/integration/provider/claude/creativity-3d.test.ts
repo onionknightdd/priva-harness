@@ -11,9 +11,9 @@ import { creativityTools } from '../../../../src/core/plugin/creativity-3d-tools
 import { WHITEBOARD_ENDPOINT_ENV } from '../../../../src/core/tool/whiteboard.js'
 import { resolveBundledClaudeExecutable } from '../../../../src/provider/claude/claude-executable.js'
 import { ClaudeRuntime } from '../../../../src/provider/claude/claude-runtime.js'
-import { desktopRoutes } from '../../../../src/transport/http/route/streaming-apps.js'
+import { desktopRoutes } from '../../../../src/transport/http/route/application-control.js'
 import { modelMessage, type ModelRequest } from '../../../fixtures/terminal/claude-tui-fixture.js'
-import { editor, takeEditor } from '../../../fixtures/streaming-apps/takeover.js'
+import { editor, takeEditor } from '../../../fixtures/application-control/takeover.js'
 import { testRunSpec } from '../../../support/run-spec.js'
 
 it.skipIf(!resolveBundledClaudeExecutable())('offers 3D Creativity in a Claude SDK turn and reports successful preview navigation', async () => {
@@ -25,7 +25,7 @@ it.skipIf(!resolveBundledClaudeExecutable())('offers 3D Creativity in a Claude S
   await app.register(websocket)
   await app.register(desktopRoutes, { allowedOrigins: [], worker: editor })
   const prefix = 'mcp__creativity_3d__creativity_3d_'
-  const streamingPrefix = 'mcp__streaming_apps__streaming_apps_'
+  const streamingPrefix = 'mcp__application_control__application_control_'
   const offered = new Set<string>()
   const completed: string[] = []
   let skill = false
@@ -40,9 +40,9 @@ it.skipIf(!resolveBundledClaudeExecutable())('offers 3D Creativity in a Claude S
     const body = request.body as ModelRequest
     const requestText = JSON.stringify(body)
     if (requestText.includes('The user has taken control. Stop all app input')) takeoverNotice = true
-    if (body.tools?.some(tool => tool['name'] === 'mcp__streaming_apps__streaming_apps_context')) hostToolVisible = true
+    if (body.tools?.some(tool => tool['name'] === 'mcp__application_control__application_control_context')) hostToolVisible = true
     if (requestText.includes('creativity-3d:creativity-3d')) skill = true
-    if (requestText.includes('streaming-apps:streaming-apps')) streamingSkill = true
+    if (requestText.includes('application-control:application-control')) streamingSkill = true
     for (const tool of body.tools ?? []) {
       const name = String(tool['name'])
       if (name.startsWith(prefix) || name.startsWith(streamingPrefix)) offered.add(name)

@@ -70,7 +70,7 @@ describe('resolveClaudeQueryOptions', () => {
     expect(options.model).toBe('deepseek-v4-flash')
     expect(options.agentProgressSummaries).toBe(true)
     expect(options.allowDangerouslySkipPermissions).toBe(true)
-    expect(options.disallowedTools).toEqual([...CLAUDE_DISALLOWED_TOOLS, 'mcp__streaming_apps__streaming_apps_context'])
+    expect(options.disallowedTools).toEqual([...CLAUDE_DISALLOWED_TOOLS, 'mcp__application_control__application_control_context'])
     expect(options.disallowedTools).toContain('DesignSync')
     expect(options.disallowedTools).toContain('SendFeedback')
     expect(options.disallowedTools).not.toContain('CronCreate')
@@ -89,7 +89,7 @@ describe('resolveClaudeQueryOptions', () => {
     expect(options.forkSession).toBeUndefined()
     expect(options.continue).toBeUndefined()
     expect(options.sessionId).toMatch(/^[0-9a-f-]{36}$/u)
-    expect(options.mcpServers?.['streaming_apps']).toMatchObject({ alwaysLoad: true,
+    expect(options.mcpServers?.['application_control']).toMatchObject({ alwaysLoad: true,
       env: { PRIVA_PLUGIN_SESSION: JSON.stringify({ provider: 'claude', sessionId: options.sessionId, cwd: spec.cwd }) } })
     expect(options.env).not.toHaveProperty('CLAUDE_CONFIG_DIR')
     expect(options.env).not.toHaveProperty('PI_CODING_AGENT_DIR')
@@ -261,7 +261,7 @@ it('replaces the Code prompt and excludes only the approved extra tools in Agent
   const code = await resolveClaudeQueryOptions(spec)
   expect(agent.systemPrompt).toBe(PLATFORM_INSTRUCTIONS)
   expect(code.systemPrompt).toEqual({ type: 'preset', preset: 'claude_code', append: PLATFORM_INSTRUCTIONS })
-  expect(agent.disallowedTools).toEqual([...CLAUDE_DISALLOWED_TOOLS, 'EnterPlanMode', 'ExitPlanMode', 'EnterWorktree', 'ExitWorktree', 'ReportFindings', 'mcp__streaming_apps__streaming_apps_context'])
-  expect(code.disallowedTools).toEqual([...CLAUDE_DISALLOWED_TOOLS, 'mcp__streaming_apps__streaming_apps_context'])
+  expect(agent.disallowedTools).toEqual([...CLAUDE_DISALLOWED_TOOLS, 'EnterPlanMode', 'ExitPlanMode', 'EnterWorktree', 'ExitWorktree', 'ReportFindings', 'mcp__application_control__application_control_context'])
+  expect(code.disallowedTools).toEqual([...CLAUDE_DISALLOWED_TOOLS, 'mcp__application_control__application_control_context'])
   expect(agent.permissionMode).toBe(code.permissionMode)
 })

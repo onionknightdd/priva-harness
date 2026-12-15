@@ -17,7 +17,7 @@ import { enabledPluginMcpServers } from '../../../src/core/plugin/plugin-mcp.js'
 import { creativityTools } from '../../../src/core/plugin/creativity-3d-tools.js'
 import { WHITEBOARD_ENDPOINT_ENV } from '../../../src/core/tool/whiteboard.js'
 import { WorkerClient } from '../../../src/infrastructure/creativity-3d/worker-client.js'
-import { desktopRoutes } from '../../../src/transport/http/route/streaming-apps.js'
+import { desktopRoutes } from '../../../src/transport/http/route/application-control.js'
 
 const cwd = await mkdtemp(join(tmpdir(), 'creativity-'))
 const app = Fastify()

@@ -1,4 +1,4 @@
-export const streamingAppsZh = {
+export const applicationControlZh = {
   active: "会话正在串流", busy: "应用正在处理任务，请稍后重试接管。",
   tab: "应用", title: "应用串流", open: "在工作区打开 {{name}}", empty: "当前会话没有正在串流的应用",
   hint: "告诉 Agent 想打开的应用或文件。", watch: "只读", control: "已接管", take: "接管", return: "交还",
@@ -7,7 +7,7 @@ export const streamingAppsZh = {
   fileHint: "请先在应用内按 Ctrl+S 保存副本，再写回工作区。", saved: "已写回工作区", scratch: "临时窗口，关闭后不会保留文件。",
   more: "更多", fit: "适应窗口", scale: "原始大小", middle: "模拟鼠标中键", keyboard: "键盘", releaseFocus: "释放键盘焦点",
 }
-export const streamingAppsEn: Record<keyof typeof streamingAppsZh, string> = {
+export const applicationControlEn: Record<keyof typeof applicationControlZh, string> = {
   active: "Session is streaming", busy: "The app is busy. Try taking control again in a moment.",
   tab: "Apps", title: "App stream", open: "Open {{name}} in Workspace", empty: "No app is streaming in this conversation",
   hint: "Tell the agent which app or file to open.", watch: "Read only", control: "In control", take: "Take control", return: "Release",

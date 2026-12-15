@@ -25,7 +25,7 @@ test("matching native tools and MCP servers share icons without taking over unre
     NotebookRead: "read", MultiEdit: "edit", ToolSearch: "other", Read: "read", Write: "write", Edit: "edit",
   })) assert.equal(toolIconKind(name), kind, name)
   for (const [serverName, kind] of Object.entries({
-    creativity_3d: "creativity", streaming_apps: "streamingApps", cua_repl: "desktop", registered_computers: "desktop",
+    creativity_3d: "creativity", application_control: "applicationControl", cua_repl: "desktop", registered_computers: "desktop",
     node_repl: "bash", cdp: "browser", memory: "memory",
   })) {
     assert.equal(toolIconKind(serverName), kind, serverName)
@@ -34,10 +34,10 @@ test("matching native tools and MCP servers share icons without taking over unre
   assert.equal(toolIconKind("creativity_3d_open_preview"), "creativity")
   assert.equal(toolIconKind("mcp__creativity_3d__creativity_3d_capture_view"), "creativity")
   for (const action of ["list", "open", "status", "close"]) {
-    assert.equal(toolIconKind(`streaming_apps_${action}`), "streamingApps")
-    assert.equal(toolIconKind(`mcp__streaming_apps__streaming_apps_${action}`), "streamingApps")
+    assert.equal(toolIconKind(`application_control_${action}`), "applicationControl")
+    assert.equal(toolIconKind(`mcp__application_control__application_control_${action}`), "applicationControl")
   }
-  for (const toolName of ["creativity_3d_open_preview", "streaming_apps_open", "Read", "memory", "node_repl", "grep"]) {
+  for (const toolName of ["creativity_3d_open_preview", "application_control_open", "Read", "memory", "node_repl", "grep"]) {
     assert.equal(toolIconKind({ serverName: "other", toolName }), "mcp")
   }
 })
@@ -47,9 +47,9 @@ test("built-in skills take priority over the generic page turn", () => {
   assert.equal(skillIconKind("creativity-3d"), "creativity")
   assert.equal(skillIconKind("creativity-3d:creativity-3d"), "creativity")
   assert.equal(skillIconKind("other:creativity-3d"), "skill")
-  assert.equal(skillIconKind("streaming-apps"), "streamingApps")
-  assert.equal(skillIconKind("streaming-apps:streaming-apps"), "streamingApps")
-  assert.equal(skillIconKind("other:streaming-apps"), "skill")
+  assert.equal(skillIconKind("application-control"), "applicationControl")
+  assert.equal(skillIconKind("application-control:application-control"), "applicationControl")
+  assert.equal(skillIconKind("other:application-control"), "skill")
   assert.equal(skillIconKind("openmotion"), "openmotion")
   assert.equal(skillIconKind("computer-use:registered-computers"), "desktop")
   assert.equal(skillIconKind("other:openmotion"), "skill")

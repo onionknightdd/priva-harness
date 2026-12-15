@@ -56,7 +56,7 @@ try {
   await page.waitForSelector("body[data-session]")
   const session = { ...JSON.parse(await page.evaluate(() => document.body.dataset.session)), cwd }
   const call = (name, args, expected = 200) => JSON.parse(exec("node", "--input-type=module", "-e", `
-    const response = await fetch("http://127.0.0.1:8001/api/sandbox/streaming-apps/call", {
+    const response = await fetch("http://127.0.0.1:8001/api/sandbox/application-control/call", {
       method: "POST", headers: {"Content-Type":"application/json"}, body: process.argv[1] })
     if (response.status !== Number(process.argv[2])) throw Error(await response.text())
     console.log(await response.text())`, JSON.stringify({ session, name, args }), String(expected)))
@@ -98,9 +98,9 @@ try {
   assert.equal(call("status", {}).active.owner, "agent")
   const frame = call("observe", { id: stream.id })
   assert.equal(frame.id, stream.id)
-  assert.ok(frame.image.startsWith("/9j/"))
-  const act = (action, expected = 200) => call("act", { id: stream.id, expectedEpoch: frame.epoch, action }, expected)
-  act({ type: "type", text: "agent / " })
+  assert.ok(frame.ax && !frame.image)
+  const act = (action, expected = 200) => call("act", { id: stream.id, expectedEpoch: frame.epoch, actions: [action] }, expected)
+  assert.ok(act({ type: "type", text: "agent / " }).ax)
   await page.hover(preview + " button")
   await page.mouse.wheel({ deltaY: 3 })
   await click(preview + " button")

@@ -1,7 +1,7 @@
 import { ComputerActivity } from '../../harness/desktop-app/computer-activity.js'
 import type { DesktopWorker } from '../../core/contract/desktop-app.js'
 import type { CreativityEngine } from '../../core/contract/creativity-3d.js'
-import { desktopRoutes } from './route/streaming-apps.js'
+import { desktopRoutes } from './route/application-control.js'
 import type { MotionRuntime } from '../../core/contract/motion.js'
 import { motionRoutes } from './route/motion.js'
 import { WhiteboardService } from '../../harness/whiteboard/whiteboard-service.js'

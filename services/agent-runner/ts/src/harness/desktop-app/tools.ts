@@ -1,5 +1,5 @@
 import type { DesktopWorker } from '../../core/contract/desktop-app.js'
-import { desktopTools, scopeOf, type DesktopSession, type DesktopTool, type Launch } from '../../core/plugin/streaming-apps-tools.js'
+import { desktopTools, scopeOf, type DesktopSession, type DesktopTool, type Launch } from '../../core/plugin/application-control-tools.js'
 import { busy, state, type DesktopAppService } from './desktop-app-service.js'
 import { openFile, validateFile } from './file-binding.js'
 
@@ -21,18 +21,15 @@ export class DesktopTools {
           return { active: { ...state(current), takeoverEpoch: current.observedEpoch !== current.epoch ? current.takeoverEpoch : undefined } }
         })
       }
-      case 'observe': return await this.service.interact(desktopTools.observe.schema.parse(raw).id, scope)
-      case 'act': {
-        const input = desktopTools.act.schema.parse(raw)
-        return await this.service.interact(input.id, scope, input)
-      }
+      case 'observe': case 'act':
+        return await this.service.interact(scope, desktopTools[name].schema.parse(raw))
       case 'close': return await this.service.closeForAgent(desktopTools.close.schema.parse(raw).id, scope)
       case 'open': {
         const input = desktopTools.open.schema.parse(raw)
         const { app, file } = input
         const definition = (await this.service.catalog()).find(item => item.id === app)
         const worker = this.worker
-        if (!worker || !definition) throw new Error('OFFLINE: Choose an installed app from streaming_apps_list')
+        if (!worker || !definition) throw new Error('OFFLINE: Choose an installed app from application_control_list')
         if (file) validateFile(file, definition.extensions)
         const current = this.service.active?.scope ? this.service.active : undefined
         if (current && (current.scope !== scope || current.app !== app)) throw new Error(busy)

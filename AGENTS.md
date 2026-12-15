@@ -184,7 +184,7 @@ applications serially in temporary containers and uses synthetic files.
 [the streaming lifecycle](docs/architecture/native-application-streaming.md).
 From `services/agent-runner/ts/` run the following checks.
 
-- `TMPDIR=/tmp npx vitest run --maxWorkers=1 --testTimeout=30000 tests/unit/harness/creativity-3d tests/unit/harness/desktop-app tests/integration/transport/http/streaming-apps.test.ts tests/unit/computer-config.test.ts tests/integration/transport/http/creativity-3d.test.ts tests/integration/transport/websocket/computer-route.test.ts tests/unit/core/plugin tests/integration/transport/http/sessions.test.ts tests/integration/provider/claude/creativity-3d.test.ts tests/integration/transport/http/git-status.test.ts tests/integration/transport/http/git-repository.test.ts`
+- `TMPDIR=/tmp npx vitest run --maxWorkers=1 --testTimeout=30000 tests/unit/harness/creativity-3d tests/unit/harness/desktop-app tests/integration/transport/http/application-control.test.ts tests/unit/computer-config.test.ts tests/integration/transport/http/creativity-3d.test.ts tests/integration/transport/websocket/computer-route.test.ts tests/unit/core/plugin tests/integration/transport/http/sessions.test.ts tests/integration/provider/claude/creativity-3d.test.ts tests/integration/transport/http/git-status.test.ts tests/integration/transport/http/git-repository.test.ts`
 - `TMPDIR=/tmp npm test -- --maxWorkers=1 --testTimeout=30000` runs the entire suite serially.
 - `node --import tsx tests/fixtures/creativity-3d/pi-probe.ts`
 - `node --import tsx tests/fixtures/creativity-3d/native-probe.ts`

@@ -2,7 +2,7 @@ import type { FastifyPluginCallback } from 'fastify'
 import { z } from 'zod'
 import type { CreativityEngine } from '../../../core/contract/creativity-3d.js'
 import type { DesktopWorker } from '../../../core/contract/desktop-app.js'
-import { desktopSession, desktopTools } from '../../../core/plugin/streaming-apps-tools.js'
+import { desktopSession, desktopTools } from '../../../core/plugin/application-control-tools.js'
 import { errorMessage } from '../../../core/util/errors.js'
 import { CreativityService } from '../../../harness/creativity-3d/creativity-service.js'
 import type { ComputerActivity } from '../../../harness/desktop-app/computer-activity.js'
@@ -34,7 +34,7 @@ export const desktopRoutes: FastifyPluginCallback<{
       : detail.includes('NOT_FOUND') ? 404 : detail.includes('OFFLINE') ? 503 : detail.includes('BUSY') ? 429 : 400
     void reply.code(status).send({ detail })
   })
-  server.post('/api/sandbox/streaming-apps/call', async request => {
+  server.post('/api/sandbox/application-control/call', async request => {
     if (request.headers.origin || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.raw.socket.remoteAddress ?? '')) {
       throw new Error('FORBIDDEN: Expected a local MCP connection')
     }

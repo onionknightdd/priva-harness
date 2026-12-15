@@ -7,7 +7,7 @@ import websocket from '@fastify/websocket'
 import multipart from '@fastify/multipart'
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { desktopRoutes } from '../../../../src/transport/http/route/streaming-apps.js'
+import { desktopRoutes } from '../../../../src/transport/http/route/application-control.js'
 import { storeFor } from '../../../../src/harness/creativity-3d/creativity-service.js'
 
 describe('3D Creativity HTTP', () => {

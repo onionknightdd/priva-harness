@@ -10,8 +10,8 @@ import websocket from '@fastify/websocket'
 import { z } from 'zod'
 import { creativityTools } from '../../../src/core/plugin/creativity-3d-tools.js'
 import { WHITEBOARD_ENDPOINT_ENV } from '../../../src/core/tool/whiteboard.js'
-import { editor, takeEditor } from '../streaming-apps/takeover.js'
-import { desktopRoutes } from '../../../src/transport/http/route/streaming-apps.js'
+import { editor, takeEditor } from '../application-control/takeover.js'
+import { desktopRoutes } from '../../../src/transport/http/route/application-control.js'
 
 const root = await realpath(await mkdtemp(join(os.tmpdir(), 'priva-pi-creativity-')))
 os.homedir = () => root
@@ -37,7 +37,7 @@ try {
   const resourceLoader = await createPiResourceLoader(cwd, agentDir, settingsManager, undefined, [], [], ['creativity-3d'], sessionId)
   const skill = resourceLoader.getSkills().skills.find(s => s.name === 'creativity-3d')
   assert.ok(skill)
-  assert.ok(resourceLoader.getSkills().skills.some(item => item.name === 'streaming-apps'))
+  assert.ok(resourceLoader.getSkills().skills.some(item => item.name === 'application-control'))
   for (const file of ['viewer', 'blender', 'freecad']) {
     assert.ok((await stat(join(skill.baseDir, 'references', file + '.md'))).isFile())
   }
@@ -48,9 +48,9 @@ try {
     const tools = () => session.agent.state.tools.filter(tool => tool.name.startsWith(prefix))
     const expected = Object.keys(creativityTools).map(name => prefix + name).sort()
     const deadline = Date.now() + 30_000
-    const desktop = () => session.agent.state.tools.filter(tool => tool.name.startsWith('mcp__streaming_apps__'))
+    const desktop = () => session.agent.state.tools.filter(tool => tool.name.startsWith('mcp__application_control__'))
     while ((tools().length < expected.length || desktop().length < 6) && Date.now() < deadline) await pause(50)
-    assert.deepEqual(desktop().map(tool => tool.name).sort(), ['act', 'close', 'list', 'observe', 'open', 'status'].map(name => 'mcp__streaming_apps__streaming_apps_' + name))
+    assert.deepEqual(desktop().map(tool => tool.name).sort(), ['act', 'close', 'list', 'observe', 'open', 'status'].map(name => 'mcp__application_control__application_control_' + name))
     const status = desktop().find(tool => tool.name.endsWith('_status'))
     assert.ok(status)
     const response = await status.execute('pi-desktop-status', {})

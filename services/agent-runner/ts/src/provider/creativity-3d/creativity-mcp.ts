@@ -8,7 +8,7 @@ import { errorMessage } from '../../core/util/errors.js'
 import { readClaudeTerminalState } from '../claude/terminal/claude-terminal-hooks.js'
 
 const server = new McpServer({ name: 'creativity-3d', version: '1.0.0' }, {
-  instructions: 'Use the creativity-3d skill. Resolve versioned selections, inspect dependencies and validate drafts before applying. Use open_preview to show results. Use streaming_apps_observe and streaming_apps_act for the same native window. Stop edits on user takeover.',
+  instructions: 'Use the creativity-3d skill. Resolve versioned selections, inspect dependencies and validate drafts before applying. Use open_preview to show results. Use application_control_observe and application_control_act for the same native window. Stop edits on user takeover.',
 })
 const launch = creativitySession.extend({ sessionId: z.string(), terminalDir: z.string().optional() })
 

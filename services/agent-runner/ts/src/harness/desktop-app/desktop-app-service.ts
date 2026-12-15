@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { streamIdleMs } from './computer-activity.js'
-import type { AppInput, DesktopWorker, StreamMode } from '../../core/contract/desktop-app.js'
+import type { DesktopWorker, StreamMode } from '../../core/contract/desktop-app.js'
+import type { AppRequest } from '../../core/plugin/application-control-tools.js'
 import { errorMessage } from '../../core/util/errors.js'
 
 export interface BrowserIdentity { principal: string; tab: string }
@@ -42,7 +43,7 @@ export function state(app: Application) {
 export const busy = 'BUSY: Finish or close the other native application first'
 const denied = 'NOT_FOUND: Application session unavailable'
 const stale = 'VERSION_CONFLICT: Control changed. Reconnect in observation mode.'
-const taken = 'CONTROL_HELD: The user has taken control of this streamed app. Stop input, including pending actions. Do not switch to Computer Use. Wait for handoff and call streaming_apps_observe again.'
+const taken = 'CONTROL_HELD: The user has taken control of this streamed app. Stop input, including pending actions. Do not switch to Computer Use. Wait for handoff and call application_control_observe again.'
 const processing = 'BUSY: Application is processing a task. Try again when it finishes.'
 const leaseMs = 30_000
 
@@ -207,9 +208,10 @@ export class DesktopAppService {
     return this.app
   }
 
-  async interact(id: string, scope: string, input?: { expectedEpoch: number; action: AppInput }) {
+  async interact(scope: string, input: AppRequest) {
+    const { id, screenshot = false } = input
     const app = this.scoped(id, scope)
-    if (input && app.leaseUntil) throw new Error(taken)
+    if ('actions' in input && app.leaseUntil) throw new Error(taken)
     // Never buffer gestures behind other gestures, a render or an ownership change.
     if (this.interaction || this.pending > Number(this.checking)) throw new Error(processing)
     const controller = new AbortController()
@@ -220,23 +222,25 @@ export class DesktopAppService {
         signal.throwIfAborted()
         this.scoped(id, scope)
         if (!this.worker) throw new Error('OFFLINE: Application worker unavailable')
-        const target = { engine: app.app, session: id }
+        const target = { engine: app.app, session: id, screenshot }
         const epoch = app.epoch
-        if (input) {
+        if ('actions' in input) {
           if (app.leaseUntil) throw new Error(taken)
           if (input.expectedEpoch !== epoch || app.observedEpoch !== epoch) {
-            throw new Error('VERSION_CONFLICT: Call streaming_apps_observe again before acting. Do not replay old input.')
+            throw new Error('VERSION_CONFLICT: Call application_control_observe again before acting. Do not replay old input.')
           }
           if (app.error) throw new Error('CONTROL_HELD: Resolve the failed checkpoint in Workspace before editing.')
           // Even an interrupted gesture can have changed the working copy.
-          if (input.action.type !== 'move') app.dirty = true
-          await this.worker.interact({ ...target, action: 'act', inputEvent: input.action }, signal)
-          signal.throwIfAborted()
-          return state(app)
+          if (input.actions.some(action => action.type !== 'move')) app.dirty = true
         }
-        const frame = await this.worker.interact({ ...target, action: 'observe' }, signal)
+        // A partial batch may leave the window in a new state. Only a successful
+        // observation (including the one returned by act) authorizes more input.
+        delete app.observedEpoch
+        const frame = await this.worker.interact('actions' in input
+          ? { ...target, action: 'act', actions: input.actions }
+          : { ...target, action: 'observe' }, signal)
         signal.throwIfAborted()
-        if (!frame || epoch !== app.epoch) throw new Error('VERSION_CONFLICT: Observe the current application again')
+        if (epoch !== app.epoch) throw new Error('VERSION_CONFLICT: Observe the current application again')
         if (!app.leaseUntil) app.observedEpoch = epoch
         return { ...state(app), ...frame }
       } catch (error) {

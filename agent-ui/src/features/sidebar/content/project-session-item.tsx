@@ -8,7 +8,7 @@ import { MoreHorizontalIcon, PinIcon, TagIcon } from "lucide-react"
 import { motion, useIsPresent, useReducedMotionConfig } from "motion/react"
 import { useTranslation } from "react-i18next"
 
-import { StreamingAppsIcon } from "@/features/desktop-app/streaming-apps-icon"
+import { ApplicationControlIcon } from "@/features/desktop-app/application-control-icon"
 import { useSessionStream } from "@/features/desktop-app/stream-presence"
 import { StatusDot } from "@/components/kibo-ui/status"
 import {
@@ -60,8 +60,8 @@ function SessionLiveStatus({
     {count ? <span className="shrink-0 text-[10px] text-muted-foreground" title={t("backgroundTasks.count", { count })}>{t("backgroundTasks.count", { count })}</span>
       : runningSessionIds.has(sessionId) ? <StatusDot status="running" label={runningLabel} />
         : warmSessionIds.has(sessionId) ? <StatusDot status="warm" label={warmLabel} /> : null}
-    {streaming && <span data-slot="session-streaming" role="img" aria-label={t("streamingApps.active")} className="shrink-0">
-      <StreamingAppsIcon className="tool-cast size-3.5" />
+    {streaming && <span data-slot="session-streaming" role="img" aria-label={t("applicationControl.active")} className="shrink-0">
+      <ApplicationControlIcon className="tool-cast size-3.5" />
     </span>}
   </>
 }

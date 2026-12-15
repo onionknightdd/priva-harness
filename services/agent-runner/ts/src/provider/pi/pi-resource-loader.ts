@@ -3,7 +3,7 @@ import { enabledPluginMcpServers } from '../../core/plugin/plugin-mcp.js'
 import { createMcpExtension, createToolSearchExtension, DefaultPackageManager, DefaultResourceLoader, type ExtensionFactory, type EventBus, type InlineExtension, type SettingsManager } from '@earendil-works/pi-coding-agent'
 import { assertNativePiMcpConfiguration } from '../../pi-config.js'
 import { piMemoryModule, piSubagentFactory, piCodeRoot, subagentsRoot } from './pi-agent-extensions.js'
-import { StreamingContext } from '../streaming-apps/streaming-apps-client.js'
+import { ApplicationControlContext } from '../application-control/application-control-client.js'
 import { createProductCodemodeExtension } from './pi-codemode-extension.js'
 
 export async function createPiResourceLoader(cwd: string, agentDir: string, settingsManager: SettingsManager, eventBus?: EventBus, hostExtensions: InlineExtension[] = [], appendSystemPrompt: readonly string[] = [], enabledPluginIds: readonly string[] = [], sessionId?: string): Promise<DefaultResourceLoader> {
@@ -19,13 +19,13 @@ export async function createPiResourceLoader(cwd: string, agentDir: string, sett
     // Factories run again on /reload, before native MCP can connect these files.
     await assertNativePiMcpConfiguration(cwd, agentDir, settingsManager.isProjectTrusted())
     if (sessionId) {
-      const stream = new StreamingContext()
+      const stream = new ApplicationControlContext()
       // Context is transient, so refresh it for every model call without
       // persisting a user message or waking an idle session.
       api.on('context', async event => {
         const content = await stream.read({ provider: 'pi', sessionId, cwd }, true)
         if (content) return { messages: [...event.messages, {
-          role: 'custom', customType: 'streaming-apps', content, display: false, timestamp: Date.now(),
+          role: 'custom', customType: 'application-control', content, display: false, timestamp: Date.now(),
         }] }
       })
     }

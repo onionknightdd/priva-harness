@@ -6,8 +6,10 @@ export const desktopSession = motionSession
 export type DesktopSession = z.infer<typeof desktopSession>
 export const scopeOf = ({ provider, sessionId }: Pick<DesktopSession, 'provider' | 'sessionId'>) => provider + ':' + sessionId
 
+const observation = { id: z.uuid(), screenshot: z.boolean().optional().describe('Also capture a JPEG for visual content such as a 3D viewport.') }
+
 export const desktopTools = {
-  list: { description: 'List installed streaming apps, their uses and supported file extensions.', schema: z.strictObject({}) },
+  list: { description: 'List installed applications, their uses and supported file extensions.', schema: z.strictObject({}) },
   open: {
     description: 'Show one listed app in the session preview. Optionally open a private copy of a workspace-relative file. The user chooses when to take control in Workspace.',
     schema: z.strictObject({ app: appDefinition.shape.id, file: z.string().min(1).max(4096).optional(),
@@ -15,15 +17,16 @@ export const desktopTools = {
   },
   status: { description: 'Inspect this session’s active stream and control state.', schema: z.strictObject({}) },
   observe: {
-    description: 'See the current streamed app and its dialogs. Returns a screenshot and epoch. Read-only, including during user takeover.',
-    schema: z.strictObject({ id: z.uuid() }),
+    description: 'Read the active app window or dialog. Returns its accessibility tree (ax), owner and epoch. Read-only, including during user takeover. Use once before acting or after handoff.',
+    schema: z.strictObject(observation),
   },
   act: {
-    description: 'Send one GUI action to this streamed app. Use the epoch from observe. Coordinates are absolute screenshot pixels. For Ctrl+S use key s and modifiers ["ctrl"]. Stop on user takeover. Never retry stale input or switch to Computer Use.',
-    schema: z.strictObject({ id: z.uuid(), expectedEpoch: z.int().positive(), action: appInput }),
+    description: 'Batch 1–12 predictable actions in order. Returns updated ax and epoch, so use that result for the next decision. Prefer element indices from the latest ax for click, scroll or type. Coordinates are window screenshot pixels. Stop on takeover. Never replay a failed batch or switch to Computer Use.',
+    schema: z.strictObject({ ...observation, expectedEpoch: z.int().positive(), actions: z.array(appInput).min(1).max(12) }),
   },
   close: { description: 'Close this session’s stream if idle. Cannot override human control or discard work.',
     schema: z.strictObject({ id: z.uuid() }) },
 }
 export type Launch = z.infer<typeof desktopTools.open.schema>
+export type AppRequest = z.infer<typeof desktopTools.observe.schema | typeof desktopTools.act.schema>
 export type DesktopTool = keyof typeof desktopTools

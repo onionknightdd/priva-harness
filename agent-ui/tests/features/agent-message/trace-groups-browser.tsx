@@ -59,8 +59,8 @@ function render(stage: "single" | "reading" | "image" | "after-image" | "compact
   const continuation = stage === "compacting" || stage === "waiting" ? [] : tail
   const single = stage === "nested" || stage === "models" ? codemodeBlocks(stage === "models")
     : stage === "cube" ? [tool(1, "creativity_3d_get_project", {}), tool(2, "mcp__creativity_3d__creativity_3d_open_preview", {})]
-    : stage === "streaming" ? [tool(3, "Skill", { skill: "streaming-apps:streaming-apps" }),
-        tool(4, "streaming_apps_list", {}), tool(5, "mcp__streaming_apps__streaming_apps_open", { app: "mousepad" }, "running")]
+    : stage === "streaming" ? [tool(3, "Skill", { skill: "application-control:application-control" }),
+        tool(4, "application_control_list", {}), tool(5, "mcp__application_control__application_control_open", { app: "mousepad" }, "running")]
     : stage === "single" ? prefix.slice(0, 3) : stage === "image" ? [images[0]]
     : stage === "after-image" ? [images[0], text(8, "读取完成。")]
     : stage === "reading" ? [tool(7, "Read", { path: "preview-7.png" }, "running", "")] : undefined

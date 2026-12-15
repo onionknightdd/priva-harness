@@ -1,13 +1,11 @@
 """One private X display per interactive application, including dependent windows."""
-import base64
-import json
 import os
-from pathlib import Path
 import re
 import secrets
 import subprocess
-import tempfile
 import time
+
+from cua import AppRepl
 
 
 class Display:
@@ -19,6 +17,7 @@ class Display:
                     "DBUS_SESSION_BUS_ADDRESS": "unix:path=" + str(home / "run/bus")}
         self.processes = []
         self.preview = None
+        self.repl = None
 
     def start(self, *args):
         self.processes.append(subprocess.Popen(args, cwd=self.home, env=self.env, stdin=subprocess.DEVNULL,
@@ -85,98 +84,92 @@ class Display:
         for window in windows:
             self.run("wmctrl", "-i", "-c", window)
 
-    def observe(self):
-        # Sky writes one JPEG under TMPDIR. Keep it outside the application's
-        # writable HOME and remove it even if the client leaves during capture.
-        with tempfile.TemporaryDirectory(prefix="app-frame-") as folder:
-            result = subprocess.run(["/usr/local/bin/cua-sky", "get_screenshot"], input=b"{}",
-                                    cwd=folder, env={**self.env, "TMPDIR": folder},
-                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=3, check=True)
-            frame, = json.loads(result.stdout)
-            path = Path(frame["filepath"])
-            if path.parent != Path(folder) or path.is_symlink() or path.stat().st_size > 2_250_000:
-                raise ValueError("Unexpected application screenshot")
-            image = base64.b64encode(path.read_bytes()).decode("ascii")
-        focused = self.run("xdotool", "getactivewindow", check=False).strip()
-        return dict(width=1280, height=800, dialog=bool(focused and int(focused) != int(self.window_id, 16)), image=image)
+    def focused(self):
+        return int(self.run("xdotool", "getactivewindow").strip())
 
-    def _send(self, cancelled, command, **args):
-        if cancelled.is_set():
-            raise InterruptedError("Application input interrupted")
-        # A short-lived Sky helper owns just this action. Never let the
-        # caller select a CLI command, a display, a process or a window.
-        process = subprocess.Popen(["/usr/local/bin/cua-sky", "--timeout-ms", "3000", command],
-                                   cwd=self.home, env=self.env, start_new_session=True, stdin=subprocess.PIPE,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        payload = json.dumps(args).encode()
+    def reset_repl(self):
+        if self.repl:
+            self.repl.close()
+            self.repl = None
+
+    def interact(self, actions, screenshot, cancelled):
+        if actions is not None and not 1 <= len(actions) <= 12:
+            raise ValueError("Expected 1 to 12 actions")
+        complete = False
+        pending = None
         try:
-            end = time.monotonic() + 4
-            while True:
+            for event in actions or []:
                 if cancelled.is_set():
                     raise InterruptedError("Application input interrupted")
-                try:
-                    process.communicate(payload, timeout=.025)
-                    break
-                except subprocess.TimeoutExpired:
-                    if time.monotonic() >= end:
-                        raise TimeoutError("Application input timed out")
-                    payload = None
-            if process.returncode:
-                raise ValueError("Sky could not perform the action. Observe the app and check the focused window.")
+                if not self.repl or self.repl.window != self.focused():
+                    raise ValueError("The active window changed. Observe it before sending more input.")
+                pending = event
+                self.act(event, cancelled)
+                pending = None
+            if cancelled.is_set():
+                raise InterruptedError("Application input interrupted")
+            window = self.focused()
+            if not self.repl:
+                self.repl = AppRepl(self.env)
+            result = self.repl.observe(window, screenshot, cancelled)
+            geometry = dict(line.split("=", 1) for line in self.run(
+                "xdotool", "getwindowgeometry", "--shell", str(window)).splitlines())
+            self.width, self.height = int(geometry["WIDTH"]), int(geometry["HEIGHT"])
+            result.update(width=self.width, height=self.height, dialog=window != int(self.window_id, 16))
+            complete = True
+            return result
         finally:
-            if process.poll() is None:
-                stop(process)
-            if process.stdin:
-                process.stdin.close()
+            if not complete:
+                self.reset_repl()
+                if pending:
+                    # CUA may have stopped between press and release. Flush
+                    # inputs before the worker allows a human input ticket.
+                    keys = []
+                    if pending["type"] == "key" and re.fullmatch(r"[A-Za-z0-9_]{1,16}", pending["key"]):
+                        keys.append(pending["key"])
+                    elif pending["type"] == "type":
+                        keys.append("v")
+                    self.release(*keys)
 
     def act(self, event, cancelled):
         kind = event["type"]
         modifiers = event.get("modifiers", [])
         if len(modifiers) > 4 or any(key not in ("ctrl", "shift", "alt", "super") for key in modifiers):
             raise ValueError("Invalid modifiers")
-        chord = {"key": "+".join(modifiers)} if modifiers else {}
         button = event.get("button", "left")
         if button not in ("left", "middle", "right"):
             raise ValueError("Invalid mouse button")
         if kind == "key" and not re.fullmatch(r"[A-Za-z0-9_]{1,16}", event["key"]):
             raise ValueError("Invalid key name")
-        try:
-            if kind == "type":
-                self._send(cancelled, "type_text", text=event["text"])
-            elif kind == "key":
-                self._send(cancelled, "press_key", key="+".join([*modifiers, event["key"]]))
-            elif kind == "move":
-                self._send(cancelled, "move", **point(event))
-            elif kind == "click":
-                self._send(cancelled, "click", **point(event), **chord, mouse_button=button, click_count=event.get("count", 1))
-            elif kind == "scroll":
-                self._send(cancelled, "scroll", **point(event), direction=event["direction"], pixels=event["steps"] * 100)
-            elif kind == "drag":
-                start, end = point(event), point(event["to"])
-                path = [{k: v + (end[k] - v) * i // 12 for k, v in start.items()} for i in range(13)]
-                if button == "left":
-                    self._send(cancelled, "drag", **chord, path=path)
-                else:
-                    # Sky only drags with the left button. CAD orbit and pan
-                    # need middle/right drag on this same private X display.
-                    self._send(cancelled, "move", **start)
-                    if modifiers:
-                        self.run("xdotool", "keydown", *modifiers)
-                    self.run("xdotool", "mousedown", "2" if button == "middle" else "3")
-                    for item in path[1:]:
-                        if cancelled.wait(.012):
-                            raise InterruptedError("Application input interrupted")
-                        self.run("xdotool", "mousemove", str(item["x"]), str(item["y"]))
-            else:
-                raise ValueError("Invalid input action")
-        except (InterruptedError, TimeoutError, ValueError, subprocess.SubprocessError):
-            # Sky may have stopped between press and release. Do this before
-            # acknowledging cancellation, while the user still has no input ticket.
-            keys = [event["key"]] if kind == "key" else ["v"] if kind == "type" else []
-            self.release(*keys)
-            raise
-        if kind == "drag" and button != "left":
+        if kind in ("click", "scroll", "move", "drag") and "element" not in event:
+            self.check_point(event)
+        if kind == "drag":
+            self.check_point(event["to"])
+        if kind == "move":
+            self.move(event)
+        elif kind == "drag" and (button != "left" or modifiers):
+            # CUA's App.drag only supports an unmodified left drag. CAD
+            # orbit and pan require other buttons on this same X display.
+            start, end = event, event["to"]
+            self.move(start)
+            if modifiers:
+                self.run("xdotool", "keydown", *modifiers)
+            self.run("xdotool", "mousedown", {"left": "1", "middle": "2", "right": "3"}[button])
+            for i in range(1, 13):
+                if cancelled.wait(.012):
+                    raise InterruptedError("Application input interrupted")
+                self.move({k: start[k] + (end[k] - start[k]) * i // 12 for k in ("x", "y")})
             self.release()
+        else:
+            self.repl.input(event, cancelled)
+
+    def check_point(self, target):
+        x, y = target["x"], target["y"]
+        if type(x) is not int or type(y) is not int or not (0 <= x < self.width and 0 <= y < self.height):
+            raise ValueError("Expected coordinates inside the observed window")
+
+    def move(self, target):
+        self.run("xdotool", "mousemove", "--window", str(self.repl.window), str(target["x"]), str(target["y"]))
 
     def release(self, *keys):
         self.run("xdotool", "keyup", *keys, "Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R",
@@ -186,6 +179,7 @@ class Display:
         return all(p.poll() is None for p in self.processes)
 
     def close(self):
+        self.reset_repl()
         if self.preview:
             stop(self.preview)
         for proc in reversed(self.processes):
@@ -194,13 +188,6 @@ class Display:
             (self.share / name).unlink(missing_ok=True)
         if self.share.exists():
             self.share.rmdir()
-
-
-def point(target):
-    x, y = target["x"], target["y"]
-    if type(x) is not int or type(y) is not int or not (0 <= x < 1280 and 0 <= y < 800):
-        raise ValueError("Expected screen coordinates")
-    return dict(x=x, y=y)
 
 
 def environment(home):

@@ -33,7 +33,7 @@ describe('claudeTerminalLaunch', () => {
     expect(launch.args).toEqual(expect.arrayContaining([
       '--model', 'deepseek-v4-flash',
       '--permission-mode', 'bypassPermissions',
-      '--disallowedTools', [...CLAUDE_DISALLOWED_TOOLS, 'mcp__streaming_apps__streaming_apps_context'].join(','),
+      '--disallowedTools', [...CLAUDE_DISALLOWED_TOOLS, 'mcp__application_control__application_control_context'].join(','),
       '--effort', 'high',
     ]))
     expect(launch.args.join(' ')).not.toContain('secret')
@@ -56,8 +56,8 @@ describe('claudeTerminalLaunch', () => {
     expect(settings).toMatchObject({
       enableAllProjectMcpServers: true,
       hooks: {
-        PostToolBatch: [{ hooks: [{ type: 'mcp_tool', server: 'streaming_apps', tool: 'streaming_apps_context' }] }],
-        UserPromptSubmit: [{ hooks: [{ type: 'mcp_tool', server: 'streaming_apps', tool: 'streaming_apps_context' }] }],
+        PostToolBatch: [{ hooks: [{ type: 'mcp_tool', server: 'application_control', tool: 'application_control_context' }] }],
+        UserPromptSubmit: [{ hooks: [{ type: 'mcp_tool', server: 'application_control', tool: 'application_control_context' }] }],
       },
       skipDangerousModePermissionPrompt: true,
       env: { ANTHROPIC_AUTH_TOKEN: 'secret', ANTHROPIC_MODEL: 'deepseek-v4-flash',

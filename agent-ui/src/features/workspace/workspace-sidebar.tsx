@@ -68,7 +68,7 @@ export function WorkspaceSidebar({
       aria-label={t("workspace.label")}
       className={cn(
         "bg-workspace-panel [&_[data-slot=sidebar-inner]]:bg-workspace-panel!",
-        (activeTabId === "computer" || activeTabId === "streaming-apps" || activeTabId === "motion" || activeTabId === "creativity-3d") && "max-md:w-screen! max-md:max-w-none!",
+        (activeTabId === "computer" || activeTabId === "application-control" || activeTabId === "motion" || activeTabId === "creativity-3d") && "max-md:w-screen! max-md:max-w-none!",
         className
       )}
       style={style}

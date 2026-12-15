@@ -1,7 +1,0 @@
-{
-  "id": "streaming-apps",
-  "name": "Streaming Apps",
-  "description": "Choose, stream and operate one desktop application with user takeover in the current conversation.",
-  "icon": "cast",
-  "activation": "always"
-}

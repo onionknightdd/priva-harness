@@ -94,12 +94,12 @@ registry 在开发和生产使用相同相对路径，构建整体复制插件�
 | `contextTool` | 自动隐藏的上下文工具。Claude 在提交提示和工具批次结束后调用。Pi 通过原生 context hook 读取串流状态 |
 
 内置插件默认可选，按会话的 `enabledPluginIds` 加载。声明 `activation: "always"` 的插件由宿主常驻加载，
-排除在可选列表之外。[Streaming Apps](native-application-streaming.md) 使用这一机制。环境变量不会隐式启用插件。
+排除在可选列表之外。[Application Control](native-application-streaming.md) 使用这一机制。环境变量不会隐式启用插件。
 
 ```text
-enabledPluginIds -> optional plugins --+
-                                      +-> skills + MCP -> Claude SDK / TUI / Pi
-activation=always -> streaming-apps ---+
+enabledPluginIds ---> optional plugins ----+
+                                           +-> skills + MCP -> Claude SDK / TUI / Pi
+activation=always --> application-control -+
 ```
 
 使用了
