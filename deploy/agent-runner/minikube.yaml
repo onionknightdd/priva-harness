@@ -62,8 +62,8 @@ spec:
             - name: inspector
               containerPort: 9229
           env:
-            - name: PRIVA_3D_ROOT
-              value: /run/priva-3d
+            - name: PRIVA_DESKTOP_APP_ROOT
+              value: /run/priva-apps
             - name: PRIVA_STUDIO_PORT
               value: "8002"
             - name: PRIVA_STUDIO_PUBLIC_PORT
@@ -80,8 +80,8 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
-            - name: creativity-ipc
-              mountPath: /run/priva-3d
+            - name: desktop-app-ipc
+              mountPath: /run/priva-apps
             - name: browser-shm
               mountPath: /dev/shm
           startupProbe:
@@ -96,8 +96,8 @@ spec:
               port: http
             periodSeconds: 3
           # No liveness probe: a paused debugger must not kill the process.
-        - name: creativity-worker
-          image: priva-harness/creativity-worker:debian13-dev
+        - name: desktop-app-worker
+          image: priva-harness/desktop-app-worker:debian13-dev
           imagePullPolicy: Never
           securityContext:
             runAsUser: 1001
@@ -114,20 +114,20 @@ spec:
               cpu: "2"
               memory: 4Gi
           volumeMounts:
-            - name: creativity-ipc
-              mountPath: /run/priva-3d
-            - name: creativity-tmp
+            - name: desktop-app-ipc
+              mountPath: /run/priva-apps
+            - name: desktop-app-tmp
               mountPath: /tmp
-            - name: creativity-shm
+            - name: desktop-app-shm
               mountPath: /dev/shm
       volumes:
-        - name: creativity-ipc
+        - name: desktop-app-ipc
           emptyDir:
             sizeLimit: 1Gi
-        - name: creativity-tmp
+        - name: desktop-app-tmp
           emptyDir:
             sizeLimit: 3Gi
-        - name: creativity-shm
+        - name: desktop-app-shm
           emptyDir:
             medium: Memory
             sizeLimit: 256Mi

@@ -1,0 +1,6 @@
+{
+  "streaming_apps": {
+    "runnerModule": "provider/streaming-apps/streaming-apps-mcp",
+    "inheritEnv": ["PRIVA_PLUGIN_SESSION", "PRIVA_WHITEBOARD_ENDPOINT_FILE"]
+  }
+}

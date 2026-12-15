@@ -8,6 +8,7 @@ const pluginMetadataSchema = z.object({
   name: z.string().min(1),
   description: z.string().min(1),
   icon: z.string().min(1),
+  activation: z.enum(['optional', 'always']).default('optional'),
 }).strict()
 
 const toolName = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/u)
@@ -34,6 +35,7 @@ export interface BuiltinPlugin {
   readonly name: string
   readonly description: string
   readonly icon: string
+  readonly activation: 'optional' | 'always'
   readonly rootDir: string
   /** One directory per skill, each holding a SKILL.md. */
   readonly skillDirs: readonly string[]
@@ -81,7 +83,7 @@ const builtinPlugins: readonly BuiltinPlugin[] = readdirSync(resourceRoot, { wit
     })
   })
 
-export const BUILTIN_PLUGIN_IDS: readonly string[] = Object.freeze(builtinPlugins.map((plugin) => plugin.id))
+export const BUILTIN_PLUGIN_IDS: readonly string[] = Object.freeze(builtinPlugins.filter(plugin => plugin.activation === 'optional').map((plugin) => plugin.id))
 
 export function normalizeEnabledPluginIds(value: unknown): string[] {
   if (value === undefined) return []
@@ -95,11 +97,12 @@ export function normalizeEnabledPluginIds(value: unknown): string[] {
   return [...new Set(ids)].sort()
 }
 
-/** The session's selection is the only thing that enables a plugin. */
+/** Resident plugins never participate in the user-selectable list or persisted selection. */
 export function resolveBuiltinPlugins(ids: readonly string[]): readonly BuiltinPlugin[] {
-  return normalizeEnabledPluginIds(ids).map((id) => {
+  const selected = normalizeEnabledPluginIds(ids).map((id) => {
     const plugin = builtinPlugins.find((candidate) => candidate.id === id)
     if (plugin === undefined) throw new Error(`Unknown built-in plugin: ${id}`)
     return plugin
   })
+  return [...selected, ...builtinPlugins.filter(plugin => plugin.activation === 'always')]
 }

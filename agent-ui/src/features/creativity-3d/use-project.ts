@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { base, call, enqueue, expected, send, socketUrl, type Catalog, type Job, type Project, type Target, type Version, type Workspace } from "./api"
+import { send, socketUrl } from "@/lib/runner-request"
+import { base, call, enqueue, expected, type Catalog, type Job, type Project, type Target, type Version, type Workspace } from "./api"
 import { useLabels } from "./labels"
 
 type PreviewRequest = { event: "capture_view" | "set_view"; versionId: string; view?: string; id: string }
@@ -93,7 +94,9 @@ export function useProject(home: Workspace, visible: boolean, target?: Target, c
     const controller = new AbortController()
     const load = async () => {
       const signal = controller.signal
-      if (target && !target.file && target.projectId && !target.directory && "sessionId" in home) {
+      // Returning from the app can target a directory opened manually in this workbench.
+      const alreadyOpen = session.provider === "standalone" && current.current?.projectId === target?.projectId
+      if (target && !target.file && target.projectId && !target.directory && !alreadyOpen && "sessionId" in home) {
         const result = await send<{ references: { projectId: string; directory: string }[] }>(base + "/references", home, signal)
         const link = result.references.find(v => v.projectId === target.projectId)
         const workspace = link ? { provider: "standalone" as const, cwd: link.directory } : home

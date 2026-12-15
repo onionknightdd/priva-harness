@@ -5,14 +5,15 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { Button } from "@/components/ui/button"
 import { EASE_OUT } from "@/lib/ease"
 import { cn } from "@/lib/utils"
-import { activeSource, firstSelection, referenceFor, sameSelection, type ImportFile, type Native, type Reference, type Selection,
+import { activeSource, firstSelection, referenceFor, sameSelection, type ImportFile, type Reference, type Selection,
   type Source, type Space, type Target, type Tool, type Workspace } from "./api"
-import { Action, Header, type DialogName } from "./controls"
+import { Action } from "@/components/workspace-controls"
+import { Header, type DialogName } from "./controls"
 import { CreativityIcon } from "./creativity-icon"
 import { ProjectDialog } from "./dialogs"
 import { Inspector } from "./inspector"
 import { useLabels } from "./labels"
-import { ApplicationView } from "./native"
+import { useDesktopApp } from "@/features/desktop-app/context"
 import { openNative } from "./native-api"
 import { Stage } from "./stage"
 import { useProject, type ProjectController } from "./use-project"
@@ -24,7 +25,6 @@ type Props = {
   target?: Target
   onConsume?: (target: Target) => void
   onDraft?: (item: string | Reference) => void
-  onExpand?: () => () => void
 }
 
 function Start({ studio, onDraft, onDialog, space }: { studio: ProjectController; onDraft?: Props["onDraft"]; onDialog: (name: DialogName) => void; space: Space }) {
@@ -75,11 +75,11 @@ function valid(sources: Source[], pick: Selection) {
   return part && (!pick.objectId || part.objects?.some(o => o.id === pick.objectId)) && (!pick.featureId || part.design?.holes.some(h => h.id === pick.featureId))
 }
 
-export function Workbench({ home, visible, target, onConsume, onDraft, onExpand }: Props) {
-  const [native, setNative] = useState<Native>()
+export function Workbench({ home, visible, target, onConsume, onDraft }: Props) {
+  const desktop = useDesktopApp()
   const [launching, setLaunching] = useState(false)
   const [local, setLocal] = useState<LocalEdit>()
-  const studio = useProject(home, visible, native || launching || local ? undefined : target, onConsume)
+  const studio = useProject(home, visible, launching || local ? undefined : target, onConsume)
   const { project, error, setError, pending, session, job, focus, setFocus, compare, before } = studio
   const { label, selected, changeTitle } = useLabels()
   const reduced = useReducedMotion()
@@ -107,7 +107,7 @@ export function Workbench({ home, visible, target, onConsume, onDraft, onExpand 
   const shown = useMemo(() => isCad && source ? [source] : sources ?? [], [isCad, source, sources])
   const digest = sources?.map(s => s.preview.digest).join(".")
   const key = project?.projectId
-  const active = visible && !native
+  const active = visible
   const blocked = pending || launching
   const guardPreview = useCallback(() => {
     if (!local) return false
@@ -166,7 +166,7 @@ export function Workbench({ home, visible, target, onConsume, onDraft, onExpand 
   }, [key, sources, project, digest, space])
 
   const chooseSpace = useCallback((next: Space, specific?: Selection, list = sources ?? []) => {
-    if (native || launching || guardPreview()) return
+    if (launching || guardPreview()) return
     const part = next === "studio" ? "blender" : next === "cad" ? "freecad" : null
     let nextPick = specific && valid(list, specific) ? specific : undefined
     if (next === "cad" && space !== "cad") savedPicks.current = picks
@@ -178,7 +178,7 @@ export function Workbench({ home, visible, target, onConsume, onDraft, onExpand 
     setSpace(next)
     if (panel === "history") setPanel(undefined)
     if (mobile && next === "cad") setPanel("details")
-  }, [native, launching, guardPreview, mobile, panel, picks, source, sources, space])
+  }, [launching, guardPreview, mobile, panel, picks, source, sources, space])
 
   const pick = (next: Selection, additive = false) => {
     if (guardPreview()) return
@@ -219,26 +219,19 @@ export function Workbench({ home, visible, target, onConsume, onDraft, onExpand 
     if (blocked || guardPreview()) return
     setError("")
     setLaunching(true)
-    try { setNative(await openNative(studio, part)) } catch (error) { studio.onError(error) } finally { setLaunching(false) }
+    try { desktop.present(await openNative(studio, part, desktop.conversation)) } catch (error) { studio.onError(error) } finally { setLaunching(false) }
   }
   const showTarget = useEffectEvent((next: Target) => {
     if (next.file) { setFile(next.file); onDialog("import"); return }
     if (next.projectId !== key || !sources) return
     if (next.selection && !valid(sources, next.selection)) { setError(label("stale")); return }
     chooseSpace(next.space ?? "viewer", next.selection)
-    if (next.mode !== "desktop") return
-    const part = activeSource(sources, next.selection)
-    if (!part || part.engine !== (next.space === "studio" ? "blender" : "freecad")) {
-      setError(label("selectSource"))
-      return
-    }
-    void launch(part)
   })
   useEffect(() => {
-    if (!focus || blocked || native) return
+    if (!focus || blocked) return
     showTarget(focus)
     setFocus(undefined)
-  }, [focus, blocked, native, setFocus])
+  }, [focus, blocked, setFocus])
 
   const toggleHidden = (ids: string[]) => {
     setHidden(old => ids.every(id => old.includes(id)) ? old.filter(id => !ids.includes(id)) : [...new Set([...old, ...ids])])
@@ -248,18 +241,18 @@ export function Workbench({ home, visible, target, onConsume, onDraft, onExpand 
     setPanel(inspector && (panel ?? "details") === name ? history && !narrow ? "details" : "closed" : name)
   }
   const close = () => { setDialog(undefined); setFile(undefined); setError("") }
-  const visibleError = error && !dialog && !native
+  const visibleError = error && !dialog
   const conflict = error.includes("VERSION_CONFLICT")
   const progress = job?.phase === "queued" ? "queued" : job?.phase === "validating" ? "validating" : job?.phase === "publishing" ? "publishing" : "running"
   const editable = !!sources?.length && (space === "viewer" || sources.some(part => part.engine === (space === "studio" ? "blender" : "freecad")))
   const scene = !!project && !!sources?.length
   return <div ref={host} data-creativity="" data-space={space} data-project={project?.projectId}
     className="@container/workbench relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background text-foreground">
-    {(!native || !mobile) && <Header studio={studio} space={space} onSpace={chooseSpace} onDialog={onDialog}
-      mobile={mobile} compact={width < 875} inspector={inspector} onPanel={panelFor} native={!!native || launching} local={!!local} />}
+    <Header studio={studio} space={space} onSpace={chooseSpace} onDialog={onDialog}
+      mobile={mobile} compact={width < 875} inspector={inspector} onPanel={panelFor} native={launching} local={!!local} />
     <div className={cn("relative flex min-h-0 min-w-0 flex-1", mobile && "flex-col")}>
       {scene ? <>
-        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" inert={!!native || launching} aria-hidden={!!native}>
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" inert={launching}>
           {compare && <div className="flex shrink-0 items-center justify-center gap-2 border-b bg-muted/40 p-2 text-xs">
             <Button size="sm" variant={before ? "default" : "outline"} onClick={() => studio.setBefore(true)}>{label("before")} · v{compare.id === project.head.id ? project.head.revision : compare.revision}</Button>
             <Button size="sm" variant={!before ? "default" : "outline"} onClick={() => studio.setBefore(false)}>{label("after")} · v{project.head.revision}</Button>
@@ -279,13 +272,12 @@ export function Workbench({ home, visible, target, onConsume, onDraft, onExpand 
             <Button size="sm" data-action="apply" disabled={pending || !!local} onClick={() => void studio.commit()}><CheckIcon />{label("apply")}</Button>
           </div>}
         </div>
-        {inspector && !native && !launching && <Inspector studio={studio} source={source} sources={space === "cad" && isCad ? sources.filter(s => s.engine === "freecad") : sources} picks={picks} space={space} tool={tool}
+        {inspector && !launching && <Inspector studio={studio} source={source} sources={space === "cad" && isCad ? sources.filter(s => s.engine === "freecad") : sources} picks={picks} space={space} tool={tool}
           narrow={narrow} mobile={mobile} history={panel === "history"} expanded={expanded} toggle={() => setExpanded(!expanded)}
           onHide={toggleHidden} hidden={hidden} onPick={pick} onSpace={chooseSpace} onTool={changeTool} onReference={attach}
           onClose={() => setPanel(panel === "history" && !narrow ? "details" : "closed")} onDialog={onDialog} local={local} onLocal={editLocal} />}
       </> : pending ? <div className="grid flex-1 place-items-center"><LoaderCircleIcon className="animate-spin text-muted-foreground motion-reduce:animate-none" /></div>
         : <Start studio={studio} onDraft={onDraft} onDialog={onDialog} space={space} />}
-      {native && <ApplicationView initial={native} studio={studio} active={visible} compact={compact} onExpand={onExpand} onClose={() => setNative(undefined)} />}
     </div>
     <AnimatePresence>
       {(visibleError || (job || launching) && !dialog) && <motion.div key={visibleError ? "error" : "busy"} role={visibleError ? "alert" : "status"}
@@ -316,7 +308,7 @@ export function Workbench({ home, visible, target, onConsume, onDraft, onExpand 
           : firstSelection(edited ? [edited] : result.head.sources, next)
         setFocus({ projectId: result.projectId, space: next, selection })
       }} />}
-    {session.provider === "standalone" && "sessionId" in home && !native && <button type="button"
+    {session.provider === "standalone" && "sessionId" in home && <button type="button"
       className="absolute bottom-8 left-2 inline-flex items-center gap-1 rounded-md bg-card px-2 py-1 text-xs shadow-sm" onClick={() => studio.changeDirectory(home)}>
       {label("home")}<ArrowUpRightIcon className="size-3" />
     </button>}

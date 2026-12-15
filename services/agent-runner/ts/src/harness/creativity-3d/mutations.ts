@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { CreativityEngine } from '../../core/contract/creativity-3d.js'
 import { creativityTools as tools, type Args, type CreativityTool } from '../../core/plugin/creativity-3d-tools.js'
-import type { Application, NativeApplicationService } from '../native-application/native-application.js'
+import type { ProjectApp, ProjectApplications } from './desktop-binding.js'
 import { changeDiameter, changes, features, mountingPlate, starterScene } from './design.js'
 import { Engines } from './engines.js'
 import { assertHead, hash, sourceOf, type Actor, type DesignProject, type Draft, type ProjectStore, type Source, type Version } from './project.js'
@@ -15,7 +15,7 @@ const stale = 'VERSION_CONFLICT: Inspect the current draft before making another
 export class Mutations {
   readonly engines: Engines
   constructor(readonly store: ProjectStore, readonly job: Work, private readonly actor: Actor, worker: CreativityEngine | undefined,
-    private readonly native: NativeApplicationService, private readonly events: Viewports) {
+    private readonly native: ProjectApplications, private readonly events: Viewports) {
     this.engines = new Engines(worker, store, job)
   }
 
@@ -28,8 +28,8 @@ export class Mutations {
     await store.save(next, previous, job.signal)
     const app = this.native.current(store)
     if (app) {
-      app.versionId = next.head.id
-      app.draftId = next.draft?.id
+      app.binding.versionId = next.head.id
+      app.binding.draftId = next.draft?.id
       app.lastSeen = Date.now()
     }
     const draft = next.draft
@@ -65,15 +65,15 @@ export class Mutations {
     return await this.commit({ ...project, draft }, project)
   }
 
-  async checkpoint(app: Application, publish: boolean) {
+  async checkpoint(app: ProjectApp, publish: boolean) {
     const project = await this.store.read()
-    if (project.head.id !== app.versionId || project.draft?.id !== app.draftId) throw new Error(stale)
-    const part = sourceOf(project.draft?.sources ?? project.head.sources, app.sourceId)
-    const updated = await this.engines.build({ engine: app.app, action: 'checkpoint', session: app.id,
+    if (project.head.id !== app.binding.versionId || project.draft?.id !== app.binding.draftId) throw new Error(stale)
+    const part = sourceOf(project.draft?.sources ?? project.head.sources, app.binding.sourceId)
+    const updated = await this.engines.build({ engine: app.binding.engine, action: 'checkpoint', session: app.id,
       ...(part.design && { design: part.design }) }, part.title, part)
     // Publishing reopens every changed artifact, including this checkpoint.
     if (!publish) await this.engines.verify(updated)
-    return await this.draft(project, updated, app.app === 'blender' ? 'Blender' : 'FreeCAD', 'desktop', publish)
+    return await this.draft(project, updated, app.binding.engine === 'blender' ? 'Blender' : 'FreeCAD', 'desktop', publish)
   }
 
   private async create(args: Args<'create_project'>) {
@@ -90,11 +90,11 @@ export class Mutations {
     return await this.publish(undefined, args.title, sources, args.title)
   }
 
-  private async editScene(project: DesignProject, args: Args<'edit_scene'>, app?: Application) {
+  private async editScene(project: DesignProject, args: Args<'edit_scene'>, app?: ProjectApp) {
     if (args.mode && args.mode !== 'auto' && !args.reason) throw new Error('Explain the selected Blender mode')
     const part = args.sourceId ? sourceOf(project.draft?.sources ?? project.head.sources, args.sourceId) : undefined
     if (part && part.engine !== 'blender') throw new Error('Choose a Blender scene')
-    if (app && (args.mode === 'headless' || part?.id !== app.sourceId)) throw new Error('CONTROL_HELD: Close the native window before changing another source')
+    if (app && (args.mode === 'headless' || part?.id !== app.binding.sourceId)) throw new Error('CONTROL_HELD: Close the native window before changing another source')
     if (args.mode === 'live' && !app) {
       if (!part) throw new Error('Create the scene first, then use Live')
       app = await this.native.open(this.store, project, part)
@@ -109,7 +109,7 @@ export class Mutations {
     } catch (error) {
       // A failed live batch can leave the process ahead of the manifest.
       // No human changes were outstanding when we acquired the writer.
-      if (app) await this.native.stop(app)
+      if (app) await this.native.desktop.stop(app)
       throw error
     }
   }
@@ -148,7 +148,7 @@ export class Mutations {
       const item = sourceOf(version.sources, args.sourceId)
       const cached = 'format' in args && ['source', 'glb', 'step'].includes(args.format)
       if ('width' in args && args.width * args.height > 1920 * 1080) throw new Error('Use a resolution of at most 2,073,600 pixels')
-      if (!cached) this.native.requireFreeWorker()
+      if (!cached) this.native.desktop.requireFreeWorker()
       if ('mesh' in args || !('requestId' in args)) {
         const checked = await this.engines.verify(item)
         const mesh = args.mesh ? await this.engines.checkMesh(item) : undefined
@@ -180,7 +180,7 @@ export class Mutations {
       const draft = project.draft
       if (draft?.baseVersionId !== project.head.id || draft.impactHash !== input.impactHash) throw new Error(stale)
       if (name === 'apply_draft') return await this.publish(project, project.title, draft.sources, draft.summary)
-      if (app) await this.native.stop(app)
+      if (app) await this.native.desktop.stop(app)
       return await this.commit({ ...project, draft: undefined }, project)
     }
     if (name === 'edit_scene') return await this.editScene(project, tools.edit_scene.schema.parse(raw), app)

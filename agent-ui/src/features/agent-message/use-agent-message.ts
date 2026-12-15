@@ -27,7 +27,6 @@ import { contextUsageFromApi, emptyContextUsage, type ContextUsage } from "./con
 import { applyThreadStreamFrame, mergeSnapshotMessages, type StreamFrame } from "./run-stream-reducer"
 import { updatePromptSuggestion, type PromptSuggestion } from "./prompt-suggestion"
 import { baseModelReference, DEFAULT_CONTEXT_WINDOW, type ContextWindow } from "./model-context"
-import { isLiveCuaAppSelection } from "./computer-tool-data"
 import { designTarget, type Reference as DesignReference, type Target } from "../creativity-3d/api"
 import { createMotionNavigation, createPreviewNavigation, isDesignPreview } from "./motion-tools"
 import type { MotionDraft } from "../workspace/workspace-motion-context"
@@ -37,7 +36,7 @@ import { restoreUiActionMessage } from "./ui-action"
 
 const AWAITING_NATIVE_EFFORT_LEVELS: readonly AgentRunEffort[] = []
 
-export function useAgentMessage({ onComputerToolStarted, onDesignPreview, onMotionPreview, onWhiteboardToolActivity }: { onDesignPreview?: (target: Target) => void; onMotionPreview?: (projectId: string, sessionId: string) => void; onComputerToolStarted?: () => void; onWhiteboardToolActivity?: (activity: WhiteboardNavigation & { sessionId: string | null; cwd: string }) => void } = {}) {
+export function useAgentMessage({ onDesignPreview, onMotionPreview, onWhiteboardToolActivity }: { onDesignPreview?: (target: Target) => void; onMotionPreview?: (projectId: string, sessionId: string) => void; onWhiteboardToolActivity?: (activity: WhiteboardNavigation & { sessionId: string | null; cwd: string }) => void } = {}) {
   const { t } = useTranslation()
   const { resolvedTheme } = useTheme()
   const { preserveViewForSession, setView, details: { start: startDetails } } = useSessionView()
@@ -84,7 +83,6 @@ export function useAgentMessage({ onComputerToolStarted, onDesignPreview, onMoti
   const designNavigation = React.useRef(createPreviewNavigation(isDesignPreview, designTarget))
   const motionNavigation = React.useRef(createMotionNavigation())
   const whiteboardNavigation = React.useRef(createLiveWhiteboardNavigation())
-  const pendingCuaCalls = React.useRef(new Set<string>())
   const configurationRequestRef = React.useRef<string | undefined>(undefined)
   const configurationPromiseRef = React.useRef<Promise<void> | undefined>(undefined)
   const readySessionRef = React.useRef<string | null>(null)
@@ -101,11 +99,10 @@ export function useAgentMessage({ onComputerToolStarted, onDesignPreview, onMoti
   const receiveRef = React.useRef<(frame: StreamFrame) => void>(() => undefined)
   receiveRef.current = (frame) => {
     if (frame.type === 'terminal.focus') { setView('terminal'); return }
-    if (isLiveCuaAppSelection(frame, pendingCuaCalls.current)) onComputerToolStarted?.()
     setInteractions((current) => updateInteractions(current, frame))
     const id = frame.sessionId ?? connectionRef.current?.sessionId
     const design = designNavigation.current(frame, id)
-    if (design && id) onDesignPreview?.({ ...design, sessionId: id })
+    if (design && design.mode !== "desktop" && id) onDesignPreview?.({ ...design, sessionId: id })
     const project = motionNavigation.current(frame, id)
     if (project && id) onMotionPreview?.(project, id)
     const whiteboardCwd = frame.config?.cwd ?? latestConfigRef.current?.cwd ?? runCwd
@@ -178,7 +175,6 @@ export function useAgentMessage({ onComputerToolStarted, onDesignPreview, onMoti
     if (frame.type === "session.state" || frame.type === "error") return
     setMessages((current) => applyThreadStreamFrame(current, frame.runId ?? "", frame))
     if (["run.completed", "run.failed", "run.aborted"].includes(frame.type ?? "")) {
-      pendingCuaCalls.current.clear()
       if (frame.runId) pendingIdsRef.current.delete(frame.runId)
       setActiveRunId((current) => current === frame.runId ? null : current)
       if (id) { endLiveSession(id); refreshContext(id) }
@@ -218,7 +214,6 @@ export function useAgentMessage({ onComputerToolStarted, onDesignPreview, onMoti
         motionNavigation.current = createMotionNavigation()
         designNavigation.current = createPreviewNavigation(isDesignPreview, designTarget)
         whiteboardNavigation.current.reset()
-        pendingCuaCalls.current.clear()
         setSuggestion(null)
         setContextUsage(emptyContextUsage())
       },
@@ -242,7 +237,6 @@ export function useAgentMessage({ onComputerToolStarted, onDesignPreview, onMoti
     motionNavigation.current = createMotionNavigation()
     designNavigation.current = createPreviewNavigation(isDesignPreview, designTarget)
     whiteboardNavigation.current.reset()
-    pendingCuaCalls.current.clear()
     configurationRequestRef.current = undefined
     configurationPromiseRef.current = undefined
     readySessionRef.current = null

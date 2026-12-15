@@ -1,4 +1,4 @@
-// Run from the disposable environment in services/creativity-worker/tests/probe.sh.
+// Run from the disposable environment in services/desktop-app-worker/tests/probe.sh.
 import assert from "node:assert/strict"
 import { existsSync } from "node:fs"
 import { mkdir } from "node:fs/promises"
@@ -217,9 +217,8 @@ try {
   await fixture()
   await tab("studio")
   await shot("studio")
-  const request = { projectId, sourceId: scene.id, space: "studio", mode: "desktop", reason: "Inspect the native Blender scene" }
-  const preview = await call("open_preview", request)
-  await page.goto(origin + "/tests/features/creativity-3d/workbench.html?cwd=" + cwd + "&visibility&" + new URLSearchParams(preview))
+  await fixture("&visibility&" + new URLSearchParams({ projectId, sourceId: scene.id, space: "studio" }))
+  await action("native")
   await owner("agent")
   assert.equal(await page.$eval("[data-creativity]", node => node.dataset.space), "studio")
   await action("control")
@@ -227,7 +226,7 @@ try {
   await page.mouse.click(610, 420)
   await shot("blender")
   await page.$eval("[data-action=visibility]", e => e.click())
-  await visible("[data-native=disconnected]")
+  await gone("[data-native]")
   await page.$eval("[data-action=visibility]", e => e.click())
   await owner("agent")
   await action("native-back")
@@ -242,7 +241,6 @@ try {
   await pause(1000)
   await shot("freecad")
   await action("native-save")
-  await page.waitForFunction(() => document.querySelector("[data-creativity] header").innerText.includes("v2"))
   await owner("agent")
   await action("native-back")
   await gone("[data-native]")

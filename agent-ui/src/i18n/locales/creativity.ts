@@ -30,9 +30,7 @@ export const creativityZh = {
   surface: "表面材质", color: "基础色", roughness: "粗糙度", metallic: "金属度", bevel: "圆角", transform: "变换", applyTo: "应用到{{name}}", update: "更新",
   primitive: "添加对象", box: "立方体", sphere: "球体", cylinder: "圆柱", cone: "圆锥", torus: "圆环", remove: "移除对象", sourceType: "来源", objects: "对象",
   selected: "已选择 {{count}} 项", multiHint: "同一场景的网格可一起修改材质。尺寸和变换需要单独选择。", choosePart: "选择部件以查看属性", selectMesh: "先选择同一 Blender 场景中的网格对象。",
-  native: "{{app}} 原生", back: "返回预览", watch: "只读", take: "接手", return: "交还给 AI", control: "由你操作", connected: "已连接", connecting: "正在连接", disconnected: "连接断开，输入已停止",
-  reconnect: "重新连接", releaseFocus: "释放键盘焦点", more: "更多", keyboard: "键盘", middle: "中键拖动", lastCheckpoint: "最近检查点", discardNative: "放弃原生修改并关闭",
-  loss: "断开时会尝试保存检查点。未确认的修改可能丢失。", nativeOpen: "继续原生操作", noWorker: "需要连接图形工作容器", applyFirst: "请先应用或放弃当前草稿。",
+  native: "{{app}} 原生", connecting: "正在连接", more: "更多", nativeOpen: "继续原生操作", noWorker: "需要连接图形工作容器", applyFirst: "请先应用或放弃当前草稿。",
   expand: "展开", collapse: "收起", progress: "任务进度", rerun: "基于新版重做", clear: "清除", play: "播放动画", pause: "暂停动画", selectedOnly: "仅显示选中部件",
   stage: "三维视口", unlinked: "脱离原始设计的副本", newObject: "新对象", savedView: "已保存版本", noHistory: "还没有其他版本", details: "属性", latest: "最近工程", selectSource: "请选择可编辑来源",
 }
@@ -68,9 +66,7 @@ export const creativityEn: Record<keyof typeof creativityZh, string> = {
   surface: "Surface finish", color: "Base color", roughness: "Roughness", metallic: "Metallic", bevel: "Bevel", transform: "Transform", applyTo: "Apply to {{name}}", update: "Update",
   primitive: "Add object", box: "Box", sphere: "Sphere", cylinder: "Cylinder", cone: "Cone", torus: "Torus", remove: "Remove object", sourceType: "Source", objects: "Objects",
   selected: "{{count}} selected", multiHint: "Meshes in one scene can share material changes. Edit transforms or dimensions individually.", choosePart: "Select a part to inspect it", selectMesh: "Select mesh objects in one Blender scene.",
-  native: "Native {{app}}", back: "Back to preview", watch: "View only", take: "Take control", return: "Return to AI", control: "You control", connected: "Connected", connecting: "Connecting", disconnected: "Disconnected. Input stopped.",
-  reconnect: "Reconnect", releaseFocus: "Release keyboard focus", more: "More", keyboard: "Keyboard", middle: "Middle drag", lastCheckpoint: "Last checkpoint", discardNative: "Discard native changes and close",
-  loss: "The app attempts to checkpoint on disconnect. Unconfirmed edits may be lost.", nativeOpen: "Resume native app", noWorker: "Connect the graphics worker first", applyFirst: "Apply or discard the current draft first.",
+  native: "Native {{app}}", connecting: "Connecting", more: "More", nativeOpen: "Resume native app", noWorker: "Connect the graphics worker first", applyFirst: "Apply or discard the current draft first.",
   expand: "Expand", collapse: "Collapse", progress: "Task progress", rerun: "Redo on latest", clear: "Clear", play: "Play animation", pause: "Pause animation", selectedOnly: "Selected part only",
   stage: "3D viewport", unlinked: "Independent copy", newObject: "New object", savedView: "Saved version", noHistory: "No earlier versions", details: "Properties", latest: "Recent projects", selectSource: "Choose an editable source",
 }

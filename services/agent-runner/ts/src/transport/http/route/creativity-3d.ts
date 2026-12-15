@@ -1,15 +1,14 @@
-import type { FastifyPluginCallback } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { WebSocket, RawData } from 'ws'
 import { z } from 'zod'
-import { importByteLimit, max3MFBytes, type CreativityEngine } from '../../../core/contract/creativity-3d.js'
-import { creativitySession, creativityToolName, creativityTools, creativityWorkspace, importFields } from '../../../core/plugin/creativity-3d-tools.js'
-import { errorMessage } from '../../../core/util/errors.js'
-import { CreativityService, storeFor } from '../../../harness/creativity-3d/creativity-service.js'
-import { state } from '../../../harness/native-application/native-application.js'
+import { importByteLimit, max3MFBytes } from '../../../core/contract/creativity-3d.js'
+import { creativitySession, creativityToolName, creativityTools, creativityWorkspace, importFields, writeFields } from '../../../core/plugin/creativity-3d-tools.js'
+import { desktopSession, scopeOf } from '../../../core/plugin/streaming-apps-tools.js'
+import { type CreativityService, storeFor } from '../../../harness/creativity-3d/creativity-service.js'
+import { state, type BrowserIdentity } from '../../../harness/desktop-app/desktop-app-service.js'
 import type { SessionService } from '../../../harness/session/session-service.js'
 import { allowsOrigin } from '../../websocket/desktop-stream.js'
 import { sendFile } from '../send-file.js'
-import { registerNativeApplications } from './native-applications.js'
 
 function decode(bytes: RawData) {
   return (Array.isArray(bytes) ? Buffer.concat(bytes) : Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes)).toString('utf8')
@@ -23,24 +22,25 @@ const assetQuery = z.object({ projectId: z.uuid(), versionId: z.uuid(), draftId:
 const project = z.strictObject({ session: creativityWorkspace, projectId: z.uuid() })
 const upload = z.strictObject({ session: creativityWorkspace, args: z.strictObject(importFields) })
 
-export const creativityRoutes: FastifyPluginCallback<{ worker?: CreativityEngine; sessions?: SessionService; allowedOrigins: readonly string[] }> =
-(server, { worker, sessions, allowedOrigins }, done) => {
-  const service = new CreativityService(worker)
-  if (sessions) sessions.resources.creativity = service
+const open = z.strictObject({ session: creativityWorkspace, ...writeFields, draftId: z.uuid().optional(),
+  conversation: desktopSession.pick({ provider: true, sessionId: true }).optional(), sourceId: z.uuid(), app: z.enum(['blender', 'freecad']) })
+
+export function registerCreativity(server: FastifyInstance, service: CreativityService, sessions: SessionService | undefined,
+  allowedOrigins: readonly string[], identity: (request: FastifyRequest) => BrowserIdentity) {
   const sockets = new Set<WebSocket>()
-  server.setErrorHandler((error, _request, reply) => {
-    const detail = errorMessage(error)
-    const status = detail.includes('FORBIDDEN') ? 403 : /VERSION_CONFLICT|CONTROL_HELD/u.test(detail) ? 409
-      : detail.includes('NOT_FOUND') ? 404 : detail.includes('OFFLINE') ? 503 : detail.includes('BUSY') ? 429 : 400
-    void reply.code(status).send({ detail })
-  })
   server.addHook('onRequest', async (request, reply) => {
     if (!request.url.startsWith(endpoint)) return
     if (request.headers.origin && !allowsOrigin(request, allowedOrigins)) {
       void reply.code(403).send({ detail: 'Expected workspace Origin' })
     }
   })
-  registerNativeApplications(server, service, allowedOrigins)
+  server.post('/api/sandbox/native-applications/sessions', async request => {
+    const args = open.parse(request.body)
+    if (args.conversation && args.session.provider !== 'standalone' && scopeOf(args.session) !== scopeOf(args.conversation)) {
+      throw new Error('FORBIDDEN: The project belongs to another conversation')
+    }
+    return await service.open(args.session, args, identity(request), args.conversation && scopeOf(args.conversation))
+  })
   server.post(endpoint + '/call', async request => {
     const { name, args, session, source, background } = call.parse(request.body)
     if (!source) return await service.call(session, name, args, background === undefined ? {} : { background })
@@ -50,7 +50,7 @@ export const creativityRoutes: FastifyPluginCallback<{ worker?: CreativityEngine
     const id = 'projectId' in data ? data.projectId : undefined
     const ref = id && references.find(item => item.projectId === id)
     const target = ref ? { provider: 'standalone' as const, cwd: ref.directory } : bound
-    const result = await service.call(target, name, data, { actor: 'agent', sourceRoot: bound.cwd })
+    const result = await service.call(target, name, data, { actor: 'agent', sourceRoot: bound.cwd, scope: scopeOf(bound) })
     return name === 'get_project' && !id ? { ...result, references } : result
   })
   server.post(endpoint + '/references', async request => {
@@ -114,9 +114,8 @@ export const creativityRoutes: FastifyPluginCallback<{ worker?: CreativityEngine
       })().catch(() => socket.close(1008, 'Project unavailable'))
     })
   })
-  server.addHook('preClose', async () => {
+  server.addHook('preClose', next => {
     for (const socket of sockets) socket.close(1001)
-    await service.close()
+    next()
   })
-  done()
 }

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
@@ -204,6 +204,28 @@ export class ProjectStore {
     return file.path
   }
 
+  // Only reclaim the replaced native pair, never scan or recursively remove
+  // arbitrary folders. Readers stream verified open descriptors across unlink.
+  private async releaseDraft(previous: Draft, next: DesignProject) {
+    const part = sourceOf(previous.sources, previous.sourceId)
+    const id = part.source.id
+    const pair = [part.source.name, part.preview.name].join('/')
+    if (part.preview.id !== id || !['source.blend/preview.glb', 'source.FCStd/preview.step'].includes(pair)) return
+    const used = (sources: Source[]) => sources.some(s => s.source.id === id || s.preview.id === id || s.original?.id === id)
+    if (used(next.head.sources) || used(next.draft?.sources ?? []) || next.outputs.some(o => o.asset.id === id)) return
+    for (const version of next.history) {
+      if (version.id !== next.head.id && used((await this.version(next, version.id)).sources)) return
+    }
+    const folder = join(this.directory, 'artifacts', id)
+    if (!await checkDirectory(this.root, folder)) return
+    for (const file of [part.source, part.preview]) {
+      const verified = await this.open(file)
+      await verified.handle.close()
+    }
+    for (const file of [part.source, part.preview]) await rm(join(folder, file.name))
+    await rmdir(folder)
+  }
+
   async save(next: DesignProject, previous: DesignProject | undefined, signal?: AbortSignal) {
     const item = manifest.parse(next)
     const directory = join(this.directory, 'versions')
@@ -217,6 +239,11 @@ export class ProjectStore {
     }
     signal?.throwIfAborted()
     await atomicJson(join(this.directory, 'manifest.json'), item)
+    // Publication has committed. A cleanup error must never roll it back or
+    // let the job failure path remove its freshly published artifacts.
+    if (previous?.draft?.mode === 'desktop' && previous.draft.id !== item.draft?.id) {
+      await this.releaseDraft(previous.draft, item).catch((error: unknown) => process.emitWarning(String(error)))
+    }
   }
 }
 

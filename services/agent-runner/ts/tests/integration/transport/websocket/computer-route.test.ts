@@ -96,6 +96,23 @@ describe('computer desktop HTTP and WebSocket routes', () => {
     })
   }
 
+  it('isolates the thumbnail port and enforces the same origin and target constraints', async () => {
+    await start({ host: '127.0.0.1', port: 1, previewPort: vncPort, allowedOrigins: [] })
+    wsUrl = wsUrl.replace('/stream', '/preview')
+    expect(await rejected({ origin: 'https://other.example' })).toBe(403)
+    expect(await rejected({ origin }, '?port=5900')).toBe(400)
+    const { socket, received } = await connect()
+    await expect.poll(() => Buffer.concat(received)).toEqual(GREETING)
+    socket.close()
+  })
+
+  it('never falls back to the input desktop for thumbnails', async () => {
+    await start()
+    wsUrl = wsUrl.replace('/stream', '/preview')
+    expect(await rejected({ origin })).toBe(503)
+    expect(connections).toHaveLength(0)
+  })
+
   it('reports configuration without opening a VNC connection', async () => {
     await start()
     const response = await server?.inject('/api/sandbox/computer')

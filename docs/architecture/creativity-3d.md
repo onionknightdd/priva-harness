@@ -1,6 +1,6 @@
 # 3D Creativity 工程与插件
 
-2026-12-13 · [工作台布局](../front-end-desgin.md#creativity-3d-workbench) · [原生应用串流](native-application-streaming.md) · [开发环境](../development/debian-minikube.md#creativity-worker) · [独立实验](../../experiments/native-app-streaming/README.md)
+2026-12-13 · [工作台布局](../front-end-desgin.md#creativity-3d-workbench) · [原生应用串流](native-application-streaming.md) · [开发环境](../development/debian-minikube.md#desktop-app-worker) · [独立实验](../../experiments/native-app-streaming/README.md)
 
 ## 从选中部件到交付
 
@@ -38,10 +38,10 @@ Workspace > 3D > Pocket 01
   +-- Studio / CAD > Native > watch > take control > save version
 ```
 
-1. 先按[开发环境说明](../development/debian-minikube.md#creativity-worker)启动两个容器。在空目录选「查看示例 · Pocket 01」。打开现有工程时可用左上角的工程菜单切换。
+1. 先按[开发环境说明](../development/debian-minikube.md#desktop-app-worker)启动两个容器。在空目录选「查看示例 · Pocket 01」。打开现有工程时可用左上角的工程菜单切换。
 2. 在输入框的「添加」菜单启用 3D Creativity。选中镜头环后引用到对话，试着发送「把这个镜头环改成蓝色 #457599，保留粗糙度和金属度。先让我看草稿。」核对选区和材质，再决定应用或放弃。也可以直接在 Studio 改基础色，然后在工作台确认。
 3. 在 CAD 中选左安装孔，输入 5.2 mm。两孔原本共用直径，选择只改这一个并检查草稿。对应的对话示例是「把选中的孔改到 5.2 mm，右孔保持 4.2 mm。告诉我孔距和这次修改会影响的特征。」确认后导出安装板的制造包。
-4. 需要专业工具时点「Blender 原生」或「FreeCAD 原生」，先只读查看。点「接手」后可操作，完成后保存版本。选择「返回预览」继续浏览，核对版本历史。
+4. 需要专业工具时点「Blender 原生」或「FreeCAD 原生」，进入 Workspace 的「应用」标签，只读查看。点「接管」后可操作，完成后保存版本。选择「返回 3D」继续浏览，核对版本历史。
 
 以上对话供手动体验。自动验收使用本地模型夹具测试工具调用，不对远程模型的回复或工具选择作保证。
 
@@ -118,7 +118,7 @@ expected head + requestId -> per-project writer queue
 [工程仓库](../../services/agent-runner/ts/src/harness/creativity-3d/project.ts)为每份产物记录 SHA-256、字节数和受限文件名。服务校验目录、文件种类、别名与摘要。已有版本不可覆盖。恢复历史、撤销和重做都会创建新版本。一个工程最多保存 40 个来源，每个 Blender 场景最多 1,000 个索引对象。保留历史会增加磁盘占用。
 
 - 新建可用 `blank`、`studio`、`cad`、`camera` 模板。写入已有来源需提供 `expectedVersionId`、`expectedRevision`、`requestId`，续改还要提供最新 `draftId`。同一个请求号仅用于原样重试。清单保留最近 500 份回执，跨进程重试后可用 `get_project` 查询新状态。
-- [变更服务](../../services/agent-runner/ts/src/harness/creativity-3d/mutations.ts)先产生工作副本。应用草稿时根据 ID 和摘要核验来源，重开 Blender 核对对象 ID，重开 FreeCAD 核对实体与体积，再写不可变版本和原子替换清单。原生交还产生草稿，原生「保存版本」直接检查并提交当前工程。失败保留最后一次成功的清单。未形成检查点的内存修改可能在进程崩溃时丢失。
+- [变更服务](../../services/agent-runner/ts/src/harness/creativity-3d/mutations.ts)先产生工作副本。应用草稿时根据 ID 和摘要核验来源，重开 Blender 核对对象 ID，重开 FreeCAD 核对实体与体积，再写不可变版本和原子替换清单。正常交还时先撤销输入、释放按键。只有引擎能确认文档未变时才跳过草稿。断流、租约到期、检查失败均执行完整检查点。原生「保存版本」直接检查并提交当前工程。清单发布成功后，仅清理被替换且不再被工程、版本历史或产物引用的桌面草稿文件。删除前检查文件名、目录与摘要，保留其他内容。失败保留最后一次成功的清单。未形成检查点的内存修改可能在进程崩溃时丢失。
 - 同一工程的写入和打开原生应用按序执行。每个 Runner 同时最多执行一个引擎任务和一个独立文件任务。空工程、Viewer 导入、已有文件导出及放弃草稿可使用文件通道，涉及当前原生会话时仍与接管和保存串行。原生直接保存时由发布步骤统一重开验证，交还为草稿时在写草稿前验证。跨事务再应用仍需验证。
 - 队列和任务状态留在内存，状态包括 `queued`、`running`、`validating`、`publishing` 和三个终态。异步调用返回 `jobId`，发布前允许取消。浏览器在重算时继续展示上一个有效结果。冲突后刷新、比较，再以新版本发起操作。
 - [上传](../../services/agent-runner/ts/src/harness/creativity-3d/uploads.ts)按流写入私有临时目录并计算 SHA-256。Viewer 的 3MF 上传上限为 256 MiB，其他文件为 128 MiB。工作区在途上限 256 MiB，Runner 合计 512 MiB。按表单长度预留至多一个文件的上限，长度未知时按对应文件上限预留，接收完成按实际大小结算。已排队文件在复制完成、取消、重复提交或失败时回收。预算只约束待处理上传，工程历史另计。
@@ -143,7 +143,7 @@ AI 通过 [Skill](../../services/agent-runner/ts/src/resources/plugins/creativit
 | --- | --- | --- |
 | Headless | 无现有会话时 `edit_scene` 默认选用，也可指定 `mode: "headless"` 并解释理由 | 单独进程读取快照，批量建模、验证和导出。CPU Cycles 每张最多 2,073,600 像素、32 样本 |
 | Live | `edit_scene` 指定 `mode: "live"`、已有源和理由。默认 auto 也会复用已有同源进程 | 原生进程保持运行，通过主线程桥接接收受控修改，无需串流。批次失败时关闭不再可信的工作副本 |
-| Desktop | 用户点击原生入口，或 AI 调用 `open_preview` 并指定 `mode: "desktop"`、`sourceId`、`space` 与 `reason` | 客户端收到有效导航结果后连接，可复用 Live 的进程。默认只读，用户持有输入时拒绝 AI 写入。禁止自动确认原生对话框 |
+| Desktop | 用户点击原生入口，或 AI 调用 `open_preview` 并指定 `mode: "desktop"`、`sourceId`、`space` 与 `reason` | [工程适配器](../../services/agent-runner/ts/src/harness/creativity-3d/desktop-binding.ts)在通用串流服务内复用同源 Live 进程。Agent 发起时只更新会话摘要，点击缩略图进入 Workspace 的应用标签。用户持有输入时拒绝 AI 写入。禁止自动确认原生对话框 |
 
 FreeCAD 的结构化重算使用无界面进程，原生接管复用同一串流服务。重新导入工作台导出的 FCStd 时，从文档特征和约束重新识别板件、孔的 ID 和直径关联。修改后的板件只有在能复核特征和表达式时才保留参数编辑能力。不能识别的实体保留原生编辑、查询和导出路径。没有工作容器时仍可读取项目、使用 Viewer，下载缓存的源、预览与已有产物。
 
@@ -166,4 +166,4 @@ Runner 与工作容器的内部 `manufacture` 请求必须指定 `target`，可�
 
 从导出面板明确选择已保存版本与来源。制造包按一个来源生成，包含可编辑源、GLB 或 STEP 预览、毫米制 STL、3MF 和清单。清单记录工程、来源、版本、引擎、偏移、轴向、离散设置、文件摘要与实际检查。它是几何交付件，未包含拓竹设备配置或 G-code。网格检查覆盖边界、退化三角形、开放边与绕向。自交、壁厚、配合、公差、受力、材料、支撑、切片和设备兼容仍需单独检查。后续拓竹接口可消费已确认的版本与文件摘要，切片预览与发起打印应各自有明确操作。本次没有连接打印机。
 
-真实引擎验收入口为 [probe.sh](../../services/creativity-worker/tests/probe.sh)。Pocket 01 使用 Blender 的 27 个对象和 80 × 30 × 5 mm 的 FreeCAD 板件。回归检查修改镜头环后其他 26 个对象保持不变，非法孔径不能改变已保存版本，解除左孔关联后，左右孔分别为 5.2 mm 和 4.2 mm。[原生插件探针](../../services/agent-runner/ts/tests/fixtures/creativity-3d/native-probe.ts)核对清单中四个文件的大小和 SHA-256，再从导出的 FCStd 复用原特征 ID，把左孔改到 5.4 mm，复核右孔和原始版本保持不变。重新导入的 STEP 应为一个带有两种孔径的实体，不含原生特征历史。测试使用临时工程、真实图形进程、浏览器和本地模型夹具，不调用远程模型。
+真实引擎验收入口为 [probe.sh](../../services/desktop-app-worker/tests/probe.sh)。Pocket 01 使用 Blender 的 27 个对象和 80 × 30 × 5 mm 的 FreeCAD 板件。回归检查修改镜头环后其他 26 个对象保持不变，非法孔径不能改变已保存版本，解除左孔关联后，左右孔分别为 5.2 mm 和 4.2 mm。[原生插件探针](../../services/agent-runner/ts/tests/fixtures/creativity-3d/native-probe.ts)核对清单中四个文件的大小和 SHA-256，再从导出的 FCStd 复用原特征 ID，把左孔改到 5.4 mm，复核右孔和原始版本保持不变。重新导入的 STEP 应为一个带有两种孔径的实体，不含原生特征历史。测试使用临时工程、真实图形进程、浏览器和本地模型夹具，不调用远程模型。

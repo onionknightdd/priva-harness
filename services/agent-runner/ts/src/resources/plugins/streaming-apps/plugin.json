@@ -1,0 +1,7 @@
+{
+  "id": "streaming-apps",
+  "name": "Streaming Apps",
+  "description": "Choose and stream a single desktop application in the current conversation.",
+  "icon": "cast",
+  "activation": "always"
+}

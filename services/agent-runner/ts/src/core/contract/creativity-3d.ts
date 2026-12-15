@@ -1,4 +1,3 @@
-import type { Socket } from 'node:net'
 import { z } from 'zod'
 import { finish, plate, xyz, type Plate, type SceneEdit } from '../plugin/creativity-3d-tools.js'
 
@@ -15,7 +14,7 @@ export const meshReport = z.object({ bounds: z.tuple([xyz, xyz]), triangles: z.i
 export const engineResult = z.object({
   engineVersion: z.string().max(100).optional(), objects: z.array(sceneObject).max(1000).optional(),
   design: plate.nullish(), checks: z.union([geometry, meshReport]).optional(), pid: z.int().positive().optional(),
-  dirty: z.boolean().optional(), mode: z.string().optional(),
+  unchanged: z.boolean().optional(), dirty: z.boolean().optional(), mode: z.string().optional(),
 })
 export type Engine = 'freecad' | 'blender'
 export type MeshTarget = 'check' | 'stl' | '3mf' | 'bundle'
@@ -30,11 +29,10 @@ export type EngineRequest = {
   samples?: number
   frameAll?: boolean
 } & ({ action: 'manufacture'; target: MeshTarget } |
-  { action: 'build' | 'import' | 'edit' | 'render' | 'verify' | 'open' | 'close' | 'status' | 'ping' | 'release' | 'checkpoint' })
+  { action: 'build' | 'import' | 'edit' | 'render' | 'verify' | 'status' | 'checkpoint' })
 export interface CreativityEngine {
   available(): Promise<boolean>
   run(command: EngineRequest, files: { input?: string; output?: string }, signal?: AbortSignal): Promise<z.infer<typeof engineResult>>
-  connect(session: string, endpoint: 'watch' | 'input'): Socket
 }
 export const max3DBytes = 128 * 1024 * 1024
 export const max3MFBytes = 256 * 1024 * 1024

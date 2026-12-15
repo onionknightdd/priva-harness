@@ -41,7 +41,7 @@ const prefix = [tool(0, "Skill", { skill: "frontend-design" }), text(1, "我会�
   tool(2, "Bash", { command: "npm run lint" }, "completed", "Found 0 warnings and 0 errors."), tool(3, "mcp__github__list_issues", {}),
   text(4, "已经找到渲染入口。"), text(5, "接下来对比几种不同宽高比的截图。"), ...images]
 const marker: AgentThreadMessage = { ...user, id: "compact:demo:1", content: "/compact", compact: { phase: "compacted", summary: "已检查消息列表。" } }
-function render(stage: "single" | "reading" | "image" | "after-image" | "compacting" | "waiting" | "running" | "list" | "gap" | "batch" | "next" | "thinking" | "answer" | "done" | "agent" | "agent-done" | "agent-search" | "cube" | "nested" | "models", burst = 0) {
+function render(stage: "single" | "reading" | "image" | "after-image" | "compacting" | "waiting" | "running" | "list" | "gap" | "batch" | "next" | "thinking" | "answer" | "done" | "agent" | "agent-done" | "agent-search" | "cube" | "streaming" | "nested" | "models", burst = 0) {
   const done = stage === "done"
   const reply: AgentThreadMessage = { id: "a", role: "assistant", status: "complete", content: "", blocks: prefix, createdAt }
   const answering = done || stage === "answer"
@@ -59,6 +59,8 @@ function render(stage: "single" | "reading" | "image" | "after-image" | "compact
   const continuation = stage === "compacting" || stage === "waiting" ? [] : tail
   const single = stage === "nested" || stage === "models" ? codemodeBlocks(stage === "models")
     : stage === "cube" ? [tool(1, "creativity_3d_get_project", {}), tool(2, "mcp__creativity_3d__creativity_3d_open_preview", {})]
+    : stage === "streaming" ? [tool(3, "Skill", { skill: "streaming-apps:streaming-apps" }),
+        tool(4, "streaming_apps_list", {}), tool(5, "mcp__streaming_apps__streaming_apps_open", { app: "mousepad" }, "running")]
     : stage === "single" ? prefix.slice(0, 3) : stage === "image" ? [images[0]]
     : stage === "after-image" ? [images[0], text(8, "读取完成。")]
     : stage === "reading" ? [tool(7, "Read", { path: "preview-7.png" }, "running", "")] : undefined
@@ -107,7 +109,7 @@ document.querySelector("#run")!.addEventListener("click", async () => {
   result.textContent = "Running"
   try {
     const motionEnabled = !(query.has("reduced-motion") || matchMedia("(prefers-reduced-motion: reduce)").matches)
-    const animatedIcons = () => host.querySelectorAll('[data-tool-frames], .animate-bash-scroll, .tool-read, .tool-write, .tool-edit, .tool-cube, [aria-label="Analyzing image"]')
+    const animatedIcons = () => host.querySelectorAll('[data-tool-frames], .animate-bash-scroll, .tool-read, .tool-write, .tool-edit, .tool-cube, .tool-cast, [aria-label="Analyzing image"]')
     const actions = () => host.querySelectorAll('[data-slot="assistant-actions"]')
     for (const stage of ["compacting", "waiting"] as const) {
       render(stage)
@@ -307,6 +309,18 @@ document.querySelector("#run")!.addEventListener("click", async () => {
     check(!!preview.querySelector(`button ${cube}`) && animatedIcons().length === Number(motionEnabled),
       "the completed 3D preview button keeps the current icon")
     checkIcon(preview.querySelector("button > :first-child")!, "3D preview")
+    render("streaming")
+    await settle()
+    const cast = host.querySelectorAll("svg.lucide-cast")
+    check(cast.length === 3 && animatedIcons().length === Number(motionEnabled), "streaming skill and both calls use Cast")
+    const strokes = (icon: Element) => Array.from(icon.children, el => getComputedStyle(el).stroke)
+    check(new Set(strokes(cast[0])).size === 3 && strokes(cast[0]).join() === strokes(cast[2]).join(),
+      "static and current streaming icons use the same three colors")
+    checkIcon(cast[2], "streaming MCP call")
+    const signal = (icon: Element) => icon.getAnimations({ subtree: true }).filter(animation =>
+      animation instanceof CSSAnimation && animation.animationName === "tool-signal")
+    check(!signal(cast[0]).length && !signal(cast[1]).length && signal(cast[2]).length === (motionEnabled ? 2 : 0),
+      "only the two arcs in the current streaming call animate with motion enabled")
     render("nested")
     await settle()
     $("[data-tool-status] button[aria-expanded], button[data-tool-status]").click()

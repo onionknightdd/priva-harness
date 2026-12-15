@@ -5,6 +5,8 @@ import type { SessionRef } from '../../core/contract/agent-provider.js'
 import { SessionError } from '../../core/resource/session.js'
 import { whiteboardSessionIdSchema } from '../../core/resource/whiteboard.js'
 import { hasErrorCode } from '../../core/util/errors.js'
+import type { ComputerActivity } from '../desktop-app/computer-activity.js'
+import type { DesktopAppService } from '../desktop-app/desktop-app-service.js'
 import type { CreativityService } from '../creativity-3d/creativity-service.js'
 import { catalog, projectDirectory } from '../creativity-3d/project.js'
 import type { MotionService } from '../motion/motion-service.js'
@@ -47,7 +49,18 @@ export class SessionResources {
   readonly boards = new WhiteboardService()
   motion?: MotionService
   creativity?: CreativityService
+  desktop?: DesktopAppService
+  computer?: ComputerActivity
   private readonly deleting = new Set<string>()
+
+  private checkDesktop(ref: SessionRef, retire = false) {
+    const key = ref.provider + ':' + ref.id
+    try {
+      if (retire) this.desktop?.retire(key)
+      else this.desktop?.checkIdle(key)
+    }
+    catch { throw new SessionError('session-busy', 'Close the desktop application before deleting this session') }
+  }
 
   private async inventory(ref: SessionRef, scope: Scope | undefined, shared: () => Promise<boolean>) {
     const designs = scope ? await catalog(scope.cwd, scope.studio) : []
@@ -64,6 +77,7 @@ export class SessionResources {
   }
 
   async preview(ref: SessionRef, cwd: string | null, shared: () => Promise<boolean>) {
+    this.checkDesktop(ref)
     const scope = await scopeFor(ref, cwd)
     if (scope) this.motion?.checkIdle(scope.video)
     if (scope) this.creativity?.checkIdle(scope.studio)
@@ -74,13 +88,18 @@ export class SessionResources {
     const scope = await scopeFor(ref, cwd)
     const key = scope?.boards ?? JSON.stringify(ref)
     if (this.deleting.has(key)) throw new SessionError('session-busy', 'Deletion is in progress')
+    this.checkDesktop(ref, true)
     this.deleting.add(key)
     try {
       const before = await this.inventory(ref, scope, shared)
       if ((before.designs.length > 0 || confirmation !== undefined) && before.revision !== confirmation) {
         throw new SessionError('session-busy', 'Session resources changed. Review them again before deleting.')
       }
-      if (!scope) return await removeNative()
+      const remove = async () => {
+        await removeNative()
+        if (this.computer?.scope === ref.provider + ':' + ref.id) this.computer.close()
+      }
+      if (!scope) return await remove()
       this.creativity?.retire(scope.studio)
       this.boards.freeze(scope.boards)
       await this.motion?.retire(scope.video)
@@ -104,7 +123,7 @@ export class SessionResources {
           }
           await stage(path)
         }
-        await removeNative()
+        await remove()
       } catch (error) {
         for (const entry of staged.reverse()) await rename(entry.temporary, entry.path)
         throw error
@@ -118,6 +137,7 @@ export class SessionResources {
       }
     } finally {
       this.deleting.delete(key)
+      this.desktop?.release(ref.provider + ':' + ref.id)
       if (scope) {
         this.boards.unfreeze(scope.boards)
         this.motion?.release(scope.video)

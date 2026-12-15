@@ -179,6 +179,9 @@
     --creativity-left: #2154cc;
     --creativity-center: #6036ca;
     --creativity-right: #006d63;
+    --streaming-screen: #3157cc;
+    --streaming-signal: #008477;
+    --streaming-source: #cf580e;
     /* Stacked model series: five blues from the largest share down, then a
        muted grey-blue for "others". */
     --usage-series-1: oklch(0.546 0.215 262.88);
@@ -256,6 +259,9 @@
     --creativity-left: #87c5ff;
     --creativity-center: #bdaaff;
     --creativity-right: #48eac8;
+    --streaming-screen: #8abaff;
+    --streaming-signal: #44e1c3;
+    --streaming-source: #ffb55e;
     --tool-output: oklch(0.24 0 0);
     --context-system: oklch(0.82 0 0);
     --context-tools: oklch(0.78 0.18 305);

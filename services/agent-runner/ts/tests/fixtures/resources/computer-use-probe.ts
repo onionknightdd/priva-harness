@@ -14,7 +14,8 @@ import { query } from '@anthropic-ai/claude-agent-sdk'
 import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import Fastify, { type FastifyReply } from 'fastify'
-import { enabledPluginMcpServers, type PluginMcpServer } from '../../../src/core/plugin/plugin-mcp.js'
+import { resolveBuiltinPlugins } from '../../../src/core/plugin/builtin-plugins.js'
+import { resolvePluginMcpServers, enabledPluginMcpServers, type PluginMcpServer } from '../../../src/core/plugin/plugin-mcp.js'
 import { ClaudeRuntime } from '../../../src/provider/claude/claude-runtime.js'
 import { testRunSpec } from '../../support/run-spec.js'
 
@@ -53,7 +54,7 @@ async function js(client: Client, code: string): Promise<string> {
 
 async function checkRuntime(): Promise<Record<string, unknown>> {
   const result: Record<string, unknown> = {}
-  for (const server of enabledPluginMcpServers([PLUGIN])) {
+  for (const server of resolvePluginMcpServers(resolveBuiltinPlugins([PLUGIN]).filter(plugin => plugin.id === PLUGIN))) {
     result[server.name] = await withServer(server, async (client, definitions) => {
       const tools = definitions.map((tool) => tool.name)
       for (const tool of ['js', 'js_reset', ...server.hiddenTools]) assert.ok(tools.includes(tool), `${server.name} does not provide ${tool}`)

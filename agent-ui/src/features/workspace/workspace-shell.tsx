@@ -9,6 +9,7 @@ import {
 
 import { WorkspaceDensityBridge } from "./workspace-density"
 import { WorkspaceWorkflowProvider } from "./workspace-workflow-context"
+import { WorkspaceDesktopAppProvider } from "./workspace-desktop-app-provider"
 import { WorkspaceCreativityProvider } from "./workspace-creativity-provider"
 import { WorkspaceMotionProvider } from "./workspace-motion-provider"
 import { WorkspaceWhiteboardProvider } from "./workspace-whiteboard-context"
@@ -124,7 +125,8 @@ export function WorkspaceShell({
       stateCookieName="workspace_state"
     >
       <WorkspaceFilesProvider onShowChat={onShowChat}>
-        <WorkspaceCreativityProvider maximized={maximized} onMaximize={setMaximized} onShowChat={onShowChat}>
+        <WorkspaceCreativityProvider onMaximize={setMaximized} onShowChat={onShowChat}>
+        <WorkspaceDesktopAppProvider>
         <WorkspaceMotionProvider>
         <WorkspaceWhiteboardProvider>
         <WorkspaceWorkflowProvider>
@@ -158,6 +160,7 @@ export function WorkspaceShell({
         </WorkspaceWorkflowProvider>
         </WorkspaceWhiteboardProvider>
         </WorkspaceMotionProvider>
+        </WorkspaceDesktopAppProvider>
         </WorkspaceCreativityProvider>
       </WorkspaceFilesProvider>
     </SidebarProvider>

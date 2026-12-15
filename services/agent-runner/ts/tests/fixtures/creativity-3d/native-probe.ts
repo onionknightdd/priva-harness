@@ -1,4 +1,4 @@
-// Real stdio plugin and HTTP service. Set PRIVA_3D_ROOT for both native engines.
+// Real stdio plugin and HTTP service. Set PRIVA_DESKTOP_APP_ROOT for both native engines.
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -17,13 +17,13 @@ import { enabledPluginMcpServers } from '../../../src/core/plugin/plugin-mcp.js'
 import { creativityTools } from '../../../src/core/plugin/creativity-3d-tools.js'
 import { WHITEBOARD_ENDPOINT_ENV } from '../../../src/core/tool/whiteboard.js'
 import { WorkerClient } from '../../../src/infrastructure/creativity-3d/worker-client.js'
-import { creativityRoutes } from '../../../src/transport/http/route/creativity-3d.js'
+import { desktopRoutes } from '../../../src/transport/http/route/streaming-apps.js'
 
 const cwd = await mkdtemp(join(tmpdir(), 'creativity-'))
 const app = Fastify()
 await app.register(websocket)
-const root = process.env['PRIVA_3D_ROOT']
-await app.register(creativityRoutes, { allowedOrigins: [], ...(root && { worker: new WorkerClient(root) }) })
+const root = process.env['PRIVA_DESKTOP_APP_ROOT']
+await app.register(desktopRoutes, { allowedOrigins: [], ...(root && { worker: new WorkerClient(root) }) })
 const url = await app.listen({ host: '127.0.0.1', port: 0 })
 const endpoint = join(cwd, 'endpoint.json')
 await writeFile(endpoint, JSON.stringify({ url }))
@@ -64,8 +64,8 @@ async function native(path: string, args: object, method = 'POST', expected = 20
   return JSON.parse(body) as unknown
 }
 
-async function attach(path: string, epoch: number) {
-  const { token } = z.object({ token: z.string() }).parse(await native(path + '/attachments', { expectedEpoch: epoch }))
+async function attach(path: string, epoch: number, mode: 'watch' | 'input') {
+  const { token } = z.object({ token: z.string() }).parse(await native(path + '/attachments', { expectedEpoch: epoch, mode }))
   const stream = url.replace('http:', 'ws:') + base + path + '/stream'
   const ws = new WebSocket(stream, token, { origin: url, headers: { Cookie: cookie } })
   const [hello] = await once(ws, 'message') as [Buffer]
@@ -124,17 +124,17 @@ try {
       await native('/browser', {})
       const opened = lease.parse(await native('/sessions', { session, ...write(v2), sourceId: scene.id, app: 'blender' }))
       const path = '/sessions/' + opened.id
-      const watch = await attach(path, opened.epoch)
+      const watch = await attach(path, opened.epoch, 'watch')
       const held = lease.parse(await native(path + '/control', { expectedEpoch: opened.epoch, action: 'take', requestId: randomUUID() }))
       assert.equal(held.owner, 'human')
       watch.terminate()
-      const input = await attach(path, held.epoch)
+      const input = await attach(path, held.epoch, 'input')
       await call('edit_scene', { ...edit, ...write(v2) }, /CONTROL_HELD/u)
       const released = lease.parse(await native(path + '/control', { expectedEpoch: held.epoch, action: 'release', requestId: randomUUID() }))
       assert.equal(released.owner, 'agent')
       assert.ok(released.draftId)
       input.terminate()
-      await native(path + '/attachments', { expectedEpoch: held.epoch }, 'POST', 409)
+      await native(path + '/attachments', { expectedEpoch: held.epoch, mode: 'input' }, 'POST', 409)
       await native(path, { expectedEpoch: released.epoch, requestId: randomUUID(), discard: false }, 'DELETE')
       const v3 = await apply(v2, await call('get_project', { projectId }))
       console.log('Watch, one-use tickets, exclusive control, handoff and native checkpoint OK')

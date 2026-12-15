@@ -1316,6 +1316,7 @@ Bash / shell 只检查首个执行文件，允许常见的 `cd … &&`、环境�
 | `rg` / `grep` / `git grep` / `fd`、原生 Grep / Glob / find | 文件外框固定，内容行复用 Bash 的分段上卷动效 | SearchCode |
 | `curl` / `wget` / HTTPie、WebFetch / WebSearch | 旋转地球 | 地球 |
 | 3D Creativity 技能、原生工具和 MCP（含打开项目） | 三色虚线立方体绕竖轴匀速旋转，每圈 3 秒 | 原版三色 `BoxDashed` |
+| Streaming Apps 技能、`streaming_apps_*` 和对应 MCP 调用 | 青绿信号弧由内向外依次亮起，每轮 1.5 秒 | 蓝色屏幕、青绿信号和橙色源点的 Lucide `Cast` |
 | 其他 Skill | Dashboard 星光、OpenMotion 场记板、Computer Use 指针；其余技能快速翻页 | 专属图标或与 Memory 共用书本 |
 | memory | 慢速翻页 | 书本 |
 | Read 单图、`image_read` | AnalyzingImage 扫描 | Codex 图片（imageView） |
@@ -1530,42 +1531,28 @@ Computer tab + visible Workspace -> GET /api/sandbox/computer
 关闭 Workspace、切换标签或页面隐藏时同时取消重连计时器，恢复可见后才重新连接。
 状态切换使用 150ms 淡入，减少动态效果时立即切换并关闭 spinner 旋转。
 
-noVNC 只在电脑标签首次连接时加载；此面板不使用 `keepMounted`。隐藏整个 Workspace
+noVNC 在预览或 Workspace 首次需要连接时加载；此面板不使用 `keepMounted`。隐藏整个 Workspace
 或浏览器页面也会断开连接，避免隐藏画布继续处理键盘输入；不会关闭服务端桌面进程。
 画布可通过 Tab 聚焦，Control + Alt + Escape 将焦点退回面板，之后可用 Shift+Tab 返回
 标签栏。鼠标与触摸使用 noVNC 原生处理；本首版没有另设手机软件键盘或剪贴板工具栏。
 
-2026-11-21：当前会话实时收到一次 `mcp__cua_repl__js` 调用，且其完整输入是选择原生应用的
-单条语句（`cua.getApp(...)` 或 `cua.computer.launch_app(...)`）时，自动展开
-Agent Workspace 并选中「电脑」，包括子 Agent 调用。`node_repl`、`registered_computers` 和其他
-服务的调用不触发：通用 JS 不操作桌面，已登记的电脑是另一台机器。桌面打开侧栏，窄屏打开
-现有全宽抽屉，沿用既有切换动效。已打开时保持当前面板；手动关闭或切走后，下一次新调用
-会再次打开。HTTP 历史、`session.snapshot`、工具输入 / 结果更新与重连补发均不触发导航。
+本机 Computer Use 开始调用时，右上角会话详情显示「电脑」只读预览，侧栏同步显示串流图标。
+浏览器操作、环境查询、原生应用操作、对已有变量的后续调用和重置会话都适用。
+当前 Workspace 标签保持原位。点击预览才打开电脑标签，桌面端沿用侧栏，移动端使用全宽抽屉。
+摘要使用独立的只读连接，已打开电脑标签时复用其画面。预览和工作区都不可见时停止接收画面。
 
 ```text
-Session WebSocket -> tool.started (computer, live) -> open Workspace -> computer
-                 -> replay:true / snapshot       -> update messages only
-HTTP history ------------------------------------> update messages only
+Live cua_repl.js / js_reset ---> Session details / Computer (read only) + sidebar
+                                                     |
+                                               click v
+                                            Workspace / Computer
+History, replay, node_repl, registered_computers ---> no activation
 ```
 
-本地 `mcp__cua_repl__js` 也能操作 Pod 桌面。它同时支持浏览器，因此只有当前
-会话实时发出的原生应用选择或启动才会打开电脑标签。按完整的单句输入识别
-`await cua.getApp("应用名")`、`let app = await cua.getApp({windowId: 42})`
-或 `await cua.computer.launch_app({app: "org.xfce.mousepad.desktop"})`。
-若 `tool.started` 先到，等同次 `tool.updated` 携带明确参数后打开一次。
-历史回放、通用 `node_repl`、设备服务 `registered_computers`、环境清单、浏览器调用、
-只操作已有变量的代码及完成摘要都保留当前标签。后续操作仍可通过已打开的电脑标签查看。
-
-```text
-Live cua_repl.js start -> named native app / window -> Workspace computer
-                       -> unclear input -> tool.updated -> named native app / window
-                       -> inventory / browser / summary -> current tab
-```
-
-WebSocket 订阅同步补发的历史帧携带 `replay: true`；新发起回复在订阅建立前产生的帧
-仍作为当前调用交付。导航由 `use-agent-message` 的事件回调触发，复用连接的序号去重与
-会话代际校验，不从渲染后的消息列表推导。`useOpenWorkspaceTab` 使用独立的动作 context，
-聊天页无需订阅当前标签，切换标签不会因此重渲染消息列表。
+[Runner](../services/agent-runner/ts/src/harness/desktop-app/computer-activity.ts) 依据实时 `tool.started`
+的工具名 `mcp__cua_repl__js` 或 `mcp__cua_repl__js_reset` 触发预览，无需等待代码参数。
+参数更新、历史回放、通用 JS 与登记的远程设备均不触发本机预览。
+切换会话或重连时读取 Runner 当前活动状态。最近一次激活的会话显示共享桌面的预览。
 
 入口：[WorkspaceComputerView](../agent-ui/src/features/workspace/views/workspace-computer-view.tsx)、
 [computer-connection](../agent-ui/src/features/workspace/computer-connection.ts)。
@@ -2266,10 +2253,10 @@ Narrow Workspace / 790px                    Mobile / 392px
                                             | [两个孔一起改]                  |
                                             +---------------------------------+
 
-Native / expanded                              Native / phone
+Workspace / Apps                              Apps / phone
 +--------------------------------------------+ +------------------------------+
-| 工程  v12       Viewer [Studio] CAD   导出 | | <  Blender    只读   [接手]  |
-| < 返回预览  已连接   由你操作  交还 AI 保存| |                              |
+| ...  电脑  [应用]  动画  3D  ...           | | <  Blender    只读   [接管]  |
+| < 返回 3D  Blender  已接管  交还  保存版本 | |                              |
 |       +----------------------------+       | |     [scaled app window]      |
 |       | Blender or FreeCAD         |       | |                              |
 |       |      +-- dialog --+        |       | | [适应] [缩放] [键盘] [更多] |
@@ -2278,7 +2265,7 @@ Native / expanded                              Native / phone
 ```
 
 - 宽度按 Workspace 容器计算。640 至 1011px 默认隐藏检查器，点属性或树打开同一侧栏，空间不足时使用单层覆盖。小于 720px 收起工具栏为「工具」。小于 640px 把工作区切换放在第二行，属性、部件、任务和历史共用一层下方面板，面板可关闭或扩展。键盘弹出时正在编辑的字段和主操作始终可见。引用后打开已有对话，返回时保留选择。主要触控按钮使用 44px。
-- 原生视图展开工作区，收起 3D 检查器、悬浮工具和对话，原生窗口等比居中，四周用中性深色填充。未接管时显示「只读 / 接手」，接手后显示「当前由你操作 / 交还给 AI / 保存版本」。手机上保留返回、接管或交还、适应与缩放，更多中放保存与释放焦点。接管后可打开键盘和中键模拟。原生画面获取焦点后才转发按键，保留始终可点的释放焦点入口。断流立即回到只读，明确显示「重连」「返回预览」和最后的检查点。返回时恢复先前 Workspace 宽度和对话状态。
+- 3D 原生按钮复用 Workspace 的「应用」窗口。保留对话与工作区宽度偏好，等比居中原生画面。先只读，点「接管」后可操作，点「交还」或「保存版本」回到观察状态。「返回 3D」正常关闭并返回工程。手机上保留返回、接管或交还、适应与缩放，更多中放保存与释放焦点。接管后可打开键盘和中键模拟。断流停止输入，重新连接从只读开始。
 - 初次加载只在画布显示进度。重算中保留上个有效版本，在不遮挡选择的位置提供进度和取消。失败时在画布下缘显示原因、可见版本与「修改参数」。版本冲突提示核对选区，从历史比较，刷新后可基于新版重新修改。引擎不可用时保留缓存预览、来源和已保存产物。无选区时展示工程概要和单位。多选时显示数量、公共属性、作用范围及无法一起修改的原因。
 - 使用共享 shadcn/ui、主题色、圆角、字重与 Lucide 图标。平整表面、细分隔线、低对比度点阵，避免在模型上叠大块控件。暗色主题保持同一信息层级。尺寸和版本用等宽数字。选中有描边、树定位和文字三种反馈。短过渡只用于工具切换、面板展开与选区定位。减少动态效果时直接更新。键盘可通过树完成选择、引用和编辑，保留焦点环与屏幕阅读器状态提示。
 - 首次进入时延迟载入 3D 模块。标签隐藏后停动画、停止串流和释放输入，保留轻量工程状态。关闭工程时释放 GPU 资源、Worker 和订阅。验收需覆盖宽屏、790px、392px、深色、键盘、触摸、减少动态效果、断流与重算失败，并回归上节的文件预览验证。
@@ -3725,10 +3712,23 @@ Diff -> inline or split rows -> measured chunks -> visible chunks + overscan
             |                 | main -> origin/main      ↑ 2 |
             |                 | 未提交变更 5 个文件 +128 −32 > |
                               +------------------------------+
+侧栏                          | 电脑                只读  -> | -> Workspace / 电脑
+o [动态串流] 设计零件          | +--------------------------+ |
+                              | |     16:9 live canvas     | |
+                              | +--------------------------+ |
+                              +------------------------------+
+                              | Mousepad            只读  -> | -> Workspace / 应用 / 只读 -> 接管
+                              | +--------------------------+ |
+                              | |     16:10 live canvas    | |
+                              | +--------------------------+ |
+                              +------------------------------+
 窄桌面 / 终端 / 已打开工作区 -> 详情 -> Popover
 手机 / 极窄顶栏              -> 更多 -> 会话详情 -> 底部 Sheet
 ```
 
+- 在 Git 分组下方按需显示[只读串流预览](../agent-ui/src/features/desktop-app/preview.tsx)，电脑在上，应用在下，各一张。常驻卡片、Popover 和手机底部 Sheet 使用相同内容。点击预览进入相应标签，只有 Workspace 可以操作电脑、接管应用、交还和保存。
+- [侧栏会话](../agent-ui/src/features/sidebar/content/project-session-item.tsx)在标题前显示一个动态彩色 [StreamingAppsIcon](../agent-ui/src/features/desktop-app/streaming-apps-icon.tsx)，保留运行状态点和任务数。任一串流存在就保留图标，减少动态效果时用静态图标。应用标签、空窗口、摘要与历史工具行用静态版本，当前技能和工具调用沿用[工具图标规则](#agent-工具图标)。
+- 可见的摘要或 Workspace 有人在看就保持连接。最后一个观看窗口离开 10 分钟后，电脑移除预览并保留系统桌面，单应用尝试安全退出。未写回文件或保存对话框阻止退出时保留恢复入口。详见[串流服务](architecture/native-application-streaming.md)。
 - 文件夹定位到当前工作目录，后台任务打开本会话列表，变更行打开工作区的 Git 变更列表。
   工作区保留文件标签。切换会话、切换布局或打开工作区入口时关闭临时弹层。
 - 常驻卡片从右上方淡入并轻微放大，展开 180ms，收起 125ms。正文与输入框同步平移。
@@ -4074,19 +4074,19 @@ rg -n '@base-ui/react|motion/react|motion-effects' agent-ui/src
   agent-ui/tests/features/agent-message/composer-editor.test.tsx \
   agent-ui/tests/features/agent-message/quote-selection.test.ts \
   agent-ui/tests/features/agent-message/file-annotation.test.ts
-bash services/creativity-worker/tests/probe.sh
+bash services/desktop-app-worker/tests/probe.sh
 ```
 
-第二条命令在临时卷上依次启动无 GPU 的 Blender、FreeCAD 与编译后的 Runner，最后在 `agent-ui/` 内运行 `node tests/features/creativity-3d/workbench-browser.mjs`。测试自带 Vite，创建独立工程、提交草稿、保存原生窗口并导出文件。只能对隔离的测试 Runner 使用该脚本。镜像构建见[根目录说明](../AGENTS.md)，完整流程见[开发环境](development/debian-minikube.md#creativity-worker)。
+第二条命令在临时卷上验证 Mousepad、Blender、FreeCAD 与编译后的 Runner。在 `agent-ui/` 内依次运行 `PRIVA_DESKTOP_PROBE_CONTAINER="$runner" node tests/features/desktop-app/stream-browser.mjs` 与 `node tests/features/creativity-3d/workbench-browser.mjs`。第一项使用模拟对话和真实串流，覆盖侧栏串流指示、减少动态效果、右上角只读预览、断流后可见时重连与隐藏时取消、Workspace 画质切换与接管、文本写回和手机底部 Sheet。测试自带 Vite，创建独立工程、提交草稿、保存原生窗口并导出文件。只能对隔离的测试 Runner 使用该脚本。镜像构建见[根目录说明](../AGENTS.md)，完整流程见[开发环境](development/debian-minikube.md#desktop-app-worker)。
 
 ```text
 Disposable volume -> worker smoke -> actual Runner + stdio MCP -> Chrome
                                    -> create + edit + release -> remove volume
 ```
 
-- 可设置 `PRIVA_3D_RUNNER_IMAGE`、`PRIVA_3D_WORKER_IMAGE` 选择本地镜像。脚本随机映射 Runner 到回环地址，自动设置 `AGENT_RUNNER_URL`。
+- 可设置 `PRIVA_3D_RUNNER_IMAGE`、`PRIVA_DESKTOP_APP_IMAGE` 选择本地镜像。脚本随机映射 Runner 到回环地址，自动设置 `AGENT_RUNNER_URL`。
 - `PRIVA_3D_UI_PORT` 默认 18463。用 `CHROME_PATH` 指定 Chrome / Chromium，`PRIVA_3D_SCREENSHOTS` 指向仓库外目录可保留截图。
-- 对已部署且工作目录为空的临时测试集群，可从 `agent-ui/` 执行 `AGENT_RUNNER_URL=http://127.0.0.1:18461 PRIVA_3D_UI_PORT=18463 node tests/features/creativity-3d/workbench-browser.mjs`。端口映射和允许来源见[开发环境](development/debian-minikube.md#creativity-worker)。测试会写入工程和版本。
+- 对已部署且工作目录为空的临时测试集群，可从 `agent-ui/` 执行 `AGENT_RUNNER_URL=http://127.0.0.1:18461 PRIVA_3D_UI_PORT=18463 node tests/features/creativity-3d/workbench-browser.mjs`。端口映射和允许来源见[开发环境](development/debian-minikube.md#desktop-app-worker)。测试会写入工程和版本。
 - 验证实际 Workspace 入口、对话引用、应用接管与释放、WebSocket 视角与截图、跨版本比较、草稿切换时复用画布与未改来源、错误保留、单孔修改、STEP 下载及不同尺寸与主题。原有模型查看器的回归命令见上方模型预览章节。
 
 ### 会话视频工作台
@@ -4627,8 +4627,7 @@ Workspace 电脑连接与视图生命周期回归（仓库根目录）：
 
 覆盖同源 WS/WSS、不可用 / HTTP / 握手错误、断线自动重连、取消重试、拒绝响应停止重试、延迟响应和懒加载的取消、
 关闭 Workspace / 切标签 / 页面隐藏时清理连接、恢复可见时重连及中英文状态；
-实时 computer 调用与原版 CUA 的原生应用选择打开桌面 / 移动端面板，历史、
-重复事件、重连补发、浏览器、通用 JS 与远端设备调用保留当前标签。
+电脑预览使用只读通道，环境查询、浏览器操作和历史消息保留当前标签，点击预览后才在桌面或移动端打开电脑。
 这些 DOM 与协议边界测试不替代 Debian 桌面真实连接、鼠标键盘和触摸的浏览器验证。
 
 模型选择器的原生回传、effort、问答后重新挂载及延迟 profile 加载回归（仓库根目录）：
@@ -4814,6 +4813,7 @@ Trace 分组和工具图标识别回归从仓库根目录运行
 展开和收起，以及并发调用、Codemode 嵌套调用和本轮结束时的图标切换。
 还检查独立 Bash、分组后的静态 Bash、主聊天和子 Agent 滚轮及展开行的图标尺寸，
 快速连续插入时滚轮最多三行、收起后隐藏的转圈停止、重新展开后 Read 详情保持打开。
+Streaming Apps 覆盖技能、普通工具与 MCP 的三色图标，检查仅当前项的两条信号弧播放动效。
 另用 390px 宽度和 `?dark&reduced-motion` 验证窄屏。
 
 图片工具卡片浏览器回归：在 `agent-ui/` 运行

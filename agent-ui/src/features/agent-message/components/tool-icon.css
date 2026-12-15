@@ -88,6 +88,16 @@
     animation: tool-turn 3s linear infinite;
   }
 
+  /* Cast draws the screen first, then the outer and inner signal arcs. */
+  .tool-cast:not([inert] *) > path + path {
+    transform-origin: 2px 20px;
+    animation: tool-signal 1.5s var(--ease-in-out) infinite both;
+  }
+
+  .tool-cast:not([inert] *) > path:nth-of-type(2) {
+    animation-delay: 200ms;
+  }
+
   .tool-clapper:not([inert] *) > g {
     transform-origin: 2px 9.5px;
     animation: tool-clap 1.5s var(--ease-in-out) infinite;
@@ -114,6 +124,10 @@
 }
 @keyframes tool-spark { 50% { transform: scale(0.6) rotate(90deg); } }
 @keyframes tool-turn { to { transform: rotateX(-35.264deg) rotateY(405deg); } }
+@keyframes tool-signal {
+  0%, 74%, 100% { opacity: 0.3; transform: scale(0.92); }
+  16%, 58% { opacity: 1; transform: scale(1); }
+}
 @keyframes tool-clap {
   0%, 65%, 100% { transform: rotate(-13deg); }
   35% { transform: rotate(0); }

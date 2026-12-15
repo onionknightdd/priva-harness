@@ -87,7 +87,9 @@ describe('resolveClaudeQueryOptions', () => {
     expect(options.resume).toBeUndefined()
     expect(options.forkSession).toBeUndefined()
     expect(options.continue).toBeUndefined()
-    expect(options.sessionId).toBeUndefined()
+    expect(options.sessionId).toMatch(/^[0-9a-f-]{36}$/u)
+    expect(options.mcpServers?.['streaming_apps']).toMatchObject({ alwaysLoad: true,
+      env: { PRIVA_PLUGIN_SESSION: JSON.stringify({ provider: 'claude', sessionId: options.sessionId, cwd: spec.cwd }) } })
     expect(options.env).not.toHaveProperty('CLAUDE_CONFIG_DIR')
     expect(options.env).not.toHaveProperty('PI_CODING_AGENT_DIR')
     expect(options.env?.['ANTHROPIC_BASE_URL']).toBe(
@@ -114,8 +116,8 @@ describe('resolveClaudeQueryOptions', () => {
   it('loads selected local skill plugins without changing prompts or product tools', () => {
     const off = resolveClaudeQueryOptions(spec, undefined, undefined, productTools)
     const on = resolveClaudeQueryOptions({ ...spec, enabledPluginIds: ['agent-dashboard'] }, undefined, undefined, productTools)
-    expect(off.plugins).toEqual([])
-    expect(on.plugins).toEqual([{ type: 'local', path: resolveBuiltinPlugins(['agent-dashboard'])[0]?.rootDir }])
+    expect(off.plugins).toEqual([{ type: 'local', path: resolveBuiltinPlugins([])[0]?.rootDir }])
+    expect(on.plugins).toEqual([{ type: 'local', path: resolveBuiltinPlugins(['agent-dashboard'])[0]?.rootDir }, ...off.plugins ?? []])
     expect(on.systemPrompt).toEqual(off.systemPrompt)
     expect(on.toolAliases).toEqual(off.toolAliases)
     expect(on.toolAliases).not.toHaveProperty('render_ui')
@@ -187,7 +189,7 @@ describe('resolveClaudeQueryOptions', () => {
     )
     expect(forked.resume).toBe('sess-1')
     expect(forked.forkSession).toBe(true)
-    expect(forked.sessionId).toBeUndefined()
+    expect(forked.sessionId).toMatch(/^[0-9a-f-]{36}$/u)
   })
 
   it('sets sessionId from a preassigned Claude session without forcing a title', () => {

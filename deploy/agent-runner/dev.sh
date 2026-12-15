@@ -6,7 +6,7 @@ RUNNER="$ROOT/services/agent-runner/ts"
 PROFILE=${MINIKUBE_PROFILE:-minikube}
 NAMESPACE=priva-harness-dev
 IMAGE=priva-harness/agent-runner:debian13-dev
-CREATIVITY_IMAGE=priva-harness/creativity-worker:debian13-dev
+DESKTOP_APP_IMAGE=priva-harness/desktop-app-worker:debian13-dev
 KUBE=(kubectl --context "$PROFILE" --namespace "$NAMESPACE")
 
 case "${1:-help}" in
@@ -20,11 +20,11 @@ case "${1:-help}" in
       --tag "$IMAGE" "$RUNNER"
     docker build --platform "linux/$arch" \
       --build-arg "DEBIAN_MIRROR=${DEBIAN_MIRROR:-https://deb.debian.org}" \
-      --tag "$CREATIVITY_IMAGE" "$ROOT/services/creativity-worker"
+      --tag "$DESKTOP_APP_IMAGE" "$ROOT/services/desktop-app-worker"
     ;;
   deploy)
     minikube --profile "$PROFILE" image load "$IMAGE" --overwrite=true
-    minikube --profile "$PROFILE" image load "$CREATIVITY_IMAGE" --overwrite=true
+    minikube --profile "$PROFILE" image load "$DESKTOP_APP_IMAGE" --overwrite=true
     kubectl --context "$PROFILE" apply -f "$ROOT/deploy/agent-runner/minikube.yaml"
     # Pods do not inherit the node's /etc/hosts. Resolve the documented minikube
     # host gateway on each deploy instead of baking a Docker Desktop IP into Git.

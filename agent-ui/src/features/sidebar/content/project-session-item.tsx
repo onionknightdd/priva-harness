@@ -8,6 +8,8 @@ import { MoreHorizontalIcon, PinIcon, TagIcon } from "lucide-react"
 import { motion, useIsPresent, useReducedMotionConfig } from "motion/react"
 import { useTranslation } from "react-i18next"
 
+import { StreamingAppsIcon } from "@/features/desktop-app/streaming-apps-icon"
+import { useSessionStream } from "@/features/desktop-app/stream-presence"
 import { StatusDot } from "@/components/kibo-ui/status"
 import {
   DropdownMenu,
@@ -52,18 +54,16 @@ function SessionLiveStatus({
   const { runHarnessId } = useHarness()
   const { t } = useTranslation()
   const tasks = useBackgroundTasks(`${runHarnessId}:${sessionId}`)
+  const streaming = useSessionStream(runHarnessId, sessionId)
   const count = tasks.filter(taskIsActive).length
-  if (count) return <span className="shrink-0 text-[10px] text-muted-foreground" title={t("backgroundTasks.count", { count })}>{t("backgroundTasks.count", { count })}</span>
-
-  if (runningSessionIds.has(sessionId)) {
-    return <StatusDot status="running" label={runningLabel} />
-  }
-
-  if (warmSessionIds.has(sessionId)) {
-    return <StatusDot status="warm" label={warmLabel} />
-  }
-
-  return null
+  return <>
+    {count ? <span className="shrink-0 text-[10px] text-muted-foreground" title={t("backgroundTasks.count", { count })}>{t("backgroundTasks.count", { count })}</span>
+      : runningSessionIds.has(sessionId) ? <StatusDot status="running" label={runningLabel} />
+        : warmSessionIds.has(sessionId) ? <StatusDot status="warm" label={warmLabel} /> : null}
+    {streaming && <span data-slot="session-streaming" role="img" aria-label={t("streamingApps.active")} className="shrink-0">
+      <StreamingAppsIcon className="tool-cast size-3.5" />
+    </span>}
+  </>
 }
 
 // Memoized: a list of sessions re-renders on selection and refresh, and each

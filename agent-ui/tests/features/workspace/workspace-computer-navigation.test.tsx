@@ -13,6 +13,7 @@ Object.assign(globalThis, {
   IS_REACT_ACT_ENVIRONMENT: true,
   requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
   cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+  IntersectionObserver: class { observe() {} disconnect() {} },
   ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
 })
 dom.window.matchMedia = (query) => ({ matches: false, media: query, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true, onchange: null })
@@ -70,10 +71,13 @@ await i18n.use(initReactI18next).init({ lng: "en", resources: {} })
 const { SidebarProvider, useSidebar } = await import("../../../src/components/ui/sidebar.tsx")
 const { WorkspaceFilesProvider, useOpenWorkspaceTab, useWorkspaceTab, useOptionalWorkspaceFiles } = await import("../../../src/features/workspace/workspace-files-context.tsx")
 const { AgentPreferencesProvider } = await import("../../../src/features/settings/agent-preferences-context.tsx")
-const { HarnessProvider } = await import("../../../src/features/sidebar/header/harness-context.tsx")
+const { HarnessProvider, useHarness } = await import("../../../src/features/sidebar/header/harness-context.tsx")
 const { ChatSessionProvider, useChatSessionActions } = await import("../../../src/features/chat-session/chat-session-context.tsx")
 const { SessionViewProvider } = await import("../../../src/features/agent-message/session-view-context.tsx")
 const { UploadQueueContext } = await import("../../../src/features/uploads/upload-queue-context.ts")
+const { DesktopAppContext } = await import("../../../src/features/desktop-app/context.ts")
+const { ComputerPreview } = await import("../../../src/features/desktop-app/preview.tsx")
+const { setStreamSessions, useSessionStream } = await import("../../../src/features/desktop-app/stream-presence.ts")
 const { useAgentMessage } = await import("../../../src/features/agent-message/use-agent-message.ts")
 
 let controls: {
@@ -86,13 +90,19 @@ let controls: {
 }
 function Probe() {
   const openTab = useOpenWorkspaceTab()
-  const onComputerToolStarted = React.useCallback(() => openTab("computer"), [openTab])
-  const agent = useAgentMessage({ onComputerToolStarted })
+  const agent = useAgentMessage()
+  const { runHarnessId } = useHarness()
+  const live = useSessionStream(runHarnessId, "session")
+  const other = useSessionStream(runHarnessId === "pi" ? "claude" : "pi", "session")
   controls = { agent, actions: useChatSessionActions(), sidebar: useSidebar(), tabs: useWorkspaceTab(), files: useOptionalWorkspaceFiles(), openTab }
-  return null
+  return <DesktopAppContext.Provider value={{ computer: live, computerSurface: null, setComputerSurface() {},
+    status: "connected", show() {}, present() {}, preview() {}, workspace() {} }}>
+    <output data-other={String(other)} />
+    {live && <ComputerPreview onNavigate={action => action()} />}
+  </DesktopAppContext.Provider>
 }
 
-for (const [harness, width] of [["claude", 1280], ["pi", 390]] as const) test(`${harness} live computer calls open the ${width < 768 ? "mobile drawer" : "desktop panel"}, while history and replay do not`, async () => {
+for (const [harness, width] of [["claude", 1280], ["pi", 390]] as const) test(`${harness} only clicking the read-only computer preview opens the ${width < 768 ? "mobile drawer" : "desktop panel"}, while history and replay do not`, async () => {
   Object.defineProperty(window, "innerWidth", { configurable: true, value: width })
   localStorage.clear()
   localStorage.setItem("agent-ui-agent-preferences", JSON.stringify({ defaultHarness: harness }))
@@ -117,13 +127,22 @@ for (const [harness, width] of [["claude", 1280], ["pi", 390]] as const) test(`$
     const socket = Socket.instances.at(-1)!
     assert.equal(socket.sent[0]?.harness, harness)
     await act(async () => socket.frame({ type: "session.snapshot", seq: 1, messages: [history], tasks: [], activeRunId: "old-run" }))
-    // Selecting an application through cua_repl is what shows this workspace's desktop.
-    const input = { code: "let editor = await cua.getApp({windowId: 42});", title: "Opening Mousepad" }
+    const input = harness === "claude"
+      ? { code: "await cua.getState()", title: "Checking the environment" }
+      : { code: 'const browser = await cua.getBrowser({id:"chrome"})', title: "Checking the browser" }
     const tool: StreamFrame = { type: "tool.started", runId: "run", id: "tool", messageId: "message", blockId: "tool", name: "mcp__cua_repl__js", input }
     await act(async () => socket.frame({ ...tool, seq: 2, replay: true }))
     assert.equal(opened(), false, "running snapshots and replay do not navigate")
 
     await act(async () => socket.frame({ ...tool, id: "live", blockId: "live", seq: 3 }))
+    assert.equal(opened(), false, "tool calls do not navigate")
+    await act(async () => setStreamSessions(harness, { computer: "session", application: "another" }))
+    assert.equal(host.querySelector("output")?.dataset.other, "false")
+    const preview = host.querySelector<HTMLButtonElement>('[data-slot="computer-preview"] button')!
+    assert.ok(preview.querySelector("canvas"))
+    assert.equal(preview.querySelectorAll("button, input").length, 0)
+    assert.equal(opened(), false, "preview does not steal focus")
+    await act(async () => preview.click())
     assert.equal(opened(), true)
     assert.equal(controls.tabs.activeTabId, "computer")
     await act(async () => closeWorkspace())
@@ -134,10 +153,11 @@ for (const [harness, width] of [["claude", 1280], ["pi", 390]] as const) test(`$
     })
     assert.equal(opened(), false, "duplicates, input streaming and other servers do not reopen")
     await act(async () => socket.frame({ ...tool, id: "nested", blockId: "nested", seq: 6, parentToolUseId: "agent" }))
-    assert.equal(opened(), true, "the next live subagent call reopens the panel")
+    assert.equal(opened(), false, "subagent calls leave navigation alone")
     await act(async () => controls.files!.openFileInWorkspace("/work/file.txt"))
     assert.equal(controls.tabs.activeTabId, "files")
     assert.equal(controls.files?.pendingFilePath, "/work/file.txt")
+    await act(async () => closeWorkspace())
     const openTab = controls.openTab
     await act(async () => controls.tabs.setActiveTabId("tasks"))
     assert.equal(controls.openTab, openTab, "navigation callback is independent of the selected tab")
@@ -152,9 +172,8 @@ for (const [harness, width] of [["claude", 1280], ["pi", 390]] as const) test(`$
     })
     assert.equal(controls.tabs.activeTabId, "tasks", "replay cannot steal the selected tab, even around snapshots")
     await act(async () => reconnected.frame({ ...tool, id: "future", blockId: "future", seq: 10 }))
-    assert.equal(controls.tabs.activeTabId, "computer")
-    assert.equal(opened(), true)
-    await act(async () => controls.tabs.setActiveTabId("tasks"))
+    assert.equal(controls.tabs.activeTabId, "tasks")
+    assert.equal(opened(), false)
     const selectApp = { ...tool, id: "select", blockId: "select" }
     await act(async () => {
       reconnected.frame({ ...selectApp, seq: 11, input, name: "mcp__node_repl__js" })
@@ -166,8 +185,9 @@ for (const [harness, width] of [["claude", 1280], ["pi", 390]] as const) test(`$
       reconnected.frame({ ...selectApp, seq: 14, input: {} })
       reconnected.frame({ ...selectApp, seq: 15, type: "tool.updated", input })
     })
-    assert.equal(controls.tabs.activeTabId, "computer", "complete arguments identify the native window")
-    await act(async () => controls.tabs.setActiveTabId("tasks"))
+    assert.equal(controls.tabs.activeTabId, "tasks", "complete arguments never open Workspace")
+    await act(async () => setStreamSessions(harness, {}))
+    assert.equal(host.querySelector('[data-slot="computer-preview"]'), null)
     await act(async () => reconnected.frame({ ...selectApp, seq: 16, type: "tool.updated", input }))
     assert.equal(controls.tabs.activeTabId, "tasks", "the same call cannot steal focus again")
     assert.deepEqual(unexpected, [])

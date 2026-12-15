@@ -71,6 +71,20 @@ test("available desktop connects with scaling, becomes keyboard focusable and cl
   } finally { view.close() }
 })
 
+test("summary connects only to the view-only endpoint and cannot focus the remote desktop", async () => {
+  const target = document.body.appendChild(document.createElement("div"))
+  const stop = connectComputer(target, () => {}, async () => FakeClient, true)
+  try {
+    latest().resolve(Response.json({ available: true }))
+    await settle()
+    const client = FakeClient.instances[0]!
+    assert.equal(client.url, "ws://localhost:15173/api/sandbox/computer/preview")
+    client.dispatchEvent(new Event("connect"))
+    assert.equal(client.viewOnly, true)
+    assert.equal(target.querySelector("canvas")?.tabIndex, -1)
+  } finally { stop(); target.remove() }
+})
+
 test("unavailable desktops never download or initialize noVNC", async () => {
   let loaded = false
   const view = start(async () => { loaded = true; return FakeClient })

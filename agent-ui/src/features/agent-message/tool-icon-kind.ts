@@ -23,8 +23,10 @@ export function toolIconKind(tool: string | McpToolName, command = "") {
   if (name === "node_repl") return "bash"
   if (name === "memory") return "memory"
   if (name === "creativity_3d") return "creativity"
+  if (name === "streaming_apps") return "streamingApps"
   if (typeof tool !== "string") return "mcp"
   if (/^(?:mcp__creativity_3d__)?creativity_3d_/.test(name)) return "creativity"
+  if (/^(?:mcp__streaming_apps__)?streaming_apps_/.test(name)) return "streamingApps"
   if (isBashTool(name) || name === "powershell") return commandIconKind(command)
   if (name === "ls") return "list"
   if (["grep", "glob", "find", "rg"].includes(name)) return "search"
@@ -38,6 +40,7 @@ export function skillIconKind(skill: string) {
   const name = skill.trim().toLowerCase()
   if (name === "agent-dashboard" || name === "agent-dashboard:agent-dashboard") return "dashboard"
   if (name === "creativity-3d" || name === "creativity-3d:creativity-3d") return "creativity"
+  if (name === "streaming-apps" || name === "streaming-apps:streaming-apps") return "streamingApps"
   if (name === "openmotion" || name === "openmotion:openmotion") return "openmotion"
   if (/^(?:computer-use:)?(?:computer-use|registered-computers)$/.test(name)) return "desktop"
   return "skill"

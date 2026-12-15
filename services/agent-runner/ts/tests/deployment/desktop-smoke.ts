@@ -13,6 +13,7 @@ assert.match(await readFile('/etc/os-release', 'utf8'), /^VERSION_ID="13"$/mu)
 assert.equal(process.env['DISPLAY'], ':99')
 assert.equal(process.env['COMPUTER_VNC_HOST'], '127.0.0.1')
 assert.equal(process.env['COMPUTER_VNC_PORT'], '5900')
+assert.equal(process.env['COMPUTER_VNC_PREVIEW_PORT'], '5901')
 assert.equal(process.env['DBUS_SESSION_BUS_ADDRESS'], 'unix:path=/tmp/priva-desktop/bus')
 
 const display = (await exec('xdpyinfo')).stdout
@@ -27,8 +28,8 @@ await exec('Thunar', ['--version'])
 assert.match((await exec('fc-match', ['sans:lang=zh-cn'])).stdout, /NotoSansCJK/iu)
 
 // Complete the RFB handshake instead of counting a listening port as a desktop.
-const framebuffer = await new Promise<{ width: number, height: number }>((resolve, reject) => {
-  const socket = createConnection({ host: '127.0.0.1', port: 5900 })
+const handshake = (port: number) => new Promise<{ width: number, height: number }>((resolve, reject) => {
+  const socket = createConnection({ host: '127.0.0.1', port })
   let input = Buffer.alloc(0)
   let phase = 0
   const timeout = setTimeout(() => socket.destroy(new Error('VNC handshake timed out')), 5_000)
@@ -72,10 +73,12 @@ const framebuffer = await new Promise<{ width: number, height: number }>((resolv
     }
   })
 })
+const framebuffer = await handshake(5900)
+assert.deepEqual(await handshake(5901), { width: 512, height: 288 })
 assert.deepEqual(framebuffer, { width: 1920, height: 1080 })
-const listeners = (await readFile('/proc/net/tcp', 'utf8')).split('\n').filter((line) => /:170C\s/u.test(line) && /\s0A\s/u.test(line))
-assert.equal(listeners.length, 1, 'Expected exactly one IPv4 VNC listener')
-assert.match(listeners[0] ?? '', /0100007F:170C/u, 'VNC must listen only on 127.0.0.1')
+const listeners = (await readFile('/proc/net/tcp', 'utf8')).split('\n').filter((line) => /:170[CD]\s/u.test(line) && /\s0A\s/u.test(line))
+assert.equal(listeners.length, 2, 'Expected the interactive and read-only IPv4 VNC listeners')
+for (const listener of listeners) assert.match(listener, /0100007F:170[CD]/u, 'VNC must listen only on 127.0.0.1')
 
 assert.equal(await realpath(process.env['HOME'] ?? ''), '/data/home')
 assert.equal(await realpath(process.env['WORKSPACE_DIR'] ?? ''), '/data/workspace')

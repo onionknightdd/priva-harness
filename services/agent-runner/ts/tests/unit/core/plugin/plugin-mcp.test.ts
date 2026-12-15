@@ -16,7 +16,7 @@ describe('plugin MCP servers', () => {
 
   function plugin(id: string, mcpServers: Record<string, Partial<PluginMcpDeclaration> & { command: string }>): BuiltinPlugin {
     return {
-      id, name: id, description: id, icon: 'test', rootDir: join(root, id), skillDirs: [],
+      id, name: id, description: id, activation: 'optional', icon: 'test', rootDir: join(root, id), skillDirs: [],
       mcpServers: Object.fromEntries(Object.entries(mcpServers).map(([name, declaration]) => [
         name, { args: [], env: {}, inheritEnv: [], hiddenTools: [], ...declaration },
       ])),

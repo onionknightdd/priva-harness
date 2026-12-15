@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
+import { DesktopAppService } from '../../../../src/harness/desktop-app/desktop-app-service.js'
 import { CreativityService, storeFor } from '../../../../src/harness/creativity-3d/creativity-service.js'
 import { changeDiameter, dependencies, features, mountingPlate } from '../../../../src/harness/creativity-3d/design.js'
 import { sentCreativityReferences, type Source } from '../../../../src/harness/creativity-3d/project.js'
@@ -19,11 +20,12 @@ describe('3D projects', () => {
   const session = () => ({ provider: 'standalone' as const, cwd })
   beforeEach(async () => {
     cwd = await mkdtemp(join(tmpdir(), 'priva-design-'))
-    service = new CreativityService()
+    service = new CreativityService(undefined, new DesktopAppService())
     await writeFile(join(cwd, 'input.stl'), sample)
   })
   afterEach(async () => {
     await service.close()
+    await service.desktop.close()
     await rm(cwd, { recursive: true, force: true })
   })
 
@@ -179,7 +181,7 @@ describe('3D projects', () => {
 
   it('lets an unrelated Viewer import run while the engine is occupied and orders writers by project', async () => {
     let resume!: () => void
-    const busy = service.native.exclusive(() => new Promise<void>(resolve => { resume = resolve }))
+    const busy = service.desktop.exclusive(() => new Promise<void>(resolve => { resume = resolve }))
     try {
       const args = { target: 'viewer', sourcePath: 'input.stl', title: 'Part', requestId: randomUUID() }
       expect(await service.call(session(), 'import_asset', args)).toMatchObject({ revision: 1 })

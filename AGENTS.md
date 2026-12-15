@@ -184,7 +184,7 @@ applications serially in temporary containers and uses synthetic files.
 [the streaming lifecycle](docs/architecture/native-application-streaming.md).
 From `services/agent-runner/ts/` run the following checks.
 
-- `TMPDIR=/tmp npx vitest run --maxWorkers=1 --testTimeout=30000 tests/unit/harness/creativity-3d tests/unit/harness/native-application tests/unit/computer-config.test.ts tests/integration/transport/http/creativity-3d.test.ts tests/integration/transport/websocket/computer-route.test.ts tests/unit/core/plugin tests/integration/transport/http/sessions.test.ts tests/integration/provider/claude/creativity-3d.test.ts tests/integration/transport/http/git-status.test.ts tests/integration/transport/http/git-repository.test.ts`
+- `TMPDIR=/tmp npx vitest run --maxWorkers=1 --testTimeout=30000 tests/unit/harness/creativity-3d tests/unit/harness/desktop-app tests/integration/transport/http/streaming-apps.test.ts tests/unit/computer-config.test.ts tests/integration/transport/http/creativity-3d.test.ts tests/integration/transport/websocket/computer-route.test.ts tests/unit/core/plugin tests/integration/transport/http/sessions.test.ts tests/integration/provider/claude/creativity-3d.test.ts tests/integration/transport/http/git-status.test.ts tests/integration/transport/http/git-repository.test.ts`
 - `TMPDIR=/tmp npm test -- --maxWorkers=1 --testTimeout=30000` runs the entire suite serially.
 - `node --import tsx tests/fixtures/creativity-3d/pi-probe.ts`
 - `node --import tsx tests/fixtures/creativity-3d/native-probe.ts`
@@ -196,11 +196,11 @@ ABI 6 or later. Build the two images serially and run the isolated probe from th
 repository root with both npm workspaces installed and Chromium available.
 
 - `docker build -t priva-harness/agent-runner:debian13-dev services/agent-runner/ts`
-- `docker build -t priva-harness/creativity-worker:debian13-dev services/creativity-worker`
-- `bash services/creativity-worker/tests/probe.sh`
+- `docker build -t priva-harness/desktop-app-worker:debian13-dev services/desktop-app-worker`
+- `bash services/desktop-app-worker/tests/probe.sh`
 
 The last command starts temporary containers and a volume, exercises the worker,
-both MCP entry points and the workbench in Chrome, then removes the containers
+both MCP entry points, the session preview, Workspace takeover and the 3D workbench in Chrome, then removes the containers
 and volume. See [frontend verification](docs/front-end-desgin.md#creativity-3d-workbench)
 for overrides. Do not run large builds alongside an active memory-limited cluster.
 

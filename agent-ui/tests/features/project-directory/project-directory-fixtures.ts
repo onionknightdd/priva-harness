@@ -1,6 +1,6 @@
 import type { FileSystemDirectory } from "../../../src/lib/api/sandbox-files"
 
-export function installProjectDirectoryFixtures() {
+export function installProjectDirectoryFixtures(liveApps = false) {
   const originalFetch = window.fetch
   const originalSocket = window.WebSocket
   const originalUpload = window.XMLHttpRequest
@@ -36,6 +36,11 @@ export function installProjectDirectoryFixtures() {
   window.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input), location.href)
     if (!url.pathname.startsWith("/api/")) return originalFetch(input, init)
+    if (liveApps && url.pathname === "/api/sandbox/computer") return originalFetch(input, init)
+    if (url.pathname.startsWith("/api/sandbox/native-applications/")) {
+      if (liveApps) return originalFetch(input, init)
+      return Response.json({ ready: true })
+    }
     requests.push(`${init?.method ?? "GET"} ${url.pathname}${url.search}`)
     if (url.pathname === "/api/sandbox/git/repository") {
       return Response.json({
@@ -125,7 +130,16 @@ export function installProjectDirectoryFixtures() {
       return id
     }
   }
-  window.WebSocket = MockSocket as unknown as typeof WebSocket
+  window.WebSocket = new Proxy(MockSocket, {
+    construct(target, args: [string, string?]) {
+      if (liveApps && args[0].includes("/sandbox/computer/")) return new originalSocket(...args)
+      if (args[0].includes("/native-applications/")) {
+        if (liveApps) return new originalSocket(...args)
+        return { close() {} }
+      }
+      return new target(args[0])
+    },
+  }) as unknown as typeof WebSocket
 
   const uploads: MockUpload[] = []
   class MockUpload extends EventTarget {

@@ -10,7 +10,7 @@ import websocket from '@fastify/websocket'
 import { z } from 'zod'
 import { creativityTools } from '../../../src/core/plugin/creativity-3d-tools.js'
 import { WHITEBOARD_ENDPOINT_ENV } from '../../../src/core/tool/whiteboard.js'
-import { creativityRoutes } from '../../../src/transport/http/route/creativity-3d.js'
+import { desktopRoutes } from '../../../src/transport/http/route/streaming-apps.js'
 
 const root = await realpath(await mkdtemp(join(os.tmpdir(), 'priva-pi-creativity-')))
 os.homedir = () => root
@@ -22,7 +22,7 @@ await mkdir(cwd)
 await mkdir(agentDir)
 const api = Fastify()
 await api.register(websocket)
-await api.register(creativityRoutes, { allowedOrigins: [] })
+await api.register(desktopRoutes, { allowedOrigins: [] })
 try {
   const url = await api.listen({ host: '127.0.0.1', port: 0 })
   const endpoint = join(root, 'endpoint.json')
@@ -36,6 +36,7 @@ try {
   const resourceLoader = await createPiResourceLoader(cwd, agentDir, settingsManager, undefined, [], [], ['creativity-3d'], sessionId)
   const skill = resourceLoader.getSkills().skills.find(s => s.name === 'creativity-3d')
   assert.ok(skill)
+  assert.ok(resourceLoader.getSkills().skills.some(item => item.name === 'streaming-apps'))
   for (const file of ['viewer', 'blender', 'freecad']) {
     assert.ok((await stat(join(skill.baseDir, 'references', file + '.md'))).isFile())
   }
@@ -46,7 +47,14 @@ try {
     const tools = () => session.agent.state.tools.filter(tool => tool.name.startsWith(prefix))
     const expected = Object.keys(creativityTools).map(name => prefix + name).sort()
     const deadline = Date.now() + 30_000
-    while (tools().length < expected.length && Date.now() < deadline) await pause(50)
+    const desktop = () => session.agent.state.tools.filter(tool => tool.name.startsWith('mcp__streaming_apps__'))
+    while ((tools().length < expected.length || desktop().length < 4) && Date.now() < deadline) await pause(50)
+    assert.deepEqual(desktop().map(tool => tool.name).sort(), ['close', 'list', 'open', 'status'].map(name => 'mcp__streaming_apps__streaming_apps_' + name))
+    const status = desktop().find(tool => tool.name.endsWith('_status'))
+    assert.ok(status)
+    const response = await status.execute('pi-desktop-status', {})
+    assert.ok(response.content[0]?.type === 'text')
+    assert.deepEqual(JSON.parse(response.content[0].text), { active: null })
     assert.deepEqual(tools().map(tool => tool.name).sort(), expected)
     const call = async (name: string, args: object): Promise<unknown> => {
       const tool = tools().find(tool => tool.name === prefix + name)

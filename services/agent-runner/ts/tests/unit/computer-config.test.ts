@@ -17,6 +17,14 @@ describe('computer configuration', () => {
       .toEqual({ host: '::1', port: 5900, allowedOrigins: [] })
   })
 
+  it('keeps thumbnails on a dedicated port', () => {
+    const env = { COMPUTER_VNC_HOST: 'localhost', COMPUTER_VNC_PORT: '5900' }
+    expect(readComputerConfig({ ...env, COMPUTER_VNC_PREVIEW_PORT: '5901' })?.previewPort).toBe(5901)
+    for (const port of ['5900', '0', '65536', '1.5', '']) {
+      expect(() => readComputerConfig({ ...env, COMPUTER_VNC_PREVIEW_PORT: port })).toThrow('PREVIEW_PORT')
+    }
+  })
+
   it.each([
     { COMPUTER_VNC_HOST: 'localhost' },
     { COMPUTER_VNC_PORT: '5900' },

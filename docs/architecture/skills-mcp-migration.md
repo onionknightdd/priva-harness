@@ -89,7 +89,16 @@ registry 在开发和生产使用相同相对路径，构建整体复制插件�
 | `hiddenTools` | 只给宿主用的工具，不提供给模型 |
 | `turnEndTool` | 轮次或子代理结束时由宿主调用的工具，自动隐藏 |
 
-插件是否启用只由会话的 `enabledPluginIds` 决定，环境变量不再隐式启用任何插件。使用了
+内置插件默认可选，按会话的 `enabledPluginIds` 加载。声明 `activation: "always"` 的插件由宿主常驻加载，
+排除在可选列表之外。[Streaming Apps](native-application-streaming.md) 使用这一机制。环境变量不会隐式启用插件。
+
+```text
+enabledPluginIds -> optional plugins --+
+                                      +-> skills + MCP -> Claude SDK / TUI / Pi
+activation=always -> streaming-apps ---+
+```
+
+使用了
 `${runtime}` 而当前平台的运行包不存在时，会话启动失败并给出应放置的目录。
 
 `cua_repl` 由 `mcp/cua-repl.mjs` 启动，它在运行包自带启动器的基础上做两件事：

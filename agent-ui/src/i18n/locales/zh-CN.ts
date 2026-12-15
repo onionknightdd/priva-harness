@@ -1,8 +1,10 @@
+import { streamingAppsZh } from "./streaming-apps"
 import { creativityZh } from "./creativity"
 import { resourcesZh } from "./resources"
 import { modelZhCN } from "./model"
 
 export const zhCN = {
+  streamingApps: streamingAppsZh,
   creativity: creativityZh,
   whiteboard: {
     loading: "正在加载白板…",

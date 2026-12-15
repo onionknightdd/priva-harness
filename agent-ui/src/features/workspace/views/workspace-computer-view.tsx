@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useId, useRef, useState } from "react"
+import { useContext, useEffect, useId, useRef, useState } from "react"
 import { motion, useReducedMotion } from "motion/react"
 import { MonitorIcon, RefreshCwIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
@@ -9,11 +9,13 @@ import { Button } from "@/components/ui/button"
 import { useSidebar } from "@/components/ui/sidebar"
 import { Spinner } from "@/components/ui/spinner"
 import { EASE_OUT } from "@/lib/ease"
+import { DesktopAppContext } from "@/features/desktop-app/context"
 import { connectComputer, type ComputerConnectionState } from "../computer-connection"
 
 export function WorkspaceComputerView() {
   const { t } = useTranslation()
   const { isMobile, open, openMobile } = useSidebar()
+  const setSurface = useContext(DesktopAppContext)?.setComputerSurface
   const enabled = isMobile ? openMobile : open
   const reducedMotion = Boolean(useReducedMotion())
   const targetRef = useRef<HTMLDivElement>(null)
@@ -37,6 +39,12 @@ export function WorkspaceComputerView() {
       disconnect?.()
     }
   }, [enabled, attempt])
+
+  useEffect(() => {
+    if (!enabled || state !== "connected") return
+    setSurface?.(targetRef.current)
+    return () => setSurface?.(null)
+  }, [enabled, state, setSurface])
 
   useEffect(() => {
     const canvas = targetRef.current?.querySelector("canvas")

@@ -12,7 +12,7 @@ Agent UI http://127.0.0.1:15173
   视频 iframe -> <key>.localhost:18002 --forward--> Studio :8002
   /api + WebSocket -> 127.0.0.1:18001 --forward--> Runner :8001
   Workspace 电脑 -- VNC over WebSocket ------------+ |
-                                                    | +--> x11vnc 127.0.0.1:5900
+                                                    | +--> x11vnc 127.0.0.1:5900 / 5901
                                                     |        |
                                                     |      Xvfb :99 + Xfce
                                                     |        +-- Chromium / Thunar / Mousepad
@@ -133,7 +133,7 @@ Runner 没有独立 `/health` 路由，Kubernetes 使用现有的
   执行 Runner，退出时终止并回收这些子进程。`tsx watch` 只重启 Runner，不重启桌面。
   Chromium 随容器启动，正常关闭后不强行重启，可从桌面「浏览器」图标重新打开。
 - X11 使用随机 Xauthority cookie，禁止 TCP 监听。VNC 只监听容器回环
-  `127.0.0.1:5900`，没有额外 Service、端口映射或 websockify 进程；Runner 将浏览器
+  `127.0.0.1:5900` 和只读的 `127.0.0.1:5901`，没有额外 Service、端口映射或 websockify 进程；Runner 将浏览器
   WebSocket 转发给本机 VNC。允许的开发 UI origins 精确配置为
   `http://127.0.0.1:15173,http://localhost:15173`。
 - 会话环境为 `DISPLAY=:99`、`XAUTHORITY=/tmp/priva-desktop/Xauthority`、
@@ -404,27 +404,23 @@ Node 24.21.0、Claude Code 2.1.278、Pi 0.84.2 和 tmux 3.7c。
 目录或历史会话。模型探针生成的 `debian-proof-*.json` 与验证会话保留在 PVC 中，
 可从新 UI 检查。
 
-## 电脑接口与配置（第一阶段）
+## 电脑接口与配置
 
-本节记录画面传输接口；后续电脑工具接入见文末「Runner 原生 Computer MCP 集成」。
-
-这一阶段提供固定共享桌面的实时画面和人工键鼠操作。不同聊天或浏览器连接同一桌面；
-关闭连接只关闭其 VNC 连接，桌面和窗口继续运行。当前没有 Agent 电脑工具、聊天独占、
-人工接管状态机或暂停后交还续跑功能。
+不同会话和浏览器使用同一个持久桌面。任何本机 Computer Use 调用（包括浏览器操作与环境查询）开始时，会话详情显示缩略预览，点击后在 Workspace 操作电脑。
+所有观看连接断开 10 分钟后清除活动标记，保留 Xfce 与应用进程。共享桌面无独占控制租约。
+单独应用的控制与超时见[桌面应用串流](../architecture/native-application-streaming.md)。
 
 ```text
-Agent UI Workspace「电脑」
-  | GET /api/sandbox/computer -> { available }
-  | WS /api/sandbox/computer/stream (binary RFB)
-  v
-Runner :8001 -- 固定 TCP 目标 --> 127.0.0.1:5900
-                                  x11vnc -> Xvfb :99 / Xfce
+Agent UI                         Runner :8001                   Xvfb :99 / Xfce
+  Workspace / Computer --> WS /api/sandbox/computer/stream  --> 127.0.0.1:5900
+  Session details      --> WS /api/sandbox/computer/preview --> 127.0.0.1:5901 (viewonly)
 ```
 
 | 接口 | 行为 |
 | --- | --- |
 | `GET /api/sandbox/computer` | 返回 `{"available":true}` 或 `{"available":false}`，并设置 `Cache-Control: no-store`。值只表示服务端是否配置了桌面目标；此请求不连接 VNC，也不是桌面健康探针。 |
 | `WS /api/sandbox/computer/stream` | 双向透明转发二进制 RFB 字节，不解析聊天消息，不接收目标地址、端口或聊天 ID 等 query 参数。每个浏览器 WebSocket 对应一个服务端 TCP 连接。 |
+| `WS /api/sandbox/computer/preview` | 只连接独立的只读 x11vnc，缩小至 512 × 288 并关闭选区同步。沿用主通道的 Origin 与消息限制。未配置预览端口时返回 503。 |
 
 配置由 Runner 启动时读取，不写入产品模型设置。修改后重启 Runner：
 
@@ -432,6 +428,7 @@ Runner :8001 -- 固定 TCP 目标 --> 127.0.0.1:5900
 | --- | --- | --- |
 | `COMPUTER_VNC_HOST` | 固定 VNC 主机名或 IP；不含 URL scheme 或端口 | `127.0.0.1` |
 | `COMPUTER_VNC_PORT` | 固定 TCP 端口，整数 `1..65535` | `5900` |
+| `COMPUTER_VNC_PREVIEW_PORT` | 同主机、与主端口不同的可选只读 VNC 端口。自定义部署须在 VNC 服务端启用 `-viewonly`。未配置时只提供 Workspace 电脑标签 | `5901` |
 | `COMPUTER_ALLOWED_ORIGINS` | 逗号分隔的额外 HTTP(S) origin；按 scheme、主机和端口精确匹配，不支持通配符 | `http://127.0.0.1:15173,http://localhost:15173` |
 
 HOST 和 PORT 都未配置时电脑不可用；只设置其中一个或值无效时启动报错。
@@ -531,30 +528,30 @@ minikube 的内存。本机 7 GiB 节点同时运行其他服务、Xfce 和 GNOM
 Runner Pod 再执行 ESLint 曾触及节点内存上限并导致 API/画面连接超时；停止该检查进程
 后服务恢复。此现象不应通过重启整个集群或修改无关工作负载来掩盖。
 
-<a id="creativity-worker"></a>
+<a id="desktop-app-worker"></a>
 
-### 3D Creativity 工作容器
+### 桌面应用串流工作容器
 
-[3D 工作台](../architecture/creativity-3d.md)使用独立的 Debian 13 镜像运行 Blender 和 FreeCAD。常规文件浏览、已保存的预览和已有产物不依赖这个容器。宿主机不需要安装两套图形软件。
+[桌面应用串流](../architecture/native-application-streaming.md)与 [3D 工作台](../architecture/creativity-3d.md)共用独立的 Debian 13 镜像，运行 Mousepad、Blender 和 FreeCAD。常规文件浏览、已保存的预览和已有产物不依赖这个容器。宿主机不需要安装这些图形软件。
 
 ```text
 Browser -> UI proxy -> Runner :8001 ----- existing Computer display
                         |
-       /data/workspace  +-- /run/priva-3d/worker.sock --> creativity-worker
-       (Runner only)    +-- /run/priva-3d/<id>/...   <-- private RFB
+       /data/workspace  +-- /run/priva-apps/worker.sock --> desktop-app-worker
+       (Runner only)    +-- /run/priva-apps/<id>/...   <-- private RFB
                                                           |
                                                  Xvfb :100 + one app
 ```
 
-- 在独立的 Linux Docker 环境按[仓库说明](../../AGENTS.md)构建两张镜像，先运行 `bash services/creativity-worker/tests/probe.sh`。需要启用 Landlock ABI 6 或更新版本的 Linux 内核。若宿主机或运行时禁止必需的系统调用，容器会失败退出，查看 `creativity-worker` 日志排查。不要通过特权容器或挂载现有 X11 插槽绕过。
+- 在独立的 Linux Docker 环境按[仓库说明](../../AGENTS.md)构建两张镜像，先运行 `bash services/desktop-app-worker/tests/probe.sh`。需要启用 Landlock ABI 6 或更新版本的 Linux 内核。若宿主机或运行时禁止必需的系统调用，容器会失败退出，查看 `desktop-app-worker` 日志排查。不要通过特权容器或挂载现有 X11 插槽绕过。
 - `bash deploy/agent-runner/dev.sh build` 按节点架构顺序构建两张镜像。确认节点有资源后，`bash deploy/agent-runner/dev.sh deploy` 导入镜像并更新开发 Deployment。代码同步只更新 Runner，修改图形工作容器需要重建镜像。首次升级需迁移至包含两个容器的 Pod 规格，无需转换工作目录中的已有文件。
-- `PRIVA_3D_ROOT=/run/priva-3d` 指向 Pod 私有的共享临时卷。Worker 使用 UID 1001、GID 1000，只挂载 1 GiB 通信卷、3 GiB 临时目录和 256 MiB 共享内存。Runner 使用 UID 1000。该容器不挂载数据 PVC、凭证或常规桌面，没有需要转发的服务端口。图形应用使用 Mesa 软件绘制和 CPU Cycles。浏览器连接须保留 Origin、Cookie、WebSocket Upgrade 与子协议，按需设置 `COMPUTER_ALLOWED_ORIGINS`。
+- `PRIVA_DESKTOP_APP_ROOT=/run/priva-apps` 指向 Pod 私有的共享临时卷。Worker 使用 UID 1001、GID 1000，只挂载 1 GiB 通信卷、3 GiB 临时目录和 256 MiB 共享内存。Runner 使用 UID 1000。该容器不挂载数据 PVC、凭证或常规桌面，没有需要转发的服务端口。图形应用使用 Mesa 软件绘制和 CPU Cycles。浏览器连接须保留 Origin、Cookie、WebSocket Upgrade 与子协议，按需设置 `COMPUTER_ALLOWED_ORIGINS`。
 - 两个容器分别限制为 2 CPU 和 4 GiB，内存上限之和没有包含集群其他工作负载、构建器和文件缓存。不要在运行接近内存上限的集群的 Docker 虚拟机内并发构建镜像、跑图形测试或重建依赖。开发机实测共享 8 GiB Docker 虚拟机在此类并发负载下发生过 OOM。可把构建和验证放到另一台临时虚拟机，按顺序执行。观察实际资源占用后再安排更新。
 - 进入 Workspace 的 3D 标签，选择工作目录并打开 Pocket 01，分别在 Studio 和 CAD 中打开原生窗口检查连接。以只读状态进入，点「接手」后才能操控。AI 入口需在对话的插件菜单中启用 3D Creativity。工程文件保存在工作目录的 `.creativity-3d` 下。
 
 ```bash
 kubectl --context minikube -n priva-harness-dev get pods -l app=priva-harness-runner
-kubectl --context minikube -n priva-harness-dev logs deployment/agent-runner -c creativity-worker --tail=30
+kubectl --context minikube -n priva-harness-dev logs deployment/agent-runner -c desktop-app-worker --tail=30
 ```
 
 本次部署验证使用了隔离的 Debian 13 ARM64 虚拟机和临时 K3s 集群。按本节清单装载测试镜像，Runner 的 `COMPUTER_ALLOWED_ORIGINS` 设为 `http://127.0.0.1:18463`，将 Service 的 8001 端口转到本地 18461。在 2/2 Ready 后执行[前端流程](../front-end-desgin.md#creativity-3d-workbench)。分别在 Blender 和 FreeCAD 接管时从 Runner 运行 `xwininfo -root -tree`，核对原桌面没有两个应用的窗口。空 PVC 的 Git 状态应为 `root: null`。这项验证没有更新日用 minikube 或调用远程模型。

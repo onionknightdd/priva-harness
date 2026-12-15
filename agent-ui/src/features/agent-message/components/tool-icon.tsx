@@ -7,6 +7,7 @@ import { createContext, memo, useContext, useState, type ComponentType, type Rea
 
 import { AnalyzingImage } from "@/components/loading-ui/analyzing-image"
 import { CreativityIcon } from "@/features/creativity-3d/creativity-icon"
+import { StreamingAppsIcon } from "@/features/desktop-app/streaming-apps-icon"
 import { useMotionPreference } from "@/hooks/use-motion-preference"
 import { cn } from "@/lib/utils"
 import { AgentDashboardIcon } from "./agent-dashboard-icon"
@@ -84,6 +85,7 @@ const icons = {
   skill: swap("skill", "memory"),
   dashboard: accent(AgentDashboardIcon, "tool-dashboard"),
   creativity: swap(TurningCube, CreativityIcon),
+  streamingApps: accent(StreamingAppsIcon, "tool-cast"),
   openmotion: accent(MotionProjectIcon, "tool-clapper"),
   memory: swap("memory"),
   compact: ({ className }: { className: string }) => <span aria-hidden className={className} data-tool-still="compact" />,

@@ -11,7 +11,7 @@ import { creativityTools } from '../../../../src/core/plugin/creativity-3d-tools
 import { WHITEBOARD_ENDPOINT_ENV } from '../../../../src/core/tool/whiteboard.js'
 import { resolveBundledClaudeExecutable } from '../../../../src/provider/claude/claude-executable.js'
 import { ClaudeRuntime } from '../../../../src/provider/claude/claude-runtime.js'
-import { creativityRoutes } from '../../../../src/transport/http/route/creativity-3d.js'
+import { desktopRoutes } from '../../../../src/transport/http/route/streaming-apps.js'
 import { modelMessage, type ModelRequest } from '../../../fixtures/terminal/claude-tui-fixture.js'
 import { testRunSpec } from '../../../support/run-spec.js'
 
@@ -22,20 +22,24 @@ it.skipIf(!resolveBundledClaudeExecutable())('offers 3D Creativity in a Claude S
   const sessionId = randomUUID()
   const app = Fastify()
   await app.register(websocket)
-  await app.register(creativityRoutes, { allowedOrigins: [] })
+  await app.register(desktopRoutes, { allowedOrigins: [] })
   const prefix = 'mcp__creativity_3d__creativity_3d_'
+  const streamingPrefix = 'mcp__streaming_apps__streaming_apps_'
   const offered = new Set<string>()
   const completed: string[] = []
   let skill = false
+  let streamingSkill = false
   let phase = 0
   let projectId: string | undefined
   app.post('/v1/messages/count_tokens', () => ({ input_tokens: 10 }))
   app.post('/v1/messages', (request, reply) => {
     const body = request.body as ModelRequest
-    if (JSON.stringify(body).includes('creativity-3d:creativity-3d')) skill = true
+    const requestText = JSON.stringify(body)
+    if (requestText.includes('creativity-3d:creativity-3d')) skill = true
+    if (requestText.includes('streaming-apps:streaming-apps')) streamingSkill = true
     for (const tool of body.tools ?? []) {
       const name = String(tool['name'])
-      if (name.startsWith(prefix)) offered.add(name)
+      if (name.startsWith(prefix) || name.startsWith(streamingPrefix)) offered.add(name)
     }
     if (!phase && offered.has(prefix + 'create_project')) {
       phase++
@@ -80,7 +84,11 @@ it.skipIf(!resolveBundledClaudeExecutable())('offers 3D Creativity in a Claude S
     }
     expect(failures).toEqual([])
     expect(skill).toBe(true)
-    expect(offered).toEqual(new Set(Object.keys(creativityTools).map(name => prefix + name)))
+    expect(streamingSkill).toBe(true)
+    expect(offered).toEqual(new Set([
+      ...Object.keys(creativityTools).map(name => prefix + name),
+      ...['list', 'open', 'status', 'close'].map(name => streamingPrefix + name),
+    ]))
     expect(completed).toEqual([prefix + 'create_project', prefix + 'open_preview'])
     expect((await stat(join(cwd, '.creativity-3d', 'claude', sessionId, String(projectId), 'manifest.json'))).isFile()).toBe(true)
   } finally {

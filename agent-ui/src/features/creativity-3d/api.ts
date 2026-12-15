@@ -1,3 +1,5 @@
+import { requestId, send } from "@/lib/runner-request"
+import type { DesktopApp } from "@/features/desktop-app/api"
 import { z } from "zod"
 import type { ModelAnchor } from "@/features/agent-message/file-annotation"
 
@@ -25,8 +27,7 @@ export type Draft = {
   id: string; baseVersionId: string; sourceId: string; summary: string; impactHash: string; sources: Source[]
   mode: "headless" | "live" | "desktop" | "import"; changes: string[]; sequence: number
 }
-export type Native = { id: string; owner: "agent" | "human"; leaseUntil: number; epoch: number; app: "blender" | "freecad"; error?: string
-  versionId: string; sourceId: string; projectId: string; draftId?: string; dirty: boolean }
+export type Native = DesktopApp & { app: "blender" | "freecad"; versionId: string; sourceId: string; projectId: string }
 export type Output = { id: string; asset: Asset; sourceId: string; versionId: string; createdAt: string
   checks?: { triangles: number; openEdges: number; windingErrors: number; degenerate: number } }
 export type Project = { projectId: string; title: string; head: Version; draft?: Draft; outputs: Output[]; history: Summary[]; native?: Native }
@@ -46,21 +47,10 @@ export const referenceSchema = z.strictObject({
 export type Reference = z.infer<typeof referenceSchema>
 
 export const base = "/api/sandbox/creativity-3d"
-export const nativeBase = "/api/sandbox/native-applications"
-export const requestId = () => crypto.randomUUID()
 export function expected(project: Project) {
   return { projectId: project.projectId, expectedVersionId: project.head.id, expectedRevision: project.head.revision }
 }
 
-export async function send<T>(path: string, data: object, signal?: AbortSignal, method = "POST", headers?: Record<string, string>): Promise<T> {
-  const form = data instanceof FormData
-  const response = await fetch(path, { method, signal, headers: { ...(!form && { "Content-Type": "application/json" }), ...headers },
-    body: method === "GET" ? undefined : form ? data : JSON.stringify(data) })
-  if (!response.headers.get("content-type")?.includes("json")) throw new Error(response.statusText || "Runner unavailable")
-  const body = await response.json()
-  if (!response.ok) throw new Error(body.detail || response.statusText)
-  return body
-}
 export function call<T>(session: Workspace, name: string, args: object = {}, signal?: AbortSignal) {
   return send<T>(base + "/call", { session, name, args }, signal)
 }
@@ -79,11 +69,6 @@ export function assetUrl(session: Workspace, projectId: string, versionId: strin
   if (draftId) params.set("draftId", draftId)
   if (download) params.set("download", "1")
   return base + "/assets/" + id + "?" + params.toString()
-}
-export function socketUrl(path: string) {
-  const url = new URL(path, window.location.href)
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:"
-  return url.href
 }
 export function engineName(engine: Engine) {
   return engine === "blender" ? "Blender" : engine === "freecad" ? "FreeCAD" : "Viewer"

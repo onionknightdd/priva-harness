@@ -35,6 +35,12 @@ case "${1:?desktop service required}" in
     exec x11vnc -display "$DISPLAY" -auth "$XAUTHORITY" -forever -shared -nopw \
       -listen 127.0.0.1 -rfbport 5900 -no6 -xkb -noxdamage
     ;;
+  vnc-preview)
+    wait_for_display
+    exec x11vnc -display "$DISPLAY" -auth "$XAUTHORITY" -forever -shared -nopw \
+      -listen 127.0.0.1 -rfbport 5901 -no6 -norc -noremote -nosel -viewonly \
+      -noxdamage -scale 512x288 -wait 100 -defer 16
+    ;;
   browser)
     wait_for_display
     exec desktop-browser about:blank

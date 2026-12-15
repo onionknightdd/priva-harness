@@ -17,7 +17,7 @@ import { standardViews, type StandardView } from "@/features/files/preview/model
 import { measurementValue } from "@/features/files/preview/model/model-measurement"
 import { Annotations, Axes } from "./annotations"
 import { engineName, nodeKey, shortNumber, type Selection, type Source, type Space, type Tool } from "./api"
-import { Action, Menu } from "./controls"
+import { Action, Menu } from "@/components/workspace-controls"
 import { useLabels } from "./labels"
 import type { ProjectController } from "./use-project"
 import { Viewport, type CameraState, type LocalEdit, type Section } from "./viewport"

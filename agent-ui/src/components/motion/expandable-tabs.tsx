@@ -270,7 +270,7 @@ export function ExpandableTabs({
                 )}
                 style={{ originX: 0 }}
               >
-                <Tooltip disabled={isActive} open={isActive ? false : undefined}>
+                <Tooltip disabled={isActive}>
                   <TooltipTrigger
                     render={
                       <button

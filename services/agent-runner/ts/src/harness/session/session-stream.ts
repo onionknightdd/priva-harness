@@ -16,6 +16,7 @@ import { errorMessage } from '../../core/util/errors.js'
 /** A session owns replay, task identity, and the rendered snapshot across response turns. */
 export class SessionStream {
   readonly streamId = randomUUID()
+  onToolStarted?: (name: string) => void
   readonly tasks = new BackgroundTasks()
   private readonly interactions = new Map<string, { request: InteractionRequest; runId: string }>()
   private seq = 0
@@ -65,7 +66,10 @@ export class SessionStream {
     if (event.type === 'suggestion.prompts') this.prompts = event.prompts
     if (event.type === 'run.started' || event.type === 'session.rebound') this.prompts = []
     if (event.type === 'session.config') this.config = event.config
-    if (event.type === 'tool.started') this.runningTools.add(event.id)
+    if (event.type === 'tool.started' && !this.runningTools.has(event.id)) {
+      this.runningTools.add(event.id)
+      this.onToolStarted?.(event.name)
+    }
     if (event.type === 'tool.completed') this.runningTools.delete(event.id)
     if (isRunResultEvent(event)) this.runningTools.clear()
     // Cancellation may stop the provider iterator before its final resolution is drained.

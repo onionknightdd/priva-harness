@@ -162,7 +162,7 @@ export async function startServer(): Promise<void> {
   })
   const server = buildHttpServer({
     streamOrigins: computer?.allowedOrigins ?? streamOrigins(process.env),
-    creativity: new WorkerClient(process.env['PRIVA_3D_ROOT'] ?? '/run/priva-3d'),
+    desktopWorker: new WorkerClient(process.env['PRIVA_DESKTOP_APP_ROOT'] ?? '/run/priva-apps'),
     motion: new StudioGateway(),
     ...(computer === undefined ? {} : { computer }),
     resourceService,

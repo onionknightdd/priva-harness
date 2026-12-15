@@ -3,7 +3,9 @@ import type { CreativityEngine } from '../../core/contract/creativity-3d.js'
 import { creativityTools as tools, type CreativityTool, type Workspace3D } from '../../core/plugin/creativity-3d-tools.js'
 import { SessionError } from '../../core/resource/session.js'
 import { workspaceRoot } from '../motion/workspace.js'
-import { NativeApplicationService, state, type BrowserIdentity } from '../native-application/native-application.js'
+import { scopeOf, type DesktopSession, type Launch } from '../../core/plugin/streaming-apps-tools.js'
+import { type DesktopAppService, state, type BrowserIdentity } from '../desktop-app/desktop-app-service.js'
+import { ProjectApplications } from './desktop-binding.js'
 import { dependencies } from './design.js'
 import { fileInfo } from './engines.js'
 import { Uploads, type Upload } from './uploads.js'
@@ -13,6 +15,7 @@ import { Viewports } from './viewports.js'
 import { Work, WorkQueue, type Result } from './work.js'
 
 interface Options {
+  scope?: string
   actor?: Actor
   sourceRoot?: string
   background?: boolean
@@ -30,25 +33,25 @@ export async function storeFor(session: Workspace3D, projectId: string) {
 }
 
 export class CreativityService {
-  readonly native: NativeApplicationService
+  readonly native: ProjectApplications
   readonly events = new Viewports()
   private readonly queue = new WorkQueue()
   private readonly uploads = new Uploads()
 
-  constructor(private readonly worker?: CreativityEngine) {
-    this.native = new NativeApplicationService(worker, async (app, publish) => {
+  constructor(private readonly worker: CreativityEngine | undefined, readonly desktop: DesktopAppService) {
+    this.native = new ProjectApplications(desktop, async (app, publish) => {
       const id = randomUUID()
-      const job = new Work(app.store.workspace, app.store.id, hash(id), id)
+      const job = new Work(app.binding.store.workspace, app.binding.store.id, hash(id), id)
       try {
-        await new Mutations(app.store, job, 'user', worker, this.native, this.events).checkpoint(app, publish)
+        await new Mutations(app.binding.store, job, 'user', worker, this.native, this.events).checkpoint(app, publish)
       } catch (error) { await job.cleanup(); throw error }
-    })
+    }, worker)
   }
 
   checkIdle(path: string) {
     try {
       if (this.uploads.busy(path)) throw new Error('Upload in progress')
-      this.native.checkIdle(path)
+      this.desktop.checkIdle(path)
       this.queue.checkIdle(path)
     }
     catch { throw new SessionError('session-busy', 'Close the native application and finish 3D operations before deleting this session') }
@@ -117,7 +120,9 @@ export class CreativityService {
           if (!preview.reason || !part || !preview.space || preview.space === 'viewer') {
             throw new Error('Desktop requires an editable sourceId, studio or cad, and a reason')
           }
-          if (!await this.worker?.available()) throw new Error('OFFLINE: Native application worker is offline')
+          if (!options.scope) throw new Error('Desktop preview requires a bound session')
+          const app = await this.openSource(session, project, part.id, options.scope)
+          return { ...preview, versionId: project.head.id, revision: project.head.revision, app }
         }
         return { ...preview, versionId: project.head.id, revision: project.head.revision }
       }
@@ -166,24 +171,48 @@ export class CreativityService {
         // blocks the independent file queue.
         return await this.queue.enqueue(job, options.background ?? name === 'render_scene', (work, slot) => {
           const run = () => new Mutations(store, work, actor, this.worker, this.native, this.events).run(name, args, inputRoot)
-          return slot === 'file' ? run() : this.native.exclusive(run)
+          return slot === 'file' ? run() : this.desktop.exclusive(run)
         }, () => fileOnly && !this.native.current(store) ? 'file' : 'engine')
       }
     }
   }
 
+  async launch(session: DesktopSession, { app, file, unit }: Launch) {
+    if (app !== 'blender' && app !== 'freecad') throw new Error('Unsupported model editor')
+    const target = app === 'blender' ? 'studio' : 'cad'
+    const create = { title: file?.split('/').at(-1)?.slice(0, 100) ?? (app === 'blender' ? 'Blender' : 'FreeCAD'), requestId: randomUUID() }
+    const result = file
+      ? await this.call(session, 'import_asset', { ...create, sourcePath: file, target, unit }, { actor: 'agent' })
+      : await this.call(session, 'create_project', { ...create, template: target }, { actor: 'agent' })
+    if (typeof result['projectId'] !== 'string') throw new Error('Model creation did not finish')
+    const project = await (await storeFor(session, result['projectId'])).read()
+    const source = project.head.sources.find(item => item.engine === app)
+    if (!source) throw new Error('No editable source was created')
+    return await this.openSource(session, project, source.id, scopeOf(session))
+  }
+
+  private async openSource(session: Workspace3D, project: DesignProject, sourceId: string, scope: string) {
+    const store = await storeFor(session, project.id)
+    return await this.queue.withProject(store.workspace, store.id, () => this.desktop.exclusive(async () => {
+      const current = await store.read()
+      if (current.head.id !== project.head.id || current.draft?.id !== project.draft?.id) throw new Error('VERSION_CONFLICT: Source changed')
+      const source = sourceOf(current.draft?.sources ?? current.head.sources, sourceId)
+      return state(await this.native.open(store, current, source, scope))
+    }))
+  }
+
   async open(session: Workspace3D, input: { projectId: string; sourceId: string; expectedVersionId: string; expectedRevision: number;
-    draftId?: string | undefined; app: string; requestId: string }, browser: BrowserIdentity) {
+    draftId?: string | undefined; app: string; requestId: string }, browser: BrowserIdentity, scope = session.provider === 'standalone' ? 'tab:' + browser.tab : scopeOf(session)) {
     const store = await storeFor(session, input.projectId)
     return await this.queue.withProject(store.workspace, store.id, () =>
-      this.native.once(browser, input.requestId, JSON.stringify(input), async () => {
+      this.desktop.once(browser, input.requestId, JSON.stringify(input), async () => {
         const project = await store.read()
         assertHead(project, input)
         if (project.draft?.id !== input.draftId) throw new Error('VERSION_CONFLICT: Review the pending draft first')
         const source = sourceOf(project.draft?.sources ?? project.head.sources, input.sourceId)
         if (input.app !== source.engine) throw new Error('Requested application does not match the selected source')
         this.queue.assertAvailable(store.workspace)
-        return state(await this.native.open(store, project, source, browser))
+        return state(await this.native.open(store, project, source, scope, browser))
       }))
   }
 
@@ -203,6 +232,5 @@ export class CreativityService {
 
   async close() {
     await this.queue.close()
-    await this.native.close()
   }
 }

@@ -37,7 +37,7 @@ describe('Claude sessions with plugin MCP servers', () => {
   it('gives SDK sessions the declared servers, hides host-only tools and reports turn ends to stateful servers', () => {
     const spec = testRunSpec({ cwd: scratchDir, enabledPluginIds: ['computer-use'] })
     const options = resolveClaudeQueryOptions(spec)
-    expect(pluginMcp.enabledPluginMcpServers).toHaveBeenCalledWith(['computer-use'], { provider: 'claude', cwd: scratchDir, sessionId: '' })
+    expect(pluginMcp.enabledPluginMcpServers).toHaveBeenCalledWith(['computer-use'], { provider: 'claude', cwd: scratchDir, sessionId: options.sessionId })
     expect(options.mcpServers).toEqual(stdio)
     expect(options.disallowedTools).toEqual(expect.arrayContaining(hidden))
     expect(options.disallowedTools?.filter((tool) => tool.startsWith('mcp__'))).toEqual(hidden)

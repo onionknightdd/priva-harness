@@ -4,6 +4,7 @@ import {
   LaptopIcon, ListChecksIcon, MoveRightIcon,
 } from "lucide-react"
 import { AnimatePresence, LayoutGroup, motion, useIsPresent, useReducedMotionConfig } from "motion/react"
+import { useContext } from "react"
 import { useTranslation } from "react-i18next"
 
 import { AgentPlan } from "@/components/elements/agent-plan"
@@ -16,6 +17,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Skeleton } from "@/components/ui/skeleton"
 import { TooltipHint } from "@/components/ui/tooltip"
 import { useActiveSession } from "@/features/chat-session"
+import { DesktopAppContext } from "@/features/desktop-app/context"
+import { ComputerPreview, DesktopAppPreview } from "@/features/desktop-app/preview"
 import { displayModelName } from "@/features/model-settings/model-provider"
 import { HarnessBrandLogo } from "@/features/sidebar/header/harness-brand-logo"
 import { useHarness } from "@/features/sidebar/header/harness-context"
@@ -119,6 +122,7 @@ function DetailsContent({ modelReference, plan, git }: DetailsProps) {
   const { t } = useTranslation()
   const present = useIsPresent()
   const reduced = useReducedMotionConfig()
+  const stream = useContext(DesktopAppContext)
   const { details } = useSessionView()
   const { runCwd, runSessionId } = useActiveSession()
   const { runHarnessId } = useHarness()
@@ -130,7 +134,7 @@ function DetailsContent({ modelReference, plan, git }: DetailsProps) {
   const rowLayout = {
     layout: reduced ? false : "position",
     // Streaming tokens should not trigger layout measurements of unchanged rows.
-    layoutDependency: [!!plan, tasks.length > 0, gitState].join(":"),
+    layoutDependency: [!!plan, tasks.length > 0, gitState, !!stream?.computer, !!stream?.app].join(":"),
     transition: enter,
   } as const
   const sectionMotion = {
@@ -190,6 +194,8 @@ function DetailsContent({ modelReference, plan, git }: DetailsProps) {
             <GitRows git={git} onOpen={(root) => navigate(() => files?.openDirectoryInWorkspace(runCwd, root))} />
           </motion.div>
         )}
+        {stream?.computer && <motion.div key="computer" {...sectionMotion}><ComputerPreview onNavigate={navigate} /></motion.div>}
+        {stream?.app && <motion.div key="preview" {...sectionMotion}><DesktopAppPreview onNavigate={navigate} /></motion.div>}
       </AnimatePresence>
     </div>
   )

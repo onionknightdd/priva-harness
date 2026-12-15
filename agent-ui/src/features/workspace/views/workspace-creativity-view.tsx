@@ -24,7 +24,7 @@ export default function WorkspaceCreativityView() {
     ? { sessionId: runSessionId, provider: runHarnessId, cwd: runCwd }
     : { provider: "standalone" as const, cwd: runCwd ?? "" }, [runSessionId, runHarnessId, runCwd])
   const target = navigation?.target
-  return <Workbench key={conversationKey} home={session} visible={visible} onExpand={navigation?.expand}
+  return <Workbench key={conversationKey} home={session} visible={visible}
     onDraft={navigation?.composer && navigation.composer.sessionId === runSessionId ? draft => {
       navigation.composer?.append(draft)
       navigation.revealChat()

@@ -9,12 +9,14 @@ import {
   type LucideIcon,
 } from "lucide-react"
 import { CreativityIcon } from "@/features/creativity-3d/creativity-icon"
+import { StreamingAppsIcon } from "@/features/desktop-app/streaming-apps-icon"
 
 export const WORKSPACE_MODULE_IDS = [
   "tasks",
   "files",
   "whiteboard",
   "computer",
+  "streaming-apps",
   "motion",
   "creativity-3d",
   "terminal",
@@ -47,6 +49,7 @@ export const WORKSPACE_MODULES: WorkspaceModule[] = [
     labelKey: "workspace.home.computer",
     icon: MonitorIcon,
   },
+  { id: "streaming-apps", labelKey: "streamingApps.tab", icon: StreamingAppsIcon },
   { id: "motion", labelKey: "workspace.home.motion", icon: FilmIcon },
   { id: "creativity-3d", labelKey: "creativity.tab", icon: CreativityIcon },
   {

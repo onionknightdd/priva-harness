@@ -8,7 +8,6 @@ export const CreativityContext = createContext<{
   open: (target: Target) => void
   composer?: Composer
   bindComposer: (composer?: Composer) => void
-  expand: () => () => void
   revealChat: () => void
 } | null>(null)
 export const useCreativity = () => useContext(CreativityContext)

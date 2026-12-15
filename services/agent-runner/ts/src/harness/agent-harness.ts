@@ -146,6 +146,7 @@ export class AgentHarness {
     for (const [otherKey, other] of this.streams) {
       if (now - other.lastActivityAt >= STREAM_IDLE_MS && other.dormant && !this.drives(other.session)) this.streams.delete(otherKey)
     }
+    stream.onToolStarted = name => this.options.sessions?.resources.computer?.toolStarted(key, name)
     this.streams.set(key, stream)
   }
 

@@ -15,8 +15,8 @@ type ComputerClient = Pick<RFB,
 
 type ComputerClientConstructor = new (target: HTMLElement, url: string) => ComputerClient
 
-export function computerStreamUrl(location: Pick<Location, "href"> = window.location) {
-  const url = new URL("/api/sandbox/computer/stream", location.href)
+export function computerStreamUrl(location: Pick<Location, "href"> = window.location, preview = false) {
+  const url = new URL(preview ? "/api/sandbox/computer/preview" : "/api/sandbox/computer/stream", location.href)
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:"
   return url.href
 }
@@ -26,6 +26,7 @@ export function connectComputer(
   target: HTMLElement,
   onState: (state: ComputerConnectionState) => void,
   loadClient: () => Promise<ComputerClientConstructor> = async () => (await import("@novnc/novnc")).default,
+  preview = false,
 ) {
   let disposed = false
   let retry: number | undefined
@@ -36,7 +37,7 @@ export function connectComputer(
     disconnect = connectAttempt(target, (state, retryable = false) => {
       onState(state)
       if (retryable && !disposed) retry = window.setTimeout(connect, 3_000)
-    }, loadClient)
+    }, loadClient, preview)
   }
   connect()
   return () => {
@@ -51,6 +52,7 @@ function connectAttempt(
   target: HTMLElement,
   onState: (state: ComputerConnectionState, retryable?: boolean) => void,
   loadClient: () => Promise<ComputerClientConstructor>,
+  preview: boolean,
 ) {
   const controller = new AbortController()
   const surface = document.createElement("div")
@@ -88,7 +90,7 @@ function connectAttempt(
     if (disposed || finished) return
     window.clearTimeout(timeout)
     const canvas = surface.querySelector("canvas")
-    if (canvas) canvas.tabIndex = 0
+    if (canvas) canvas.tabIndex = preview ? -1 : 0
     onState("connected")
   }
 
@@ -118,8 +120,8 @@ function connectAttempt(
 
       const Client = await loadClient()
       if (disposed || finished) return
-      client = new Client(surface, computerStreamUrl())
-      configureSurface(client, false)
+      client = new Client(surface, computerStreamUrl(window.location, preview))
+      configureSurface(client, preview)
       client.addEventListener("connect", onConnect)
       client.addEventListener("disconnect", onDisconnect)
       client.addEventListener("credentialsrequired", onSecurityFailure)

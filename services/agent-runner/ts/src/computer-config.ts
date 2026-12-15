@@ -3,13 +3,15 @@ import { isIP } from 'node:net'
 export interface ComputerConfig {
   readonly host: string
   readonly port: number
+  readonly previewPort?: number
   readonly allowedOrigins: readonly string[]
 }
 
 export function readComputerConfig(env: NodeJS.ProcessEnv): ComputerConfig | undefined {
   const host = env['COMPUTER_VNC_HOST']?.trim()
   const rawPort = env['COMPUTER_VNC_PORT']?.trim()
-  if (host === undefined && rawPort === undefined) return undefined
+  const preview = env['COMPUTER_VNC_PREVIEW_PORT']?.trim()
+  if (host === undefined && rawPort === undefined && preview === undefined) return undefined
   if (!host || !rawPort) {
     throw new TypeError('COMPUTER_VNC_HOST and COMPUTER_VNC_PORT must both be configured')
   }
@@ -20,7 +22,11 @@ export function readComputerConfig(env: NodeJS.ProcessEnv): ComputerConfig | und
   if (!/^\d+$/.test(rawPort) || !Number.isInteger(port) || port < 1 || port > 65_535) {
     throw new TypeError('COMPUTER_VNC_PORT must be an integer between 1 and 65535')
   }
-  return Object.freeze({ host, port, allowedOrigins: streamOrigins(env) })
+  const previewPort = Number(preview)
+  if (preview !== undefined && (!/^\d+$/u.test(preview) || previewPort < 1 || previewPort > 65_535 || previewPort === port)) {
+    throw new TypeError('COMPUTER_VNC_PREVIEW_PORT must be a separate view-only port between 1 and 65535')
+  }
+  return Object.freeze({ host, port, ...(preview !== undefined && { previewPort }), allowedOrigins: streamOrigins(env) })
 }
 
 export function streamOrigins(env: NodeJS.ProcessEnv) {

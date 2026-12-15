@@ -7,7 +7,7 @@ import websocket from '@fastify/websocket'
 import multipart from '@fastify/multipart'
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { creativityRoutes } from '../../../../src/transport/http/route/creativity-3d.js'
+import { desktopRoutes } from '../../../../src/transport/http/route/streaming-apps.js'
 import { storeFor } from '../../../../src/harness/creativity-3d/creativity-service.js'
 
 describe('3D Creativity HTTP', () => {
@@ -15,7 +15,7 @@ describe('3D Creativity HTTP', () => {
     const cwd = await mkdtemp(join(tmpdir(), '3d-http-'))
     const app = Fastify()
     await app.register(websocket)
-    await app.register(creativityRoutes, { allowedOrigins: ['http://localhost:5173'] })
+    await app.register(desktopRoutes, { allowedOrigins: ['http://localhost:5173'] })
     const session = { provider: 'standalone' as const, cwd }
     const endpoint = '/api/sandbox/creativity-3d'
     const native = '/api/sandbox/native-applications'
@@ -88,7 +88,7 @@ describe('3D Creativity HTTP', () => {
     const app = Fastify()
     await app.register(multipart)
     await app.register(websocket)
-    await app.register(creativityRoutes, { allowedOrigins: [] })
+    await app.register(desktopRoutes, { allowedOrigins: [] })
     const session = { provider: 'standalone', cwd }
     const args = { requestId: randomUUID(), title: 'Test', target: 'viewer' }
     const endpoint = '/api/sandbox/creativity-3d'
