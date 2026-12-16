@@ -98,6 +98,17 @@
     animation-delay: 200ms;
   }
 
+  .tool-monitor-dot:not([inert] *) > circle {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: tool-monitor-pulse 1.8s ease-in-out infinite;
+  }
+
+  .tool-monitor-dot:not([inert] *) > circle + circle {
+    animation-name: tool-monitor-ripple;
+    animation-timing-function: cubic-bezier(0.2, 0.5, 0.4, 1);
+  }
+
   .tool-clapper:not([inert] *) > g {
     transform-origin: 2px 9.5px;
     animation: tool-clap 1.5s var(--ease-in-out) infinite;
@@ -127,6 +138,15 @@
 @keyframes tool-signal {
   0%, 74%, 100% { opacity: 0.3; transform: scale(0.92); }
   16%, 58% { opacity: 1; transform: scale(1); }
+}
+@keyframes tool-monitor-pulse {
+  0%, 54%, 100% { transform: scale(1); }
+  14% { transform: scale(1.16); }
+}
+@keyframes tool-monitor-ripple {
+  0% { opacity: 0; transform: scale(1); }
+  12% { opacity: 0.72; }
+  75%, 100% { opacity: 0; transform: scale(2.05); }
 }
 @keyframes tool-clap {
   0%, 65%, 100% { transform: rotate(-13deg); }

@@ -12,6 +12,7 @@ import { useMotionPreference } from "@/hooks/use-motion-preference"
 import { cn } from "@/lib/utils"
 import { AgentDashboardIcon } from "./agent-dashboard-icon"
 import { BashToolIcon } from "./bash-tool-icon"
+import { ComputerUseIcon } from "./computer-use-icon"
 import { MotionProjectIcon } from "./motion-project-icon"
 import "./tool-icon.css"
 
@@ -86,6 +87,7 @@ const icons = {
   dashboard: accent(AgentDashboardIcon, "tool-dashboard"),
   creativity: swap(TurningCube, CreativityIcon),
   applicationControl: accent(ApplicationControlIcon, "tool-cast"),
+  computerUse: accent(ComputerUseIcon, "tool-monitor-dot", <circle cx="19" cy="6" r="3" opacity="0" />),
   openmotion: accent(MotionProjectIcon, "tool-clapper"),
   memory: swap("memory"),
   compact: ({ className }: { className: string }) => <span aria-hidden className={className} data-tool-still="compact" />,

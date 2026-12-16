@@ -1327,7 +1327,8 @@ Bash / shell 只检查首个执行文件，允许常见的 `cd … &&`、环境�
 | `curl` / `wget` / HTTPie、WebFetch / WebSearch | 旋转地球 | 地球 |
 | 3D Creativity 技能、原生工具和 MCP（含打开项目） | 三色虚线立方体绕竖轴匀速旋转，每圈 3 秒 | 原版三色 `BoxDashed` |
 | Application Control 技能、`application_control_*` 和对应 MCP 调用 | 青绿信号弧由内向外依次亮起，每轮 1.5 秒 | 蓝色屏幕、青绿信号和橙色源点的 Lucide `Cast` |
-| 其他 Skill | Dashboard 星光、OpenMotion 场记板、Computer Use 指针；其余技能快速翻页 | 专属图标或与 Memory 共用书本 |
+| Computer Use 技能（`computer-use`、`computer-use:computer-use`） | 右上角薄荷绿圆点轻微放大，向外扩散一圈后淡出，每轮 1.8 秒 | 紫色屏幕、靛色支架和薄荷绿实心点的 Lucide `MonitorDot`，与「＋」插件菜单共用 |
+| 其他 Skill | Dashboard 星光、OpenMotion 场记板、`registered-computers` 指针，其余技能快速翻页 | 专属图标或与 Memory 共用书本 |
 | memory | 慢速翻页 | 书本 |
 | Read 单图、`image_read` | AnalyzingImage 扫描 | Codex 图片（imageView） |
 | `image_gen` / `image_edit` | 共用图片生成动效 | Image / Images |
@@ -4840,6 +4841,7 @@ Trace 分组和工具图标识别回归从仓库根目录运行
 还检查独立 Bash、分组后的静态 Bash、主聊天和子 Agent 滚轮及展开行的图标尺寸，
 快速连续插入时滚轮最多三行、收起后隐藏的转圈停止、重新展开后 Read 详情保持打开。
 Application Control 覆盖技能、普通工具与 MCP 的三色图标，检查仅当前项的两条信号弧播放动效。
+Computer Use 覆盖两种技能名，检查仅当前项的圆点与涟漪播放动效，历史项和减少动态效果时只显示实心点。
 另用 390px 宽度和 `?dark&reduced-motion` 验证窄屏。
 
 图片工具卡片浏览器回归：在 `agent-ui/` 运行

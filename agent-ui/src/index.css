@@ -182,6 +182,9 @@
     --streaming-screen: #3157cc;
     --streaming-signal: #008477;
     --streaming-source: #cf580e;
+    --computer-use-screen: #6c44cf;
+    --computer-use-stand: #5145b8;
+    --computer-use-dot: #009467;
     /* Stacked model series: five blues from the largest share down, then a
        muted grey-blue for "others". */
     --usage-series-1: oklch(0.546 0.215 262.88);
@@ -262,6 +265,9 @@
     --streaming-screen: #8abaff;
     --streaming-signal: #44e1c3;
     --streaming-source: #ffb55e;
+    --computer-use-screen: #bfabff;
+    --computer-use-stand: #978bff;
+    --computer-use-dot: #53e3ae;
     --tool-output: oklch(0.24 0 0);
     --context-system: oklch(0.82 0 0);
     --context-tools: oklch(0.78 0.18 305);

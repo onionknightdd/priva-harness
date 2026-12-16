@@ -42,6 +42,7 @@ export function skillIconKind(skill: string) {
   if (name === "creativity-3d" || name === "creativity-3d:creativity-3d") return "creativity"
   if (name === "application-control" || name === "application-control:application-control") return "applicationControl"
   if (name === "openmotion" || name === "openmotion:openmotion") return "openmotion"
-  if (/^(?:computer-use:)?(?:computer-use|registered-computers)$/.test(name)) return "desktop"
+  if (name === "computer-use" || name === "computer-use:computer-use") return "computerUse"
+  if (name === "registered-computers" || name === "computer-use:registered-computers") return "desktop"
   return "skill"
 }

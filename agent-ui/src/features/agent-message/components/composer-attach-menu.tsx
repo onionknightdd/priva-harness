@@ -1,5 +1,5 @@
 import * as React from "react"
-import { MonitorIcon, PaperclipIcon, PlusIcon, PlugIcon } from "lucide-react"
+import { PaperclipIcon, PlusIcon, PlugIcon } from "lucide-react"
 import { useReducedMotion } from "motion/react"
 import { useTranslation } from "react-i18next"
 
@@ -17,6 +17,7 @@ import { InputGroupButton } from "@/components/ui/input-group"
 import { CreativityIcon } from "@/features/creativity-3d/creativity-icon"
 import { cn } from "@/lib/utils"
 import { AgentDashboardIcon } from "./agent-dashboard-icon"
+import { ComputerUseIcon } from "./computer-use-icon"
 import { MotionProjectIcon } from "./motion-project-icon"
 
 const COMPOSER_ATTACH_MENU_WIDTH_CLASS = "w-52 min-w-52 max-h-[min(45dvh,var(--available-height))] overscroll-contain text-sm"
@@ -128,7 +129,7 @@ export function ComposerAttachMenu({
                   disabled={pluginChangePending}
                   onCheckedChange={(checked) => onComputerUseEnabledChange(checked)}
                 >
-                  <MonitorIcon />
+                  <ComputerUseIcon />
                   {t("agentMessage.computerUsePlugin")}
                 </MenuCheckboxItem>}
                 {onCreativityEnabledChange && <MenuCheckboxItem

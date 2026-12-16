@@ -41,7 +41,7 @@ const prefix = [tool(0, "Skill", { skill: "frontend-design" }), text(1, "我会�
   tool(2, "Bash", { command: "npm run lint" }, "completed", "Found 0 warnings and 0 errors."), tool(3, "mcp__github__list_issues", {}),
   text(4, "已经找到渲染入口。"), text(5, "接下来对比几种不同宽高比的截图。"), ...images]
 const marker: AgentThreadMessage = { ...user, id: "compact:demo:1", content: "/compact", compact: { phase: "compacted", summary: "已检查消息列表。" } }
-function render(stage: "single" | "reading" | "image" | "after-image" | "compacting" | "waiting" | "running" | "list" | "gap" | "batch" | "next" | "thinking" | "answer" | "done" | "agent" | "agent-done" | "agent-search" | "cube" | "streaming" | "nested" | "models", burst = 0) {
+function render(stage: "single" | "reading" | "image" | "after-image" | "compacting" | "waiting" | "running" | "list" | "gap" | "batch" | "next" | "thinking" | "answer" | "done" | "agent" | "agent-done" | "agent-search" | "cube" | "streaming" | "computer-use" | "nested" | "models", burst = 0) {
   const done = stage === "done"
   const reply: AgentThreadMessage = { id: "a", role: "assistant", status: "complete", content: "", blocks: prefix, createdAt }
   const answering = done || stage === "answer"
@@ -61,6 +61,8 @@ function render(stage: "single" | "reading" | "image" | "after-image" | "compact
     : stage === "cube" ? [tool(1, "creativity_3d_get_project", {}), tool(2, "mcp__creativity_3d__creativity_3d_open_preview", {})]
     : stage === "streaming" ? [tool(3, "Skill", { skill: "application-control:application-control" }),
         tool(4, "application_control_list", {}), tool(5, "mcp__application_control__application_control_open", { app: "mousepad" }, "running")]
+    : stage === "computer-use" ? [tool(6, "Skill", { skill: "computer-use" }),
+        tool(7, "Skill", { skill: "computer-use:computer-use" }, "running")]
     : stage === "single" ? prefix.slice(0, 3) : stage === "image" ? [images[0]]
     : stage === "after-image" ? [images[0], text(8, "读取完成。")]
     : stage === "reading" ? [tool(7, "Read", { path: "preview-7.png" }, "running", "")] : undefined
@@ -109,7 +111,7 @@ document.querySelector("#run")!.addEventListener("click", async () => {
   result.textContent = "Running"
   try {
     const motionEnabled = !(query.has("reduced-motion") || matchMedia("(prefers-reduced-motion: reduce)").matches)
-    const animatedIcons = () => host.querySelectorAll('[data-tool-frames], .animate-bash-scroll, .tool-read, .tool-write, .tool-edit, .tool-cube, .tool-cast, [aria-label="Analyzing image"]')
+    const animatedIcons = () => host.querySelectorAll('[data-tool-frames], .animate-bash-scroll, .tool-read, .tool-write, .tool-edit, .tool-cube, .tool-cast, .tool-monitor-dot, [aria-label="Analyzing image"]')
     const actions = () => host.querySelectorAll('[data-slot="assistant-actions"]')
     for (const stage of ["compacting", "waiting"] as const) {
       render(stage)
@@ -321,6 +323,21 @@ document.querySelector("#run")!.addEventListener("click", async () => {
       animation instanceof CSSAnimation && animation.animationName === "tool-signal")
     check(!signal(cast[0]).length && !signal(cast[1]).length && signal(cast[2]).length === (motionEnabled ? 2 : 0),
       "only the two arcs in the current streaming call animate with motion enabled")
+    render("computer-use")
+    await settle()
+    const monitors = host.querySelectorAll("svg.lucide-monitor-dot")
+    check(monitors.length === 2 && animatedIcons().length === Number(motionEnabled), "both Computer Use skill names use MonitorDot")
+    const [pastMonitor, liveMonitor] = monitors
+    checkIcon(pastMonitor, "past Computer Use skill")
+    checkIcon(liveMonitor, "current Computer Use skill")
+    const [dot, ripple] = liveMonitor.querySelectorAll("circle")
+    check(new Set(strokes(pastMonitor)).size === 3 && strokes(liveMonitor).slice(0, 4).join() === strokes(pastMonitor).join()
+      && getComputedStyle(dot).fill === getComputedStyle(dot).stroke, "both monitors share three colors and a solid dot")
+    check(!pastMonitor.getAnimations({ subtree: true }).length && pastMonitor.querySelectorAll("circle").length === 1,
+      "the previous monitor stays still without a ripple")
+    check(liveMonitor.getAnimations({ subtree: true }).length === (motionEnabled ? 2 : 0) && (motionEnabled
+      ? dot.getAnimations().length === 1 && ripple.getAnimations().length === 1 && getComputedStyle(ripple).fill === "none"
+      : !ripple), "only the current dot and its hollow ripple animate with motion enabled")
     render("nested")
     await settle()
     $("[data-tool-status] button[aria-expanded], button[data-tool-status]").click()
