@@ -11,7 +11,7 @@ const observation = { id: z.uuid(), screenshot: z.boolean().optional().describe(
 export const desktopTools = {
   list: { description: 'List installed applications, their uses and supported file extensions.', schema: z.strictObject({}) },
   open: {
-    description: 'Show one listed app in the session preview. Optionally open a private copy of a workspace-relative file. The user chooses when to take control in Workspace.',
+    description: 'Open a listed app for live interaction. The user can watch your actions in the read-only session preview, click it to open the same window in Workspace, then select Take control. Optionally open a private copy of a workspace-relative file.',
     schema: z.strictObject({ app: appDefinition.shape.id, file: z.string().min(1).max(4096).optional(),
       unit: z.enum(['mm', 'm', 'cm', 'in']).optional() }),
   },

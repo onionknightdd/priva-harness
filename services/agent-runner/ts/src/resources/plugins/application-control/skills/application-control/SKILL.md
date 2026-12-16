@@ -1,7 +1,11 @@
 ---
 name: application-control
-description: Open, observe and operate a streamed native app, including follow-up GUI requests, workspace files and user takeover.
+description: Give the user a live, interactive desktop app in this conversation. Use when they want to watch you work in real time, try an app themselves, open a file in its native interface, or continue in a streamed window.
 ---
+
+Opening an app lets the user watch your actions live. For a demonstration, work in the app and let the stream show each step. You do not need to send screenshots to keep the user up to date.
+
+The first time you open an app, briefly point out the read-only preview in Session details. The user can click it to open the same window in Workspace → Apps, then select Take control to interact. If they want to try it themselves, leave the app ready and wait.
 
 Check application_control_status first. When the user refers to the current app, continue in that exact instance, including its menus, file choosers and dialogs. Never open another copy or use Computer Use to work around a busy or unavailable stream. Use Computer Use for a separate desktop task such as operating an existing desktop window, browser session or system settings. Ask which window if the target is ambiguous.
 
@@ -22,6 +26,6 @@ For a fresh streamed browser, choose Google Chrome with `{"app":"chrome"}` when 
 
 Closing this stream removes its cookies and downloads. For an existing desktop tab or signed-in desktop profile, use Computer Use.
 
-The summary preview is read-only. The user can open it in Workspace and take control at any time. On takeover or CONTROL_HELD stop input and edits immediately, including queued actions. You may observe. Wait for handoff. Never retry interrupted or stale input. After handoff observe again and reassess the user's changes before continuing.
+On takeover or CONTROL_HELD stop input and edits immediately, including queued actions. You may observe. Wait for handoff. Never retry interrupted or stale input. After handoff observe again and reassess the user's changes before continuing.
 
 Text files are private copies. Save in the editor first. The user publishes via Save to workspace or Save version for models. Do not claim that an editor save updated the original. Close only at the user's request.
