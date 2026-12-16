@@ -1,0 +1,38 @@
+[data-icon="remote computer"] {
+  --remote-computer-screen-start: #255cd2;
+  --remote-computer-screen-end: #3c57d9;
+  --remote-computer-stand: #5442bd;
+  --remote-computer-cloud-start: #08aecd;
+  --remote-computer-cloud-end: #00869d;
+}
+
+.dark [data-icon="remote computer"] {
+  --remote-computer-screen-start: #82baff;
+  --remote-computer-screen-end: #8faaff;
+  --remote-computer-stand: #a69bff;
+  --remote-computer-cloud-start: #6ee9ff;
+  --remote-computer-cloud-end: #29c9e6;
+}
+
+/* Lucide draws the cloud first, then the two stand paths and the screen rect. */
+[data-icon="remote computer"] > path:first-of-type {
+  fill: var(--remote-computer-cloud);
+  stroke: var(--remote-computer-cloud);
+  stroke-width: 1.65;
+}
+
+[data-icon="remote computer"] > path + path {
+  stroke: var(--remote-computer-stand);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .remote-computer-float:not([inert] *) > path:first-of-type {
+    transform-box: fill-box;
+    animation: remote-computer-float 3s var(--ease-in-out) infinite;
+  }
+}
+
+@keyframes remote-computer-float {
+  0%, 100% { transform: translate(-5%, 13%); }
+  50% { transform: translate(5%, -16%); }
+}

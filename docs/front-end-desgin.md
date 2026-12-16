@@ -3969,6 +3969,7 @@ Chat composer 上下留白缩小三分之一：单行上下内边距各为 14/3p
 
 ### 已有源码但未作为业务组件使用
 
+- [Remote Computer](../agent-ui/src/components/icons/remote-computer-icon.tsx)（`remote computer`）是独立的彩色 Lucide `MonitorCloud` 图标。`RemoteComputerIcon` 为静态版，`AnimatedRemoteComputerIcon` 仅让云朵每 3 秒浮动一轮。两者默认 16px，支持 `size` 和 `className`，减少动态效果或处于 `inert` 区域时保持静止。未绑定技能、MCP 或产品页面。
 - [ui/bubble.tsx](../agent-ui/src/components/ui/bubble.tsx)、[ui/message.tsx](../agent-ui/src/components/ui/message.tsx)：未发现生产源码调用。实际消息使用 `ai-elements/message.tsx`。
 - [ai-elements/jsx-preview.tsx](../agent-ui/src/components/ai-elements/jsx-preview.tsx)：未发现调用；实际可视化内容使用 `visualize-sandbox`，不能将 `react-jsx-parser` 记为当前页面渲染路径。
 - `Toggle` 组件没有独立业务实例，但 `toggleVariants` 正在被 ToggleGroup 使用，不能将整个文件当成未使用。
@@ -5192,6 +5193,10 @@ Subagent 测试流客户端：
 测试继续放在 `agent-ui/tests/` 的对应目录中，遵守根 `AGENTS.md` 的测试组织要求。
 只报告实际运行的检查；执行受阻时说明原因和未验证范围。后端测试及编译产物的
 Pi MCP 生命周期探针仍由根 `AGENTS.md` 维护。
+
+验证 Remote Computer 图标时，在 `agent-ui/` 运行 `npm run dev`，打开
+`/tests/components/icons/remote-computer-icon-browser.html`。页面自动检查深浅色、尺寸、
+多实例渐变、云朵浮动和减少动态效果，成功后显示 **PASS**。
 
 Switch 浏览器回归：在 `agent-ui/` 运行 `npm run dev`，打开
 `/tests/components/motion/switch-browser.html`，点击 **Run switch checks**。
