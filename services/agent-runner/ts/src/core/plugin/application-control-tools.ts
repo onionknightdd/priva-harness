@@ -9,13 +9,13 @@ export const scopeOf = ({ provider, sessionId }: Pick<DesktopSession, 'provider'
 const observation = { id: z.uuid(), screenshot: z.boolean().optional().describe('Also capture a JPEG for visual content such as a 3D viewport.') }
 
 export const desktopTools = {
-  list: { description: 'List installed applications, their uses and supported file extensions.', schema: z.strictObject({}) },
+  list: { description: 'List installed apps and file types when a new stream is needed. Reuse an existing window when possible.', schema: z.strictObject({}) },
   open: {
-    description: 'Open a listed app for live interaction. The user can watch your actions in the read-only session preview, click it to open the same window in Workspace, then select Take control. Optionally open a private copy of a workspace-relative file.',
+    description: 'Open a listed app for live interaction with a session preview and Workspace takeover. Prefer the current stream, then an active Computer Use desktop for ordinary GUI work. Use streamed Google Chrome when Chrome is named explicitly. Optionally open a private copy of a workspace-relative file.',
     schema: z.strictObject({ app: appDefinition.shape.id, file: z.string().min(1).max(4096).optional(),
       unit: z.enum(['mm', 'm', 'cm', 'in']).optional() }),
   },
-  status: { description: 'Inspect this session’s active stream and control state.', schema: z.strictObject({}) },
+  status: { description: 'Check the current conversation’s streamed app and control state (active) and local Computer Use activity (computerActive) when the latest context is missing or unclear.', schema: z.strictObject({}) },
   observe: {
     description: 'Read the active app window or dialog. Returns its accessibility tree (ax), owner and epoch. Read-only, including during user takeover. Use once before acting or after handoff.',
     schema: z.strictObject(observation),

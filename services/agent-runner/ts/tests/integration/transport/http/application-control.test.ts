@@ -24,7 +24,7 @@ const model = { id: randomUUID(), name: 'Box', dimensions: [1, 1, 1] as [number,
   position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0] as [number, number, number],
   scale: [1, 1, 1] as [number, number, number], bevel: 0, material: {} }
 
-async function setup() {
+async function setup(computerPreview = true) {
   const cwd = await mkdtemp(join(tmpdir(), 'application-control-'))
   const session = { provider: 'pi', sessionId: randomUUID(), cwd }
   const scope = { provider: session.provider, sessionId: session.sessionId }
@@ -64,7 +64,7 @@ async function setup() {
   const app = Fastify()
   await app.register(websocket)
   const computerActivity = new ComputerActivity()
-  await app.register(desktopRoutes, { worker, allowedOrigins: [], computerActivity })
+  await app.register(desktopRoutes, { worker, allowedOrigins: [], computerActivity, computerPreview })
   const origin = await app.listen({ host: '127.0.0.1', port: 0 })
   const endpoint = join(cwd, 'runner.json')
   await writeFile(endpoint, JSON.stringify({ url: origin }))
@@ -79,7 +79,51 @@ async function setup() {
 
 const stream = z.object({ id: z.uuid(), epoch: z.number(), owner: z.string() })
 
+async function nextStreamEvent(socket: WebSocket): Promise<unknown> {
+  const message: unknown = (await once(socket, 'message'))[0]
+  if (!Buffer.isBuffer(message)) throw new Error('Missing desktop event')
+  return JSON.parse(message.toString()) as unknown
+}
+
 describe('Application Control', () => {
+  it('reports only live local desktop activity in the same conversation, independently of app ownership', async () => {
+    const { session, invoke, computerActivity, calls, cleanup } = await setup()
+    const idle = { active: null, computerActive: false }
+    try {
+      const scope = session.provider + ':' + session.sessionId
+      computerActivity.toolStarted(scope, 'mcp__registered_computers__js')
+      expect((await invoke('status')).json()).toEqual(idle)
+      computerActivity.toolStarted(scope, 'mcp__cua_repl__js')
+      expect((await invoke('status')).json()).toEqual({ active: null, computerActive: true })
+      expect(calls).toEqual([])
+
+      // Explicitly requested Chrome can still use its own stream on an active desktop.
+      const { id } = stream.parse((await invoke('open', { app: 'chrome' })).json())
+      expect((await invoke('status')).json()).toMatchObject({ active: { id, app: 'chrome' }, computerActive: true })
+      expect((await invoke('status', {}, { ...session, provider: 'claude' })).json()).toEqual(idle)
+      const other = { ...session, sessionId: randomUUID() }
+      expect((await invoke('status', {}, other)).json()).toEqual(idle)
+      computerActivity.toolStarted(other.provider + ':' + other.sessionId, 'mcp__cua_repl__js')
+      expect((await invoke('status', {}, other)).json()).toEqual({ active: null, computerActive: true })
+      expect((await invoke('status')).json()).toMatchObject({ active: { id }, computerActive: false })
+      computerActivity.close()
+      expect((await invoke('status', {}, other)).json()).toEqual(idle)
+      expect(calls).toEqual(['open'])
+    } finally { await cleanup() }
+  })
+
+  it('shares desktop activity with the agent even when the computer preview is unavailable', async () => {
+    const { session, scope, invoke, computerActivity, cleanup, origin, headers } = await setup(false)
+    const socket = new WebSocket(origin.replace('http:', 'ws:') + native + '/events', { headers })
+    try {
+      computerActivity.toolStarted(session.provider + ':' + session.sessionId, 'mcp__cua_repl__js')
+      await once(socket, 'open')
+      socket.send(JSON.stringify(scope))
+      expect(await nextStreamEvent(socket)).toEqual({ app: null, streams: {} })
+      expect((await invoke('status')).json()).toEqual({ active: null, computerActive: true })
+    } finally { socket.terminate(); await cleanup() }
+  })
+
   it('reuses the temporary Chrome window without desktop activation or workspace files', async () => {
     const { invoke, calls, computerActivity, cleanup } = await setup()
     try {
@@ -104,11 +148,7 @@ describe('Application Control', () => {
   it('publishes session indicators without sending another conversation’s app metadata', async () => {
     const { session, invoke, computerActivity, cleanup, origin, headers } = await setup()
     const socket = new WebSocket(origin.replace('http:', 'ws:') + native + '/events', { headers })
-    const next = async () => {
-      const message: unknown = (await once(socket, 'message'))[0]
-      if (!Buffer.isBuffer(message)) throw new Error('Missing desktop event')
-      return JSON.parse(message.toString()) as unknown
-    }
+    const next = () => nextStreamEvent(socket)
     try {
       await once(socket, 'open')
       socket.send(JSON.stringify({ provider: session.provider, sessionId: 'different' }))
@@ -177,7 +217,7 @@ describe('Application Control', () => {
         { type: 'image', data: '/9j/2Q==', mimeType: 'image/jpeg' }])
       expect(calls).toEqual(['open', 'observe', 'act', 'act'])
       expect(computerActivity.scope).toBeUndefined()
-      expect((await invoke('status', {}, { ...session, provider: 'claude' })).json()).toEqual({ active: null })
+      expect((await invoke('status', {}, { ...session, provider: 'claude' })).json()).toEqual({ active: null, computerActive: false })
       expect((await invoke('close', { id }, { ...session, sessionId: randomUUID() })).statusCode).toBe(404)
       expect((await invoke('open', { app: 'mousepad', command: 'other' })).statusCode).toBe(400)
       expect((await app.inject({ method: 'POST', url: local, headers: { origin: 'http://localhost' } })).statusCode).toBe(403)
@@ -187,9 +227,20 @@ describe('Application Control', () => {
       expect((await ticket('input', epoch)).statusCode).toBe(409)
       expect((await ticket('preview', epoch)).statusCode).toBe(200)
       expect((await ticket('watch', epoch)).statusCode).toBe(200)
-      const held = stream.parse((await post('/' + id + '/control', { requestId: randomUUID(), action: 'take', expectedEpoch: epoch })).json())
       const hook = z.object({ hookSpecificOutput: z.object({ hookEventName: z.literal('PostToolBatch'), additionalContext: z.string() }) })
-      expect(hook.parse(await context()).hookSpecificOutput.additionalContext).toContain('The user has taken control')
+      const notice = async () => hook.parse(await context()).hookSpecificOutput.additionalContext
+      expect(await notice()).toContain('mousepad')
+      computerActivity.toolStarted(session.provider + ':' + session.sessionId, 'mcp__cua_repl__js')
+      const both = await notice()
+      expect(both).toContain('mousepad')
+      expect(both).toContain('Stay in this exact stream')
+      expect(both).toContain('cua_repl')
+      expect(both).not.toContain('Chromium')
+      expect(await context()).toEqual({})
+      const held = stream.parse((await post('/' + id + '/control', { requestId: randomUUID(), action: 'take', expectedEpoch: epoch })).json())
+      const taken = await notice()
+      expect(taken).toContain('The user has taken control')
+      expect(taken).toContain('Do not retry, open another copy or switch to Computer Use')
       expect((await invoke('act', { ...args, expectedEpoch: held.epoch })).statusCode).toBe(409)
       await post('/' + id + '/control', { requestId: randomUUID(), action: 'renew', expectedEpoch: held.epoch })
       expect(await context()).toEqual({})
@@ -198,9 +249,18 @@ describe('Application Control', () => {
       expect((await ticket('input', held.epoch)).statusCode).toBe(200)
       expect((await invoke('close', { id })).statusCode).toBe(409)
       await post('/' + id + '/control', { requestId: randomUUID(), action: 'release', expectedEpoch: held.epoch })
-      expect(hook.parse(await context()).hookSpecificOutput.additionalContext).toContain('returned control')
+      expect(await notice()).toContain('returned control')
       expect((await invoke('act', args)).statusCode).toBe(409)
       expect((await invoke('close', { id })).json()).toEqual({ closed: true })
+      const desktop = await notice()
+      expect(desktop).toContain('cua_repl')
+      expect(desktop).toContain('desktop Chromium')
+      expect(desktop).toContain('Google Chrome')
+      expect(desktop).not.toContain(id)
+      expect(await context()).toEqual({})
+      computerActivity.close()
+      expect(await notice()).toContain('No active')
+      expect(await context()).toEqual({})
     } finally { await client.close(); await cleanup() }
   })
 

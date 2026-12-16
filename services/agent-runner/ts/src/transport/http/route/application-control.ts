@@ -18,11 +18,12 @@ export const desktopRoutes: FastifyPluginCallback<{
   worker?: DesktopWorker & CreativityEngine
   sessions?: SessionService
   computerActivity?: ComputerActivity
+  computerPreview?: boolean
   allowedOrigins: readonly string[]
-}> = (server, { worker, sessions, allowedOrigins, computerActivity }, done) => {
+}> = (server, { worker, sessions, allowedOrigins, computerActivity, computerPreview }, done) => {
   const desktop = new DesktopAppService(worker)
   const creativity = new CreativityService(worker, desktop)
-  const tools = new DesktopTools(desktop, worker, (session, input) => creativity.launch(session, input))
+  const tools = new DesktopTools(desktop, worker, (session, input) => creativity.launch(session, input), computerActivity)
   if (sessions) {
     sessions.resources.creativity = creativity
     sessions.resources.desktop = desktop
@@ -41,7 +42,8 @@ export const desktopRoutes: FastifyPluginCallback<{
     const { session, name, args } = call.parse(request.body)
     return await tools.call(session, name, args)
   })
-  const browser = registerNativeApplications(server, desktop, allowedOrigins, computerActivity)
+  // Local CUA can be active even on hosts without a read-only desktop endpoint.
+  const browser = registerNativeApplications(server, desktop, allowedOrigins, computerPreview ? computerActivity : undefined)
   registerCreativity(server, creativity, sessions, allowedOrigins, browser)
   server.addHook('preClose', async () => {
     computerActivity?.close()

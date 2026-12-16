@@ -1,11 +1,15 @@
 ---
 name: computer-use
-description: Use cua_repl for the full desktop, existing desktop windows, browser sessions, system settings or cross-app tasks. For a streamed app use application-control.
+description: Use cua_repl for existing desktop windows, browser sessions, system settings and cross-app tasks. Reuse an active desktop for ordinary GUI requests. Stay in a streamed app when it can handle the task.
 ---
 
 # Computer Use
 
-For a request about the current streamed app or its dialogs, use application_control_status, application_control_observe and application_control_act in that session. Do not launch a duplicate or bypass user takeover. For a new, supported single-app GUI task prefer application-control unless the user requested the desktop or an existing desktop instance.
+Use the latest session context to choose a window before calling `cua_repl`. If the state is unclear, application_control_status reports both the streamed app (`active`) and local desktop activity (`computerActive`).
+
+- If the current stream can handle the task, continue in that exact window with application_control_observe and application_control_act, including its dialogs. Never start Computer Use to duplicate it or bypass a busy stream, failure or user takeover.
+- For other ordinary GUI tasks, reuse this conversation's active local desktop. “Open a browser” can use desktop Chromium. An explicit request to open Chrome uses streamed Google Chrome via application-control. Honor requests for a separate stream or a plugin's dedicated window.
+- Use the desktop for a specific desktop window, an existing signed-in desktop tab, system settings or cross-app work. With no active desktop or suitable stream, prefer application-control for a new supported single-app task. Enabling Computer Use alone does not count as desktop activity.
 
 `cua_repl` controls the desktop of the computer running this session. In a hosted workspace that is the workspace's own desktop, the one shown in its Computer view. On a personal computer it is the user's own desktop and applications.
 

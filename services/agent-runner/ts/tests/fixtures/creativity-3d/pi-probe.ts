@@ -10,6 +10,7 @@ import websocket from '@fastify/websocket'
 import { z } from 'zod'
 import { creativityTools } from '../../../src/core/plugin/creativity-3d-tools.js'
 import { WHITEBOARD_ENDPOINT_ENV } from '../../../src/core/tool/whiteboard.js'
+import { ComputerActivity } from '../../../src/harness/desktop-app/computer-activity.js'
 import { editor, takeEditor } from '../application-control/takeover.js'
 import { desktopRoutes } from '../../../src/transport/http/route/application-control.js'
 
@@ -23,7 +24,8 @@ await mkdir(cwd)
 await mkdir(agentDir)
 const api = Fastify()
 await api.register(websocket)
-await api.register(desktopRoutes, { allowedOrigins: [], worker: editor })
+const computerActivity = new ComputerActivity()
+await api.register(desktopRoutes, { allowedOrigins: [], worker: editor, computerActivity })
 try {
   const url = await api.listen({ host: '127.0.0.1', port: 0 })
   const endpoint = join(root, 'endpoint.json')
@@ -55,11 +57,16 @@ try {
     assert.ok(status)
     const response = await status.execute('pi-desktop-status', {})
     assert.ok(response.content[0]?.type === 'text')
-    assert.deepEqual(JSON.parse(response.content[0].text), { active: null })
+    assert.deepEqual(JSON.parse(response.content[0].text), { active: null, computerActive: false })
     assert.deepEqual(await session.extensionRunner.emitContext([]), [])
+    computerActivity.toolStarted('pi:' + sessionId, 'mcp__cua_repl__js')
+    const desktopContext = JSON.stringify(await session.extensionRunner.emitContext([]))
+    assert.match(desktopContext, /cua_repl/u)
+    assert.match(desktopContext, /Google Chrome/u)
     const release = await takeEditor(api, url, { provider: 'pi', sessionId, cwd })
     const held = await session.extensionRunner.emitContext([])
     assert.match(JSON.stringify(held), /The user has taken control/u)
+    assert.match(JSON.stringify(held), /Do not retry, open another copy or switch to Computer Use/u)
     await release()
     assert.match(JSON.stringify(await session.extensionRunner.emitContext([])), /user has returned control/u)
     assert.deepEqual(tools().map(tool => tool.name).sort(), expected)

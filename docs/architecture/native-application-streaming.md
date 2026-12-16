@@ -26,7 +26,7 @@ Session details
 | --- | --- |
 | `application_control_list` | 读取 Worker [注册表](../../services/desktop-app-worker/src/apps.py)中已安装应用的 ID、用途、扩展名与类型。Agent 按用户要求和文件类型选择 |
 | `application_control_open` | 指定 app，可附工作目录相对路径 file 和模型单位 unit。启动或复用匹配的应用。已有不匹配窗口时返回 BUSY |
-| `application_control_status` | 只返回本会话的活动窗口及控制权。无活动窗口时 active 为 null |
+| `application_control_status` | `active` 是本会话的单应用窗口及控制权，无窗口为 `null`。`computerActive` 表示本会话的本机 Computer Use 是否仍活跃。两者可以同时存在 |
 | `application_control_observe` | 指定 id，返回当前窗口或弹窗的可访问性树 ax、窗口尺寸、控制方与 epoch。用户接管后仍可观察。传入 `screenshot: true` 时附带 JPEG |
 | `application_control_act` | 指定 id、expectedEpoch 和 1 到 12 个 actions。成功时返回更新后的窗口状态，支持 `screenshot: true`。本轮取得控制权后必须先观察一次 |
 | `application_control_close` | 指定 id。禁止越过用户的输入租约、未完成的检查点、未写回的文件或应用保存对话框 |
@@ -35,12 +35,30 @@ Session details
 - 串流浏览器使用 `application_control_open({"app":"chrome"})`。Google Chrome 使用单独的临时 HOME 和浏览器配置，不接受工作区文件与启动参数。首次观察后，把 Ctrl+L、输入 HTTP 或 HTTPS 地址和回车放在同一次 act 中。同一会话再次打开会复用当前窗口，接管与交还不清除登录状态。关闭后删除 Cookie、缓存和下载文件。需要已有桌面标签或登录状态时，使用 Computer Use 操作桌面的 Chromium。
 - [工程适配器](../../services/agent-runner/ts/src/harness/creativity-3d/desktop-binding.ts)负责模型来源、版本、草稿与校验。通用插件打开模型时先导入一个新工程，不覆盖原始文件。未提供模型时使用 Studio 或 CAD 起始工程。编辑已有工程优先用 `creativity_3d_open_preview` 指定 desktop 和来源。手动点击 3D 原生入口会切到「应用」，复用相同来源的 Live 进程。交还时按需生成草稿，保存版本时先验证再发布。
 - [会话详情](../../agent-ui/src/features/agent-message/components/session-details.tsx)在 Git 信息下方分别显示「电脑」与「应用」预览。点击预览切换到对应的 Workspace 标签。单应用默认只读，用户显式接管后才允许输入。摘要画面始终只读。应用标题栏的「×」直接请求正常关闭（`DELETE /sessions/:id`，`discard: false`），不申请输入权限，也不切到工作区。若正常退出受阻，预览保留并提示用户进入工作区处理。仅摘要可见时请求服务端缩小的画面，同一目标的工作区已连接时直接复用该解码画面。[画面镜像](../../agent-ui/src/features/desktop-app/stream-surface.ts)在支持的浏览器按画面更新复制，每秒最多 10 帧。离开视口或隐藏页面时停止复制。可见的单应用预览意外断流时，按 1、2、4 秒间隔最多重试三次，隐藏或切到 Workspace 时取消。重试只申请只读画面。
-- [Computer Use 观察器](../../services/agent-runner/ts/src/harness/desktop-app/computer-activity.ts)在本机 `cua_repl` 的 `js` 或 `js_reset` 调用开始时激活预览，包括浏览器操作、环境查询和原生应用操作。只匹配实时工具名，参数更新和历史回放不会重复激活。共享电脑只标记最近一次激活的会话。通用 `node_repl` 和登记的远程电脑不触发本机预览。电脑使用独立的只读端口，配置见[电脑接口](../development/debian-minikube.md#电脑接口与配置)。
+- [Computer Use 观察器](../../services/agent-runner/ts/src/harness/desktop-app/computer-activity.ts)在本机 `cua_repl` 的 `js` 或 `js_reset` 调用开始时记录活动，包括浏览器操作、环境查询和原生应用操作。只匹配实时工具名，参数更新和历史回放不会重复激活。共享电脑只标记最近一次激活的会话。通用 `node_repl` 和登记的远程电脑不触发本机活动。仅配置[电脑只读端口](../development/debian-minikube.md#电脑接口与配置)时才发布电脑预览。
 - 扩展应用时，在 Worker 镜像安装程序，在注册表添加用途、允许的扩展名和固定启动参数。只有需要业务保存语义的应用才引入专门的适配器。普通应用没有 3D 引擎请求文件或主线程桥接依赖。
 
-## 画面和操作分开
+## 复用当前窗口
 
-单应用任务从当前会话的窗口开始。用户说「继续操作刚才的应用」时，复用该窗口和私有副本，包括菜单和文件选择器。已有 3D 工程的精确编辑优先走绑定该工程的专用工具。完整桌面的已有窗口、系统设置、已有浏览器会话和跨应用工作交给 Computer Use。目标不明确时先确认。接管、忙碌和调用失败都不能成为切换到另一份副本的理由。
+```text
+ComputerActivity.scope ---+                                    +--> Claude / Pi hook
+                          +--> status (provider + sessionId) --+
+DesktopAppService.active -+                                    +--> application_control_status
+```
+
+两个技能和 MCP 工具共用同一份会话状态。Agent 优先使用最近的上下文，仅在信息缺失或不明确时查询 `application_control_status`。读取状态不会激活桌面、启动应用或延长观看时间。仅勾选插件或打开电脑标签不会激活桌面偏好。
+
+| 当前请求 | Agent 选择 |
+| --- | --- |
+| 当前串流能够完成，包括菜单、文件选择器或网页导航 | 即使桌面也活跃，仍在原应用实例内继续 |
+| 本机桌面仍活跃，用户要打开浏览器等普通 GUI 任务 | 复用 Computer Use，可使用桌面 Chromium |
+| 用户点名打开 Chrome | 复用或启动独立的 Google Chrome 串流，使用临时配置 |
+| 明确需要独立窗口、已有 3D 工程的原生预览 | 使用单应用串流或对应插件的专用入口 |
+| 既有桌面窗口、登录态、系统设置或跨应用操作 | 使用 Computer Use |
+
+这些规则指导 Agent 选择工具，Runner 不根据桌面活动拦截开窗。目标不明确时先确认。用户接管、应用忙碌或调用失败时不得另开副本绕过限制。
+
+## 画面和操作分开
 
 ```text
 Application Control --> Runner (scope, id, epoch, lease)
@@ -110,7 +128,7 @@ browser                      Runner                           worker
 
 同一时刻只接受一个 GUI 批次，并发输入直接拒绝。有效的用户接管可以中断这次操作，旧请求收到 `CONTROL_HELD`。已送到应用的部分输入无法撤销。Worker 处理提前到达的取消请求。若批次正在运行，Worker 终止 REPL 和 Sky 进程组，放弃后续动作并释放按键，保留应用进程和文档。接管期间禁止 Agent 输入、关闭应用和覆盖 3D 工作副本。用户仍然可以通过只读摘要进入 Workspace。已开始的引擎重算、检查点和发布保留原子操作约束，忙碌时返回 `BUSY`。
 
-[接管提示](../../services/agent-runner/ts/src/provider/application-control/application-control-client.ts)按会话读取控制状态，不截图、不计观看、不发起新对话。Claude SDK 和原生终端通过隐藏的 `application_control_context` 在 `UserPromptSubmit` 和 `PostToolBatch` 注入上下文，同一次接管的续租不重复通知。Pi 在 `context` hook 中向下一次模型调用附加临时状态。提示要求停止输入、保留当前窗口，交还后重新观察。权限检查由 Runner 独立执行，hook 延迟或失败不会恢复输入。
+[会话提示](../../services/agent-runner/ts/src/provider/application-control/application-control-client.ts)同时读取桌面活动和单应用控制状态，不截图、不计观看、不发起新对话。Claude SDK 和原生终端通过隐藏的 `application_control_context` 在 `UserPromptSubmit` 和 `PostToolBatch` 注入上下文。工具批次结束时仅在桌面活动、应用实例或控制状态变化时更新。Pi 在 `context` hook 中向下一次模型调用附加临时状态。用户接管时提示优先要求停止输入、保留当前窗口，交还后重新观察。权限检查由 Runner 独立执行，hook 延迟或失败不会恢复输入。
 
 [共用转发器](../../services/agent-runner/ts/src/transport/websocket/desktop-stream.ts)使用双向流和背压，单次输入上限 8 MiB，连接超时 10 秒，心跳 30 秒，关闭超时 2 秒。[浏览器表面](../../agent-ui/src/features/workspace/rfb-surface.ts)配置本地等比缩放、固定远端尺寸和点击聚焦。[工作台控制条](../../agent-ui/src/features/desktop-app/application-view.tsx)管理接管、释放焦点、软键盘、中键、重连和返回预览。普通 Computer 模块保留原有连接目标与重试行为。
 

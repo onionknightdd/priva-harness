@@ -7,7 +7,11 @@ import { readClaudeTerminalState } from '../claude/terminal/claude-terminal-hook
 import { callApplicationControl, ApplicationControlContext } from './application-control-client.js'
 
 const server = new McpServer({ name: 'application-control', version: '1.0.0' }, {
-  instructions: 'Check status first. Reuse this window. Observe once and batch predictable actions in act. Verify its updated accessibility tree. Use screenshots only for visual tasks. User takeover revokes input. Never open a duplicate on the desktop.',
+  instructions: 'Use the latest session context or check status if uncertain. Stay in a stream that can handle the task. '
+    + 'Otherwise reuse active local Computer Use for ordinary GUI work, including generic browsing. '
+    + 'Explicit Chrome requests use streamed Google Chrome. Respect separate stream requests and dedicated plugin windows. '
+    + 'Observe once, batch predictable actions in act and verify its updated accessibility tree. Use screenshots only for visual tasks. '
+    + 'User takeover revokes input. Never open a duplicate on the desktop.',
 })
 const launch = desktopSession.extend({ sessionId: z.string(), terminalDir: z.string().optional() })
 

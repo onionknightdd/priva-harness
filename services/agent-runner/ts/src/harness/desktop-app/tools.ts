@@ -1,11 +1,13 @@
 import type { DesktopWorker } from '../../core/contract/desktop-app.js'
 import { desktopTools, scopeOf, type DesktopSession, type DesktopTool, type Launch } from '../../core/plugin/application-control-tools.js'
+import type { ComputerActivity } from './computer-activity.js'
 import { busy, state, type DesktopAppService } from './desktop-app-service.js'
 import { openFile, validateFile } from './file-binding.js'
 
 export class DesktopTools {
   constructor(private readonly service: DesktopAppService, private readonly worker: DesktopWorker | undefined,
-    private readonly project: (session: DesktopSession, input: Launch) => Promise<object>) {}
+    private readonly project: (session: DesktopSession, input: Launch) => Promise<object>,
+    private readonly computer?: ComputerActivity) {}
 
   async call(session: DesktopSession, name: DesktopTool, raw: unknown) {
     const scope = scopeOf(session)
@@ -17,8 +19,10 @@ export class DesktopTools {
         desktopTools.status.schema.parse(raw)
         return await this.service.observe(() => {
           const current = this.service.active
-          if (current?.scope !== scope) return { active: null }
-          return { active: { ...state(current), takeoverEpoch: current.observedEpoch !== current.epoch ? current.takeoverEpoch : undefined } }
+          const active = current?.scope === scope ? {
+            ...state(current), takeoverEpoch: current.observedEpoch !== current.epoch ? current.takeoverEpoch : undefined,
+          } : null
+          return { active, computerActive: this.computer?.scope === scope }
         })
       }
       case 'observe': case 'act':

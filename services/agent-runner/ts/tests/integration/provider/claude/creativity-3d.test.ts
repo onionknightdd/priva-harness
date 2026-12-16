@@ -9,6 +9,7 @@ import { expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { creativityTools } from '../../../../src/core/plugin/creativity-3d-tools.js'
 import { WHITEBOARD_ENDPOINT_ENV } from '../../../../src/core/tool/whiteboard.js'
+import { ComputerActivity } from '../../../../src/harness/desktop-app/computer-activity.js'
 import { resolveBundledClaudeExecutable } from '../../../../src/provider/claude/claude-executable.js'
 import { ClaudeRuntime } from '../../../../src/provider/claude/claude-runtime.js'
 import { desktopRoutes } from '../../../../src/transport/http/route/application-control.js'
@@ -23,7 +24,9 @@ it.skipIf(!resolveBundledClaudeExecutable())('offers 3D Creativity in a Claude S
   const sessionId = randomUUID()
   const app = Fastify()
   await app.register(websocket)
-  await app.register(desktopRoutes, { allowedOrigins: [], worker: editor })
+  const computerActivity = new ComputerActivity()
+  await app.register(desktopRoutes, { allowedOrigins: [], worker: editor, computerActivity })
+  computerActivity.toolStarted('claude:' + sessionId, 'mcp__cua_repl__js')
   const prefix = 'mcp__creativity_3d__creativity_3d_'
   const streamingPrefix = 'mcp__application_control__application_control_'
   const offered = new Set<string>()
@@ -33,12 +36,14 @@ it.skipIf(!resolveBundledClaudeExecutable())('offers 3D Creativity in a Claude S
   let phase = 0
   let baseUrl = ''
   let takeoverNotice = false
+  let desktopNotice = false
   let hostToolVisible = false
   let projectId: string | undefined
   app.post('/v1/messages/count_tokens', () => ({ input_tokens: 10 }))
   app.post('/v1/messages', async (request, reply) => {
     const body = request.body as ModelRequest
     const requestText = JSON.stringify(body)
+    if (!phase && requestText.includes('Local Computer Use is active')) desktopNotice = true
     if (requestText.includes('The user has taken control. Stop all app input')) takeoverNotice = true
     if (body.tools?.some(tool => tool['name'] === 'mcp__application_control__application_control_context')) hostToolVisible = true
     if (requestText.includes('creativity-3d:creativity-3d')) skill = true
@@ -93,6 +98,7 @@ it.skipIf(!resolveBundledClaudeExecutable())('offers 3D Creativity in a Claude S
     expect(skill).toBe(true)
     expect(streamingSkill).toBe(true)
     expect(hostToolVisible).toBe(false)
+    expect(desktopNotice).toBe(true)
     expect(takeoverNotice).toBe(true)
     expect(offered).toEqual(new Set([
       ...Object.keys(creativityTools).map(name => prefix + name),

@@ -179,7 +179,7 @@ export function buildHttpServer(options: BuildHttpServerOptions): FastifyInstanc
   void server.register(officePreviewRoute, { fileSystem: options.userFileSystem })
   const computerActivity = new ComputerActivity()
   void server.register(desktopRoutes, {
-    ...(options.computer?.previewPort && { computerActivity }),
+    computerActivity, computerPreview: !!options.computer?.previewPort,
     ...(options.desktopWorker && { worker: options.desktopWorker }), ...(options.sessionService && { sessions: options.sessionService }),
     allowedOrigins: options.streamOrigins ?? [],
   })

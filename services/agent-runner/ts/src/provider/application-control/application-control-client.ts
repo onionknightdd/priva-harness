@@ -14,9 +14,16 @@ export async function callApplicationControl(session: DesktopSession, name: stri
     body: JSON.stringify({ session, name, args }), signal })
 }
 
-const snapshot = z.object({ active: z.object({
-  id: z.uuid(), app: z.string(), owner: z.enum(['human', 'agent']), epoch: z.int(), takeoverEpoch: z.int().optional(),
-}).nullable() })
+const snapshot = z.object({
+  computerActive: z.boolean(),
+  active: z.object({
+    id: z.uuid(), app: z.string(), owner: z.enum(['human', 'agent']), epoch: z.int(), takeoverEpoch: z.int().optional(),
+  }).nullable(),
+})
+
+const desktopOnly = 'Local Computer Use is active. No streamed app is open. Reuse the desktop via cua_repl if available for ordinary GUI work. '
+  + 'A generic browser request can use desktop Chromium. An explicit request to open Chrome uses streamed Google Chrome. '
+  + 'Honor requests for separate streams and dedicated plugin windows.'
 
 // Exclude document text, paths and window titles from host instructions.
 export class ApplicationControlContext {
@@ -27,17 +34,27 @@ export class ApplicationControlContext {
     try {
       const response = await callApplicationControl(session, 'status', {}, AbortSignal.timeout(1000))
       if (!response.ok) throw new Error('Status returned HTTP ' + String(response.status))
-      const { active } = snapshot.parse(await response.json())
-      const key = active ? [active.id, active.epoch, active.owner].join(':') : undefined
-      if (!repeat && key === this.previous) return
+      const { active, computerActive } = snapshot.parse(await response.json())
+      const key = active ? [active.id, active.epoch, active.owner, computerActive].join(':') : computerActive ? 'computer' : undefined
+      const changed = key !== this.previous
+      if (!repeat && !changed) return
       this.previous = key
-      if (!active) return
+      if (!active) {
+        if (computerActive) return desktopOnly
+        return changed ? 'No active app stream or local Computer Use in this conversation.' : undefined
+      }
       const target = 'Application Control (' + active.app + ', id ' + active.id + '). '
       if (active.owner === 'human') {
         return target + 'The user has taken control. Stop all app input and edits. You may observe only. Do not retry, open another copy or switch to Computer Use. Wait for handoff.'
+          + (computerActive ? ' Local Computer Use is also active.' : '')
       }
       const handoff = active.takeoverEpoch ? 'The user has returned control. Discard pending gestures. ' : ''
-      return target + handoff + 'Use application_control_observe once for this window, then batch predictable steps in application_control_act. Read its updated ax before the next decision. Keep Computer Use for separate desktop tasks.'
+      const desktop = computerActive
+        ? 'Local Computer Use is also active. Reuse cua_repl only for separate desktop work.'
+        : 'Local Computer Use is inactive. Only start it for separate desktop tasks.'
+      return target + handoff + 'Stay in this exact stream for any task it can handle, including dialogs and browser navigation. '
+        + 'Use application_control_observe before first input or after handoff. Batch steps in application_control_act and reuse its updated ax. '
+        + desktop
     } catch (error) {
       // A missing Runner must not stop unrelated turns. The input gate still
       // checks the actual lease and epoch independently on every action.
