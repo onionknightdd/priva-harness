@@ -42,6 +42,8 @@ try {
   const control = '[data-action="control"]:enabled'
   const owner = async value => await page.waitForSelector('[data-native="connected"][data-owner="' + value + '"] canvas', { visible: true })
   const preview = '[data-slot="session-details"] [data-slot="desktop-app-preview"]'
+  const openPreview = preview + " > button"
+  const closePreview = preview + ' [data-action="preview-close"]:enabled'
   const checkCast = async (selector, size) => {
     const icon = await page.waitForSelector(selector + " svg.lucide-cast", { visible: true })
     assert.deepEqual(await icon.evaluate(svg => [
@@ -62,7 +64,27 @@ try {
     console.log(await response.text())`, JSON.stringify({ session, name, args }), String(expected)))
   exec("touch", cwd + "/notes.txt")
   assert.ok(call("list", {}).apps.some(app => app.id === "mousepad"))
-  const stream = call("open", { app: "mousepad", file: "notes.txt" })
+  const closeFromPreview = async (id, { keyboard = false, blocked = false } = {}) => {
+    await page.waitForSelector(closePreview, { visible: true })
+    const response = page.waitForResponse(r => r.request().method() === "DELETE" && r.url().endsWith("/sessions/" + id))
+    if (keyboard) {
+      await page.focus(closePreview)
+      await page.keyboard.press("Enter")
+    } else await page.click(closePreview)
+    const result = await response
+    assert.equal(JSON.parse(result.request().postData()).discard, false)
+    assert.equal(result.status(), blocked ? 400 : 200)
+    if (blocked) {
+      await page.waitForSelector(preview + ' [role="alert"]', { visible: true })
+      assert.equal(call("status", {}).active.id, id)
+    } else {
+      await page.waitForSelector(preview, { hidden: true })
+      assert.equal(call("status", {}).active, null)
+    }
+    assert.ok(await page.$('[data-slot="session-details"]'))
+    assert.equal(await page.$("[data-native]"), null)
+  }
+  const initial = call("open", { app: "mousepad", file: "notes.txt" })
   if (!await page.$('[data-slot="session-details"]')) await click('[data-slot="agent-chat-header"] button[aria-expanded]')
   await page.waitForFunction(selector => {
     const canvas = document.querySelector(selector + " canvas")
@@ -79,7 +101,9 @@ try {
   await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }])
   await page.waitForFunction(selector => document.querySelector(selector)?.getAnimations({ subtree: true }).length === 0, {}, indicator)
   await page.emulateMediaFeatures([])
-  assert.equal(await page.$$eval(preview + " button", buttons => buttons.length), 1)
+  assert.equal(await page.$$eval(preview + " button", buttons => buttons.length), 2)
+  assert.equal(await page.$(openPreview + " button"), null)
+  assert.equal(await page.$eval(closePreview, el => el.getAttribute("aria-label")), "关闭应用")
   assert.deepEqual(modes, ["preview"])
   const dropPreview = async () => {
     await page.evaluate(() => window.dispatchEvent(new Event("drop-preview")))
@@ -96,18 +120,31 @@ try {
   await recovered()
   assert.deepEqual(modes, ["preview", "preview", "preview"])
   assert.equal(call("status", {}).active.owner, "agent")
+  await closeFromPreview(initial.id, { keyboard: true })
+  await page.waitForSelector(indicator, { hidden: true })
+  assert.deepEqual(modes.splice(0), ["preview", "preview", "preview"])
+  const stream = call("open", { app: "mousepad", file: "notes.txt" })
+  await page.waitForSelector(closePreview, { visible: true })
+  await recovered()
   const frame = call("observe", { id: stream.id })
   assert.equal(frame.id, stream.id)
   assert.ok(frame.ax && !frame.image)
   const act = (action, expected = 200) => call("act", { id: stream.id, expectedEpoch: frame.epoch, actions: [action] }, expected)
-  assert.ok(act({ type: "type", text: "agent / " }).ax)
-  await page.hover(preview + " button")
+  // A saved private copy still needs an explicit workspace write-back.
+  assert.ok(call("act", { id: stream.id, expectedEpoch: frame.epoch, actions: [
+    { type: "type", text: "agent / " }, { type: "key", key: "s", modifiers: ["ctrl"] },
+  ] }).ax)
+  await closeFromPreview(stream.id, { blocked: true })
+  assert.equal(exec("cat", cwd + "/notes.txt"), "")
+  // Opening immediately must work even when the failed close revoked the old epoch.
+  await page.hover(openPreview)
   await page.mouse.wheel({ deltaY: 3 })
-  await click(preview + " button")
+  await click(openPreview)
   await owner("agent")
   await checkCast('[role="tab"][aria-label="应用"][aria-selected="true"]', "14px")
   assert.equal(call("status", {}).active.id, stream.id)
-  assert.deepEqual(modes, ["preview", "preview", "preview", "watch"])
+  assert.equal(modes.at(-1), "watch")
+  assert.ok(modes.slice(0, -1).every(mode => mode === "preview"))
   await click("[data-native] canvas")
   await page.keyboard.type("ignored")
   await click(control)
@@ -133,17 +170,25 @@ try {
   await page.waitForSelector("[data-native]", { hidden: true })
   await pause(550)
   assert.equal(call("status", {}).active.owner, "agent")
-  call("close", { id: stream.id })
-  assert.equal(call("status", {}).active, null)
+  await click('[data-slot="agent-chat-header"] button[aria-label="会话详情"]')
+  await page.waitForSelector(closePreview, { visible: true })
+  await recovered()
+  await closeFromPreview(stream.id)
   await page.waitForSelector(indicator, { hidden: true })
+  await page.keyboard.press("Escape")
   await page.setViewport({ width: 392, height: 820, deviceScaleFactor: 1 })
   await pause(400)
   await click('[data-slot="agent-chat-header"] button[aria-label="更多"]')
   await page.locator(() => Array.from(document.querySelectorAll('[role="menuitem"]')).find(e => e.innerText.trim() === "会话详情")).click()
   await page.waitForSelector('[data-slot="session-details"]', { visible: true })
   assert.equal(await page.$(preview), null)
+  const mobilePreview = call("open", { app: "mousepad", file: "notes.txt" })
+  await page.waitForSelector(closePreview, { visible: true })
+  await recovered()
+  assert.ok(await page.$eval(closePreview, el => el.offsetWidth >= 44 && el.offsetHeight >= 44))
+  await closeFromPreview(mobilePreview.id)
   const mobile = call("open", { app: "mousepad", file: "notes.txt" })
-  await click(preview + " button")
+  await click(openPreview)
   await owner("agent")
   assert.equal(call("status", {}).active.id, mobile.id)
   assert.equal(await page.$eval("[data-native]", el => el.scrollWidth <= el.clientWidth), true)
@@ -164,7 +209,7 @@ try {
   call("close", { id: next.id })
   await page.waitForSelector("[data-native]", { hidden: true })
   assert.deepEqual(errors, [])
-  console.log("Read-only session preview, Workspace takeover, isolated save, tab release and close OK", modes)
+  console.log("Safe preview close, unsaved copy protection, Workspace takeover, isolated save and tab release OK", modes)
 } catch (error) {
   if (page) {
     console.error((await page.evaluate(() => document.body.innerText)).slice(-500))

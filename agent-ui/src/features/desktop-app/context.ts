@@ -12,6 +12,7 @@ export const DesktopAppContext = createContext<{
   present: (app: DesktopApp) => void
   show: () => void
   preview: (canvas: HTMLCanvasElement | null) => void
+  previewActions: (element: HTMLDivElement | null) => void
   workspace: (element: HTMLDivElement | null) => void
 } | null>(null)
 

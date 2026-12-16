@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Pointer
 import { createPortal } from "react-dom"
 import { useTranslation } from "react-i18next"
 import type RFB from "@novnc/novnc"
-import { ArrowLeftIcon, EllipsisIcon, FocusIcon, HandIcon, KeyboardIcon, KeyboardOffIcon, LoaderCircleIcon, MouseIcon, SaveIcon, ScanIcon, ZoomInIcon } from "lucide-react"
+import { ArrowLeftIcon, EllipsisIcon, FocusIcon, HandIcon, KeyboardIcon, KeyboardOffIcon, LoaderCircleIcon, MouseIcon, SaveIcon, ScanIcon, XIcon, ZoomInIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
@@ -17,9 +17,10 @@ import { mirrorCanvas, useOnScreen, waitForPicture } from "./stream-surface"
 const keys = { Shift: 0xffe1, Ctrl: 0xffe3, Alt: 0xffe9, Esc: 0xff1b, Enter: 0xff0d, Tab: 0xff09, Backspace: 0xff08 }
 const modifiers = new Set(["Ctrl", "Alt", "Shift"])
 
-export function ApplicationView({ initial, conversation, workspace, preview, onClose, onStatus }: {
+export function ApplicationView({ initial, conversation, workspace, preview, previewActions, onClose, onStatus }: {
   initial: DesktopApp; conversation?: Conversation; workspace: HTMLDivElement | null; preview: HTMLCanvasElement | null
-  onClose: (app: DesktopApp) => void; onStatus: (status: StreamStatus) => void
+  previewActions: HTMLDivElement | null
+  onClose: (app: DesktopApp, source: "preview" | "workspace") => void; onStatus: (status: StreamStatus) => void
 }) {
   const { t } = useTranslation()
   const label = (key: string) => t("applicationControl." + key)
@@ -40,10 +41,12 @@ export function ApplicationView({ initial, conversation, workspace, preview, onC
   }, [lastFrame])
   const park = useRef<HTMLDivElement>(null)
   const visible = useRef(false)
+  const previous = useRef<"unclaimed" | "preview" | "workspace">("unclaimed")
   const [app, setApp] = useState(initial)
   const [suspended, setSuspended] = useState(true)
   const [status, setStatus] = useState<StreamStatus>("connecting")
   const [busy, setBusy] = useState(false)
+  const [previewClose, setPreviewClose] = useState<"idle" | "pending" | "failed">("idle")
   const [zoom, setZoom] = useState(false)
   const [keyboard, setKeyboard] = useState(false)
   const [middle, setMiddle] = useState(false)
@@ -114,20 +117,22 @@ export function ApplicationView({ initial, conversation, workspace, preview, onC
     return () => { document.removeEventListener("visibilitychange", change); window.removeEventListener("blur", releaseKeys) }
   }, [releaseKeys])
 
-  const control = useCallback(async (action: ActionName) => {
-    if (changing.current || !visible.current) return
+  const control = useCallback(async (action: ActionName | "closePreview") => {
+    const source = action === "closePreview" ? "preview" : "workspace"
+    if (changing.current || (source === "workspace" && !visible.current)) return
     changing.current = true
     setBusy(true)
+    setPreviewClose(source === "preview" ? "pending" : "idle")
     setFailure("")
     releaseKeys()
     remember(mount.querySelector("canvas"))
     if (client.current) client.current.viewOnly = true
-    const closing = action === "close" || action === "discard"
+    const closing = action === "close" || action === "discard" || action === "closePreview"
     try {
       const path = closing ? "" : action === "save" ? "/checkpoints" : "/control"
       const args = closing ? { discard: action === "discard" } : action === "save" ? { publish: true } : { action }
       const next = await nativeCall<DesktopApp>(current.current, path, { requestId: requestId(), ...args }, closing ? "DELETE" : "POST")
-      if (closing) { onClose(current.current); return }
+      if (closing) { onClose(current.current, source); return }
       if (next.owner === "human" && !visible.current) {
         const released = await nativeCall<DesktopApp>(next, "/control", { requestId: requestId(), action: "release" })
         setApp(released)
@@ -144,14 +149,20 @@ export function ApplicationView({ initial, conversation, workspace, preview, onC
       }
       error(reason)
       setStatus("disconnected")
-      if (closing && String(reason).includes("NOT_FOUND")) onClose(current.current)
+      if (closing && String(reason).includes("NOT_FOUND")) onClose(current.current, source)
+      else if (source === "preview") {
+        // The save check can reject a close after revoking the old epoch.
+        // Reclaim before attaching either the preview or Workspace.
+        previous.current = "unclaimed"
+        setSuspended(true)
+        setPreviewClose("failed")
+      }
     } finally { changing.current = false; setBusy(false) }
   }, [onClose, releaseKeys, error, remember, mount])
 
   const claiming = useRef<AbortController | undefined>(undefined)
-  const previous = useRef<"hidden" | "preview" | "workspace">("hidden")
   useEffect(() => () => {
-    previous.current = "hidden"
+    previous.current = "unclaimed"
     if (claiming.current) {
       claiming.current.abort()
       claiming.current = undefined
@@ -197,11 +208,11 @@ export function ApplicationView({ initial, conversation, workspace, preview, onC
       claiming.current?.abort()
       setSuspended(true)
       setStatus("disconnected")
-      previous.current = "hidden"
+      previous.current = "unclaimed"
     } else if (!busy) {
       const last = previous.current
       previous.current = canControl ? "workspace" : "preview"
-      if (last === "hidden" || last === "workspace" && human && !canControl) void reconnect()
+      if (last === "unclaimed" || last === "workspace" && human && !canControl) void reconnect()
     }
   }, [enabled, canControl, busy, human, reconnect])
 
@@ -356,6 +367,16 @@ export function ApplicationView({ initial, conversation, workspace, preview, onC
   const canSave = Boolean(app.file || app.projectId)
   return <>
     <div ref={park} inert aria-hidden="true" className="pointer-events-none invisible fixed top-0 -left-[1500px] h-[800px] w-[1280px]" />
+    {previewActions && createPortal(<>
+      <div className="absolute top-0 right-0 flex h-[33px] items-center max-md:h-11 pointer-coarse:h-11">
+        <Action id="preview-close" disabled={busy || suspended} onClick={() => void control("closePreview")}
+          label={label(previewClose === "pending" ? "closing" : "close")}
+          icon={previewClose === "pending" ? LoaderCircleIcon : XIcon}
+          className={cn("size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive max-md:size-11",
+            previewClose === "pending" && "motion-safe:[&_svg]:animate-spin")} />
+      </div>
+      {previewClose === "failed" && <p role="alert" className="px-2 pt-1 text-xs text-destructive">{label("closeFailed")}</p>}
+    </>, previewActions)}
     {workspace && createPortal(<section className="absolute inset-0 z-30 flex flex-col bg-background" data-native={status} data-owner={online ? app.owner : undefined}>
     <div className={cn("flex min-h-14 flex-wrap items-center gap-2 border-b px-3 py-2", compact && "gap-1 px-1")}>
       <Button variant="ghost" size="sm" disabled={busy} data-action="native-back" aria-label={label(app.projectId ? "back" : "close")} className="pointer-coarse:min-h-11" onClick={() => void control("close")}>

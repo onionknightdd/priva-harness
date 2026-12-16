@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState, type Ref } from "react"
 import { ArrowUpRightIcon, MonitorIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
+import { cn } from "@/lib/utils"
 import { connectComputer } from "@/features/workspace/computer-connection"
 import { useOpenWorkspaceTab } from "@/features/workspace/workspace-files-context"
 import { DesktopAppContext, useDesktopApp, type StreamStatus } from "./context"
@@ -9,15 +10,16 @@ import { mirrorCanvas, useOnScreen } from "./stream-surface"
 
 type Navigation = { onNavigate: (action: () => void) => void }
 
-function StreamPreview({ name, computer, status, open, canvas }: {
-  name: string; computer?: boolean; status: StreamStatus; open: () => void; canvas: Ref<HTMLCanvasElement>
+function StreamPreview({ name, computer, status, open, canvas, actions }: {
+  name: string; computer?: boolean; status: StreamStatus; open: () => void; canvas: Ref<HTMLCanvasElement>; actions?: Ref<HTMLDivElement>
 }) {
   const { t } = useTranslation()
   const Icon = computer ? MonitorIcon : ApplicationControlIcon
-  return <div data-slot={computer ? "computer-preview" : "desktop-app-preview"}>
+  return <div className="relative" data-slot={computer ? "computer-preview" : "desktop-app-preview"}>
     <button type="button" aria-label={t("applicationControl.open", { name })} onClick={open}
       className="group flex w-full flex-col gap-1.5 rounded-lg px-2 pb-1 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring">
-      <span className="flex min-h-[33px] w-full items-center gap-2.5 text-[13px] font-medium max-md:min-h-11">
+      <span className={cn("flex min-h-[33px] w-full items-center gap-2.5 text-[13px] font-medium max-md:min-h-11",
+        actions && "pr-8 max-md:pr-11 pointer-coarse:min-h-11 pointer-coarse:pr-11")}>
         <Icon className="size-[17px] shrink-0" aria-hidden />
         <span className="min-w-0 flex-1 truncate">{name}</span>
         <span className="text-xs font-normal text-muted-foreground">{t("applicationControl.watch")}</span>
@@ -30,14 +32,15 @@ function StreamPreview({ name, computer, status, open, canvas }: {
         </span>}
       </span>
     </button>
+    {actions && <div ref={actions} />}
   </div>
 }
 
 export function DesktopAppPreview({ onNavigate }: Navigation) {
   const stream = useContext(DesktopAppContext)
   if (!stream?.app) return null
-  const { app, status, show, preview } = stream
-  return <StreamPreview key={app.id} name={app.name} status={status} open={() => onNavigate(show)} canvas={preview} />
+  const { app, status, show, preview, previewActions } = stream
+  return <StreamPreview key={app.id} name={app.name} status={status} open={() => onNavigate(show)} canvas={preview} actions={previewActions} />
 }
 
 export function ComputerPreview({ onNavigate }: Navigation) {

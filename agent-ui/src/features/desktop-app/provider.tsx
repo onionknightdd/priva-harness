@@ -14,6 +14,7 @@ export function DesktopAppProvider({ children, provider, conversation, show, onC
   const [computerSurface, setComputerSurface] = useState<HTMLDivElement | null>(null)
   const [workspace, setWorkspace] = useState<HTMLDivElement | null>(null)
   const [preview, setPreview] = useState<HTMLCanvasElement | null>(null)
+  const [previewActions, setPreviewActions] = useState<HTMLDivElement | null>(null)
   const [status, setStatus] = useState<StreamStatus>("connecting")
   const app = active?.scope === scope ? active.app : undefined
   const receive = useCallback((next: DesktopApp | null) => {
@@ -39,18 +40,19 @@ export function DesktopAppProvider({ children, provider, conversation, show, onC
     receive(next)
     show()
   }, [scope, receive, show])
-  const close = useCallback((closed: DesktopApp) => {
+  const close = useCallback((closed: DesktopApp, source: "preview" | "workspace") => {
     if (current.current !== scope) return
     setActive(old => old?.app.id === closed.id ? undefined : old)
-    onClosed(closed)
+    if (source === "workspace") onClosed(closed)
   }, [scope, onClosed])
   const value = useMemo(() => ({ app, conversation, show, present, status,
-    computer: computerScope === scope, computerSurface, setComputerSurface, workspace: setWorkspace, preview: setPreview }),
+    computer: computerScope === scope, computerSurface, setComputerSurface, workspace: setWorkspace,
+    preview: setPreview, previewActions: setPreviewActions }),
     [app, conversation, show, present, status, computerScope, scope, computerSurface])
 
   return <DesktopAppContext.Provider value={value}>
     {children}
     {app && <ApplicationView key={scope + ":" + app.id} initial={app} conversation={conversation} workspace={workspace} preview={preview}
-      onStatus={setStatus} onClose={close} />}
+      previewActions={previewActions} onStatus={setStatus} onClose={close} />}
   </DesktopAppContext.Provider>
 }

@@ -96,7 +96,7 @@ function Probe() {
   const other = useSessionStream(runHarnessId === "pi" ? "claude" : "pi", "session")
   controls = { agent, actions: useChatSessionActions(), sidebar: useSidebar(), tabs: useWorkspaceTab(), files: useOptionalWorkspaceFiles(), openTab }
   return <DesktopAppContext.Provider value={{ computer: live, computerSurface: null, setComputerSurface() {},
-    status: "connected", show() {}, present() {}, preview() {}, workspace() {} }}>
+    status: "connected", show() {}, present() {}, preview() {}, previewActions() {}, workspace() {} }}>
     <output data-other={String(other)} />
     {live && <ComputerPreview onNavigate={action => action()} />}
   </DesktopAppContext.Provider>
@@ -139,6 +139,7 @@ for (const [harness, width] of [["claude", 1280], ["pi", 390]] as const) test(`$
     await act(async () => setStreamSessions(harness, { computer: "session", application: "another" }))
     assert.equal(host.querySelector("output")?.dataset.other, "false")
     const preview = host.querySelector<HTMLButtonElement>('[data-slot="computer-preview"] button')!
+    assert.equal(host.querySelectorAll('[data-slot="computer-preview"] button').length, 1)
     assert.ok(preview.querySelector("canvas"))
     assert.equal(preview.querySelectorAll("button, input").length, 0)
     assert.equal(opened(), false, "preview does not steal focus")

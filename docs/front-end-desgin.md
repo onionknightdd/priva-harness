@@ -3732,9 +3732,9 @@ o [动态串流] 设计零件          | +--------------------------+ |
                               | |     16:9 live canvas     | |
                               | +--------------------------+ |
                               +------------------------------+
-                              | Mousepad            只读  -> | -> Workspace / 应用 / 只读 -> 接管
+                              | Mousepad      只读  ->  [x] | -> [x] 安全关闭，停留在会话
                               | +--------------------------+ |
-                              | |     16:10 live canvas    | |
+                              | |     16:10 live canvas    | | -> Workspace / 应用 / 只读 -> 接管
                               | +--------------------------+ |
                               +------------------------------+
 窄桌面 / 终端 / 已打开工作区 -> 详情 -> Popover
@@ -3747,6 +3747,7 @@ o [动态串流] 设计零件          | +--------------------------+ |
 - 切换两个已展开的会话时保留卡片，避免重播入场动效。任务清单的展开状态属于当前会话。
   同目录切换时原位刷新 Git 数据，换目录时立即移除旧数据，并为分支和变更各预留一行。
 - 在 Git 分组下方按需显示[只读串流预览](../agent-ui/src/features/desktop-app/preview.tsx)，电脑在上，应用在下，各一张。常驻卡片、Popover 和手机底部 Sheet 使用相同内容。点击预览进入相应标签，只有 Workspace 可以操作电脑、接管应用、交还和保存。
+- 应用预览标题行右侧的「×」是独立的关闭按钮，支持键盘和触屏。点击直接尝试正常退出，无需接管，也不跳转到工作区。等待时禁用重复点击。若有未写回的更改或保存弹窗，保留预览并提示用户进入工作区处理。摘要不提供放弃更改的操作，电脑预览没有关闭按钮。
 - [侧栏会话](../agent-ui/src/features/sidebar/content/project-session-item.tsx)在标题前显示一个动态彩色 [ApplicationControlIcon](../agent-ui/src/features/desktop-app/application-control-icon.tsx)，保留运行状态点和任务数。任一串流存在就保留图标，减少动态效果时用静态图标。应用标签、空窗口、摘要与历史工具行用静态版本，当前技能和工具调用沿用[工具图标规则](#agent-工具图标)。
 - 可见的摘要或 Workspace 有人在看就保持连接。最后一个观看窗口离开 10 分钟后，电脑移除预览并保留系统桌面，单应用尝试安全退出。未写回文件或保存对话框阻止退出时保留恢复入口。详见[串流服务](architecture/native-application-streaming.md)。
 - 点击项目整行定位到当前工作目录，后台任务打开本会话列表，变更行打开工作区的 Git 变更列表。
@@ -4097,7 +4098,7 @@ rg -n '@base-ui/react|motion/react|motion-effects' agent-ui/src
 bash services/desktop-app-worker/tests/probe.sh
 ```
 
-第二条命令在临时卷上验证 Mousepad、Blender、FreeCAD 与编译后的 Runner。在 `agent-ui/` 内依次运行 `PRIVA_DESKTOP_PROBE_CONTAINER="$runner" node tests/features/desktop-app/stream-browser.mjs` 与 `node tests/features/creativity-3d/workbench-browser.mjs`。第一项使用模拟对话和真实串流，覆盖侧栏串流指示、减少动态效果、右上角只读预览、断流后可见时重连与隐藏时取消、Workspace 画质切换与接管、文本写回和手机底部 Sheet。测试自带 Vite，创建独立工程、提交草稿、保存原生窗口并导出文件。只能对隔离的测试 Runner 使用该脚本。镜像构建见[根目录说明](../AGENTS.md)，完整流程见[开发环境](development/debian-minikube.md#desktop-app-worker)。
+第二条命令在临时卷上验证 Mousepad、Blender、FreeCAD 与编译后的 Runner。在 `agent-ui/` 内依次运行 `PRIVA_DESKTOP_PROBE_CONTAINER="$runner" node tests/features/desktop-app/stream-browser.mjs` 与 `node tests/features/creativity-3d/workbench-browser.mjs`。第一项使用模拟对话和真实串流，覆盖侧栏串流指示、减少动态效果、右上角只读预览、键盘和手机安全关闭应用、未写回副本阻止关闭、断流后可见时重连与隐藏时取消、Workspace 画质切换与接管、文本写回和手机底部 Sheet。测试自带 Vite，创建独立工程、提交草稿、保存原生窗口并导出文件。只能对隔离的测试 Runner 使用该脚本。镜像构建见[根目录说明](../AGENTS.md)，完整流程见[开发环境](development/debian-minikube.md#desktop-app-worker)。
 
 ```text
 Disposable volume -> worker smoke -> actual Runner + stdio MCP -> Chrome
