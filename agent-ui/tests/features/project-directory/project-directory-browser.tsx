@@ -221,6 +221,16 @@ async function runChecks() {
       check("adding background work keeps the Git controls mounted",
         card.textContent?.includes(t("agentMessage.details.tasks")) === true && changes.isConnected)
       if (initiallyOpen) {
+        const left = header.getBoundingClientRect().left
+        const right = card.closest("aside")!.getBoundingClientRect().left
+        const message = host.querySelector('[data-slot="message-scroller-item"] .max-w-3xl')!
+        const follow = host.querySelector('[data-slot="message-scroller-button"]')!.closest(".max-w-3xl")!
+        const composer = draft().closest('[data-slot="input-group"]')!
+        check("messages, follow control and composer have equal gaps to the sidebar and inline details",
+          [message, follow, composer].every((element) => {
+            const bounds = element.getBoundingClientRect()
+            return bounds.left > left && Math.abs((bounds.left - left) - (right - bounds.right)) < 1
+          }))
         const toggle = () => act(async () => { details.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })) })
         await toggle()
         check("the closing card becomes inert immediately, or unmounts with reduced motion",

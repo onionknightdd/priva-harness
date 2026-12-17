@@ -174,7 +174,7 @@ export function AgentChatHeader() {
     const measure = () => {
       const narrow = header.clientWidth < 260
       setCompact(narrow)
-      // 4rem rail + 48rem conversation + 2rem gap + 17.5rem card + 1rem inset.
+      // Two 3rem gutters + 48rem conversation + 17.5rem card + 1rem inset.
       const width = header.closest("header")?.clientWidth ?? header.clientWidth
       const fits = width >= 72.5 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
       setLayout(isMobile || narrow ? "sheet" : !workspaceDocked && fits ? "inline" : "popover")

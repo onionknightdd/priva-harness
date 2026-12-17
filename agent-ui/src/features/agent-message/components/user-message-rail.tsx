@@ -98,10 +98,12 @@ export function UserMessageRail({
 
   if (!show) return null
 
+  // Below 74.5rem (72.25rem inside pl-4/pr-5), the inline card leaves less
+  // than 4rem per gutter. Keep the rail's hit area clear of the message text.
   return (
     <div
       data-slot="user-message-rail"
-      className="absolute inset-y-0 left-2 z-20 hidden w-12 @min-[864px]/agent-message:block"
+      className="absolute inset-y-0 left-2 z-20 hidden w-12 @min-[864px]/agent-message:block group-data-[details-inline]/session:@max-[72.25rem]/agent-message:w-8"
       style={{
         "--user-message-rail-top": `${AGENT_CHAT_HEADER_HEIGHT}px`,
         "--user-message-rail-bottom": `${USER_MESSAGE_RAIL_BOTTOM_CLEARANCE}px`,
@@ -119,9 +121,9 @@ export function UserMessageRail({
         highlightActive
         itemSize={itemSize}
         renderPreview={renderPreview}
-        className="z-30 h-full min-h-0 w-12"
-        railClassName="box-border min-h-0 max-h-full pt-(--user-message-rail-top) pb-(--user-message-rail-bottom)"
-        previewContainerClassName="top-(--user-message-rail-top) bottom-(--user-message-rail-bottom) left-12 right-auto w-72"
+        className="z-30 h-full min-h-0"
+        railClassName="box-border min-h-0 max-h-full w-full pt-(--user-message-rail-top) pb-(--user-message-rail-bottom) [&>button]:w-full"
+        previewContainerClassName="top-(--user-message-rail-top) bottom-(--user-message-rail-bottom) left-full right-auto w-72"
         previewClassName="w-72 max-w-none"
       />
     </div>

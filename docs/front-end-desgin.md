@@ -3712,11 +3712,14 @@ Diff -> inline or split rows -> measured chunks -> visible chunks + overscan
 顶栏和手机「更多」菜单使用 Lucide `LayoutList` 图标。空白页和未发送的草稿都隐藏入口。首次发送后立即可用。
 仅在工作区关闭且聊天可用宽度达到 72.5rem 时，右上角自动展开 17.5rem 宽的卡片。
 草稿和绑定后的会话共用 `conversationKey`，收到 ID 时保留当前开合状态和已加载的 Git 摘要。
-按会话记住本次页面内的收起偏好。正文、跟随按钮和输入框保持同一中心线。
+按会话记住本次页面内的收起偏好。常驻卡片展开时，消息列在侧栏右边缘与卡片左边缘之间居中。
+正文、跟随按钮和输入框共用中线。系统滚动条占宽时，正文滚动容器两边预留相同空间。
 
 ```text
 空白页 -> 首次发送 +-> 宽屏聊天 -> 自动展开 --+
                    +-> 窄屏手机 -> 手动打开 --+-> 收到会话 ID -> 保留开合状态
+
+[侧栏] <-- A --> [正文 / 跟随按钮 / 输入框] <-- A --> [常驻摘要]
 
 [会话标题] [更多]              [详情] [聊天 | 终端] [工作区]
                               +------------------------------+
@@ -3765,7 +3768,7 @@ o [动态串流] 设计零件          | +--------------------------+ |
 - 从仓库根目录运行以下回归测试。开发服务器的
   `/tests/features/project-directory/project-directory-browser.html?zh` 中点击
   **Run project directory checks**，分别在宽屏、窄屏和减少动态效果下验证首次发送、会话绑定、
-  快速开合、会话切换、品牌图标、后台任务插入、项目目录、分支、文件数和增删行数。
+  消息列两侧等距、快速开合、会话切换、品牌图标、后台任务插入、项目目录、分支、文件数和增删行数。
 
 ```sh
 ./services/agent-runner/ts/node_modules/.bin/tsx --tsconfig agent-ui/tsconfig.app.json --test agent-ui/tests/features/git/*.test.ts agent-ui/tests/features/git/*.test.tsx agent-ui/tests/features/file-browser/*.test.ts agent-ui/tests/features/file-browser/*.test.tsx agent-ui/tests/features/agent-message/session-git-indicator.test.tsx agent-ui/tests/features/agent-message/session-view-context.test.tsx agent-ui/tests/features/agent-message/session-view.test.ts agent-ui/tests/features/agent-message/task-plan.test.ts agent-ui/tests/features/workspace/*.test.tsx
