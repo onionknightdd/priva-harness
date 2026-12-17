@@ -1,6 +1,5 @@
 import * as React from "react"
 import {
-  BotMessageSquareIcon,
   CheckIcon,
   CopyIcon,
   ChevronDownIcon,
@@ -298,13 +297,6 @@ export function FilePreviewToolbar({
             </Tabs>
           ))}
           <FileAssistToggle />
-          {activeFile.renderKind === "pdf" && (
-            <TooltipHint content={t("filePreview.editUnavailable")}>
-              <Button variant="ghost" size="icon-sm" disabled aria-label={t("filePreview.edit")}>
-                <BotMessageSquareIcon />
-              </Button>
-            </TooltipHint>
-          )}
           {!narrow && canCopy && <TooltipHint content={copyLabel}>
             <Button variant="ghost" size="icon-sm" aria-label={copyLabel} onClick={handleCopy}>{copyIcon}</Button>
           </TooltipHint>}

@@ -1816,8 +1816,8 @@ Agent UI 文件浏览器与 Agent Workspace 文件浏览器共用此实现。
 使用 BeUI 内置横向滚动、选中项定位与键盘操作；文件 Tab 和内容面板通过独立实例 ID
 关联 `aria-controls` / `aria-labelledby`。正文切换不重播入场动效，指针操作保留下划线滑动。
 “批注”（英文 `Annotate`）沿用内部 `edit` 模式；HTML、DOCX 和 PPTX 均使用元素选取与批量提问。
-工具栏只在有多个可用模式时显示模式切换。源码和表格的批注按钮使用 Lucide
-`BotMessageSquare`，PDF 的批注入口保持禁用并提示不可用原因。
+工具栏只在有多个可用模式时显示模式切换。源码、表格和 PDF 的批注按钮使用 Lucide
+`BotMessageSquare`，在当前视图中打开批注底栏。
 
 ```text
 FileBrowserPage (full / compact)
@@ -1828,7 +1828,7 @@ FileBrowserPage (full / compact)
              office: edit and save a workspace DOCX / XLSX / PPTX
              edit enabled: loaded HTML / DOCX / PPTX
              edit renderer: HTML finder picker / Office element picker
-             PDF: disabled
+        +-- FileAssistToggle: source / spreadsheet / PDF
 ```
 
 模式使用 BeUI `segment` 样式，列表高 28px，标签高 24px，水平内边距各 6px，文字使用 11px 正常字重、16px 行高。
@@ -1893,7 +1893,28 @@ Find -> [query  1 / 3] [Previous] [Next] [x] -> restore controls
 默认按宽度阅读，纸张宽度上限约 960px。缩放菜单提供整页和固定比例。
 输入页码后按 Enter 跳转。阅读区内的 Ctrl / Cmd + F 原位打开查找，Enter 和
 Shift + Enter 在匹配项之间移动。更多阅读工具保留缩略图、目录、旋转、页面排列、
-滚动方向、拖动和框选放大。批注保持禁用，文本选择仍保留 PDF 页号、字形范围和矩形。
+滚动方向、拖动和框选放大。文件浏览器允许对可提取的 PDF 文字添加 Agent 批注。
+Skill 预览只保留阅读和复制。批注不会修改 PDF。
+
+```text
+Wide    [File tabs] [Page / Zoom / Find / Tools] [Bot] [Download]
+Narrow  [File tabs]                              [Bot] [...]
+        [Page / Zoom / Find / Tools]
+
+PDF text -> [Copy | Annotate] -> [Comment... ^] -> #1 ... #n
+    [Bot] -> select text ---------^                 |
+             [Locate | Hide | List | Clear | Add to chat | x]
+                                             |
+                              Composer draft -> manual send
+Message reference -> check revision -> restore glyphs -> verify text -> reveal
+```
+
+支持跨页选文。触屏可双击选词或从文字上横向拖选，纵向滑动继续翻阅。
+选取完成后再从 EmbedPDF 读取文字，遵守文档复制权限。每行矩形只在当前预览中保留，
+跟随滚动、缩放、旋转和页面排列更新。PDF 的 `file_annotation` JSON 使用 `kind: "pdf"`，
+保存文件路径、可用的文件版本、选区 ID、编号、完整原文及 `start` / `end`。
+端点的 `page_num` 从 1 开始，`glyph_index` 从 0 开始并包含结束字形。
+点击聊天引用时核对版本和原文，恢复选区并定位到起始页。文件已变更时提示重新选取。
 
 多页文档在左侧使用 BeUI Preview Rail。短文档每页一格，长文档按可用高度抽样，
 保留首尾和当前页。点击刻度打开对应页的缩略图，选中缩略图才跳页并收起浮层。
@@ -2289,10 +2310,10 @@ Workspace / Apps                              Apps / phone
 
 ### 文件选区操作
 
-视频预览、文本源码、HTML、DOCX、PPTX、XLSX 和 CSV 共用
+视频预览、文本源码、PDF、HTML、DOCX、PPTX、XLSX 和 CSV 共用
 [`AnnotationBar` 和 `AnnotationPin`](../agent-ui/src/features/annotations/annotation-bar.tsx)。
 每个文件或工程有独立的临时批次。HTML 和 Office 文档使用「批注」Tab，
-视频、源码和表格从预览工具栏的批注按钮进入。源码和表格也可以先选中内容，再点「添加批注」。
+视频、源码、PDF 和表格从预览工具栏的批注按钮进入。源码、PDF 和表格也可以先选中内容，再点「添加批注」。
 带元素批注 Tab 的文件和 CSV 不提供源码批注。表格初始 A1 不触发批注。
 
 ```text
@@ -2325,7 +2346,8 @@ XLSX / CSV 锚定最后选择的单元格或行列目标，支持反向拖选。
 极窄时可点列表内的目标名称定位。宽屏底栏支持从左侧手柄在预览内拖动。
 底栏避开工作表标签和窄屏视频面板入口。画布在悬停和键盘聚焦时保持透明。
 「添加到聊天」按编号一次插入所有已确认项，保留已有草稿，支持整批撤销、重做。
-插入失败保留已确认项。退出批注、切换文件或工程、隐藏或卸载预览清除临时批次，
+从独立文件浏览器返回聊天时，等待输入框挂载后再整批插入。已有输入框拒绝插入时保留已确认项。
+退出批注、切换文件或工程、隐藏或卸载预览清除临时批次，
 已经加入输入框的内容保留。文件批次由 `FileAssistProvider` 管理，
 视频的时间点和画面坐标由 `MotionAnnotations` 管理。
 
@@ -3933,7 +3955,7 @@ App TooltipProvider -> 首次悬浮 1s -> 连续切换 0ms
 | ToolResult / FileRead / FileDiff / CodeBlock | [components/agents](../agent-ui/src/components/agents) | 本地领域封装 + Shiki + Motion/CSS；工具背景、状态图标、代码和 Diff 配色。CodeBlock 类型标题栏上下内边距各为 `4rem / 9`（约 7.11px），比原值减少 1/3 |
 | Plan / Workflow | [elements/agent-plan](../agent-ui/src/components/elements/agent-plan.tsx)、[workflow-overview](../agent-ui/src/features/agent-message/components/workflow-overview.tsx)、[workflow-pipeline](../agent-ui/src/features/agent-message/components/workflow-pipeline.tsx) | 本地步骤/进度，组合 Card、Badge、Button 和 Disclosure |
 | Image / Lightbox | [image-renderer](../agent-ui/src/features/files/preview/renderers/image-renderer.tsx)、[interior/lightbox](../agent-ui/src/components/interior/lightbox.tsx) | 图片预览；Lightbox 为本地 Motion 手势/缩放和覆盖层实现 |
-| PDF | [pdf-renderer](../agent-ui/src/features/files/preview/renderers/pdf-renderer.tsx)，EmbedPDF | 应用内阅读工具栏、查找、Preview Rail 和虚拟缩略图，EmbedPDF 负责文档渲染、文字选择与目录 |
+| PDF | [pdf-renderer](../agent-ui/src/features/files/preview/renderers/pdf-renderer.tsx)、[pdf-selection-actions](../agent-ui/src/features/files/preview/renderers/pdf-selection-actions.tsx)，EmbedPDF | 阅读工具栏、查找、Preview Rail、虚拟缩略图、跨页文字批注和聊天引用定位 |
 | DOCX / PPTX | [document-renderer](../agent-ui/src/features/files/preview/renderers/document-renderer.tsx)、[presentation-renderer](../agent-ui/src/features/files/preview/renderers/presentation-renderer.tsx) | @silurus/ooxml 渲染文档内容，应用外框使用项目 token |
 | 预览批注 | [AnnotationBar、AnnotationPin](../agent-ui/src/features/annotations/annotation-bar.tsx)、[SelectionActionsPopover](../agent-ui/src/components/primitives/selection-actions-popover.tsx) | 视频、文本、HTML、Office 和 CSV 共用评论胶囊、编号、列表和底栏 |
 | HTML 元素批注 | [html-assist](../agent-ui/src/features/files/html-assist/)，原生 DOM + `@medv/finder@4.0.2` | iframe 内拾取元素，父页面显示选框和批注 |
@@ -5137,6 +5159,8 @@ PDF 阅读器回归使用本地 Vite 的 `/tests/features/files/preview/pdf-brow
 虚拟缩略图、取消与跳页、查找及跨宽度保持命中。940 × 640px 下应有 62 个刻度，
 列表滚至末尾时完整显示 4 行。底部列表从首页开始，320px 宽显示 3 张完整缩略图，
 390px 宽显示 4 张。检查结果显示 `Done` 即通过。
+批注回归涵盖 IME、标记显隐、缩放与旋转、窄栏跨页选文、编号定位、保留草稿、
+输入框挂载后批量插入和手动发送后的消息回跳。触屏另检查横向拖选、双击选词和纵向滚动。
 PDF 引擎首次加载需要能访问 jsDelivr 上的 PDFium WASM。
 
 Skill PDF 预览回归：打开 `/tests/features/resources/skill-pdf-browser.html`，点击

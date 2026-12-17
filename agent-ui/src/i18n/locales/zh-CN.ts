@@ -769,6 +769,7 @@ export const zhCN = {
   },
   filePreview: {
     pdf: {
+      selectionFailed: "无法读取这段 PDF 文字，请重新选择。",
       toolbar: "PDF 阅读工具", page: "页码", previous: "上一页", next: "下一页",
       zoom: "缩放比例", in: "放大", out: "缩小", width: "适合宽度", fit: "适合整页",
       search: "在 PDF 中查找", previousMatch: "上一个匹配项", nextMatch: "下一个匹配项",
@@ -827,7 +828,6 @@ export const zhCN = {
     selectionMenuLabel: "文件选区操作",
     sourceLabel: "{{fileName}} 源码",
     htmlFrameTitle: "{{fileName}} HTML 预览",
-    editUnavailable: "此文件暂不支持批注",
     closeFile: "关闭 {{fileName}}",
     closeAll: "关闭全部",
     copy: "复制内容",

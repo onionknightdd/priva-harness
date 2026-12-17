@@ -108,6 +108,8 @@ export default function SelectionActions({ actions, label, instant = false, open
             : event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : null
         if (next !== null) {
           event.preventDefault()
+          // A document-level PDF shortcut would also navigate the page.
+          event.stopPropagation()
           buttons[next]?.focus()
         }
       }}

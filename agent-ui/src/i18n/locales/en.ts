@@ -773,6 +773,7 @@ export const en = {
   },
   filePreview: {
     pdf: {
+      selectionFailed: "Unable to read this PDF selection. Select the text again.",
       toolbar: "PDF reading tools", page: "Page number", previous: "Previous page", next: "Next page",
       zoom: "Zoom level", in: "Zoom in", out: "Zoom out", width: "Fit width", fit: "Fit page",
       search: "Find in PDF", previousMatch: "Previous match", nextMatch: "Next match",
@@ -832,7 +833,6 @@ export const en = {
     selectionMenuLabel: "File selection actions",
     sourceLabel: "{{fileName}} source",
     htmlFrameTitle: "{{fileName}} HTML preview",
-    editUnavailable: "Annotations are unavailable for this file",
     closeFile: "Close {{fileName}}",
     closeAll: "Close all",
     copy: "Copy content",

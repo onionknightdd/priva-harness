@@ -1,5 +1,6 @@
 import {
-  CommandsPlugin, ScrollPlugin, SearchPlugin, ThumbnailPlugin, UIPlugin, ZoomMode, ZoomPlugin,
+  CommandsPlugin, InteractionManagerPlugin, ScrollPlugin, SearchPlugin, SelectionPlugin, ThumbnailPlugin,
+  UIPlugin, ViewportPlugin, ZoomMode, ZoomPlugin,
   type PDFViewerConfig, type PluginRegistry, type ThemePreference, type UISchema,
 } from "@embedpdf/react-pdf-viewer"
 
@@ -22,8 +23,8 @@ const PDF_DISABLED_CATEGORIES = [
   "document-fullscreen",
 ]
 
-// The app owns navigation and search. The document outline and permission-aware
-// copy action stay inside the viewer.
+// Read-only Skill previews keep the built-in copy menu. File previews use
+// the shared actions once the selection plugin has authorized text extraction.
 const PDF_UI: UISchema = {
   id: "file-preview",
   version: "1.0.0",
@@ -52,12 +53,12 @@ const PDF_COLORS = {
   border: { default: "var(--border)", subtle: "var(--border)" },
 }
 
-export function pdfConfig(source: string, preference: ThemePreference, locale: string): PDFViewerConfig {
+export function pdfConfig(source: string, preference: ThemePreference, locale: string, fileActions: boolean): PDFViewerConfig {
   return {
     src: source,
     worker: true,
     tabBar: "never",
-    ui: { schema: PDF_UI },
+    ui: { schema: fileActions ? { ...PDF_UI, selectionMenus: {} } : PDF_UI },
     i18n: { defaultLocale: locale },
     zoom: { defaultZoomLevel: ZoomMode.FitWidth },
     viewport: { viewportGap: 12 },
@@ -88,8 +89,14 @@ export function getPdfReader(registry: PluginRegistry, documentId: string) {
   const thumbnails = registry.getPlugin<ThumbnailPlugin>(ThumbnailPlugin.id)?.provides()
   const commands = registry.getPlugin<CommandsPlugin>(CommandsPlugin.id)?.provides()
   const ui = registry.getPlugin<UIPlugin>(UIPlugin.id)?.provides()
-  if (!scroll || !zoom || !search || !thumbnails || !commands || !ui) throw new Error("PDF reader plugins unavailable")
+  const selection = registry.getPlugin<SelectionPlugin>(SelectionPlugin.id)?.provides()
+  const viewport = registry.getPlugin<ViewportPlugin>(ViewportPlugin.id)?.provides()
+  const interaction = registry.getPlugin<InteractionManagerPlugin>(InteractionManagerPlugin.id)?.provides()
+  if (!scroll || !zoom || !search || !thumbnails || !commands || !ui || !selection || !viewport || !interaction) throw new Error("PDF reader plugins unavailable")
   return {
+    interaction: interaction.forDocument(documentId),
+    enablePanSelection: () => selection.enableForMode("panMode", { enableSelection: true, showSelectionRects: true }, documentId),
+    selection: selection.forDocument(documentId), viewport: viewport.forDocument(documentId), gap: viewport.getViewportGap(),
     scroll: scroll.forDocument(documentId), zoom: zoom.forDocument(documentId),
     search: search.forDocument(documentId), commands: commands.forDocument(documentId),
     thumbnails: thumbnails.forDocument(documentId),

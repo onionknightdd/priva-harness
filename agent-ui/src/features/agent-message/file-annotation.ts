@@ -1,6 +1,17 @@
 import { fileNameFromPath } from "@/lib/file-path"
 import { HTML_TARGET_LIMITS, type HtmlElementTarget } from "@/features/files/html-assist/html-assist.types"
 import type { OfficeElementBox, OfficeElementLocator, OfficeElementType } from "@/features/files/office-assist/office-assist.types"
+import type { PdfSelectionPayload } from "@/features/files/selection"
+
+export type PdfFileAnnotation = {
+  kind: "pdf"
+  filePath: string
+  fileRevision?: string
+  selectionId: string
+  index: number
+  selectedText: string
+  glyphRange: PdfSelectionPayload["glyphRange"]
+}
 
 export type OfficeFileAnnotation = {
   kind: "document" | "presentation"
@@ -80,13 +91,12 @@ export type ModelFileAnnotation = {
   screenshotPath?: string
 }
 
-export type SpatialFileAnnotation = ElementFileAnnotation | ModelFileAnnotation
+export type SpatialFileAnnotation = ElementFileAnnotation | ModelFileAnnotation | PdfFileAnnotation
 
 export type FileAnnotation =
   | { kind: "text"; filePath: string; lineNum: string; selectedText: string }
   | { kind: "spreadsheet"; filePath: string; sheet: string; cell: string }
-  | ElementFileAnnotation
-  | ModelFileAnnotation
+  | SpatialFileAnnotation
 
 export type FileAnnotationInput = { annotation: FileAnnotation; question: string }
 
@@ -99,7 +109,7 @@ export function isElementFileAnnotation(annotation: FileAnnotation): annotation 
 }
 
 export function isSpatialFileAnnotation(annotation: FileAnnotation): annotation is SpatialFileAnnotation {
-  return annotation.kind === "model" || isElementFileAnnotation(annotation)
+  return annotation.kind === "pdf" || annotation.kind === "model" || isElementFileAnnotation(annotation)
 }
 
 function encodeField(value: string) {
@@ -110,8 +120,22 @@ function decodeField(value: string) {
   return value.replace(/\\([\\rn])/g, (_, character: string) => character === "r" ? "\r" : character === "n" ? "\n" : "\\")
 }
 
-export function formatFileAnnotation(annotation: FileAnnotation) {
-  const fields = annotation.kind === "model" ? JSON.stringify(formatModelAnnotation(annotation), null, 2) : annotation.kind === "html" ? JSON.stringify(formatHtmlAnnotation(annotation), null, 2) : isOfficeFileAnnotation(annotation) ? JSON.stringify({
+function formatPdfAnnotation(annotation: PdfFileAnnotation) {
+  const point = ({ pageIndex, glyphIndex }: PdfFileAnnotation["glyphRange"]["start"]) => ({
+    page_num: pageIndex + 1, glyph_index: glyphIndex,
+  })
+  return {
+    kind: "pdf", file_path: annotation.filePath, file_revision: annotation.fileRevision,
+    selection_id: annotation.selectionId, index: annotation.index, selected_text: annotation.selectedText,
+    start: point(annotation.glyphRange.start), end: point(annotation.glyphRange.end),
+  }
+}
+
+function formatSpatialAnnotation(annotation: SpatialFileAnnotation) {
+  if (annotation.kind === "pdf") return formatPdfAnnotation(annotation)
+  if (annotation.kind === "model") return formatModelAnnotation(annotation)
+  if (annotation.kind === "html") return formatHtmlAnnotation(annotation)
+  return {
     kind: annotation.kind,
     file_path: annotation.filePath,
     file_revision: annotation.fileRevision,
@@ -127,9 +151,15 @@ export function formatFileAnnotation(annotation: FileAnnotation) {
     locator: Object.fromEntries(Object.entries(annotation.locator).map(([key, value]) => [
       key.replace(/[A-Z]/g, (character) => `_${character.toLowerCase()}`), value,
     ])),
-  }, null, 2) : `file_path: ${encodeField(annotation.filePath)}\n` + (annotation.kind === "text"
-    ? `line_num: ${encodeField(annotation.lineNum)}\nselected_text: ${annotation.selectedText}`
-    : `sheet: ${encodeField(annotation.sheet)}\ncell: ${encodeField(annotation.cell)}`)
+  }
+}
+
+export function formatFileAnnotation(annotation: FileAnnotation) {
+  const fields = isSpatialFileAnnotation(annotation)
+    ? JSON.stringify(formatSpatialAnnotation(annotation), null, 2)
+    : `file_path: ${encodeField(annotation.filePath)}\n` + (annotation.kind === "text"
+      ? `line_num: ${encodeField(annotation.lineNum)}\nselected_text: ${annotation.selectedText}`
+      : `sheet: ${encodeField(annotation.sheet)}\ncell: ${encodeField(annotation.cell)}`)
   // Source selections can contain fenced code examples themselves.
   let longestFence = 0
   for (const match of fields.matchAll(/`+/g)) longestFence = Math.max(longestFence, match[0].length)
@@ -140,7 +170,7 @@ export function formatFileAnnotation(annotation: FileAnnotation) {
 export function parseFileAnnotationBlock(block: string): FileAnnotation | null {
   const match = /^(`{3,})file_annotation\r?\n([\s\S]*?)\r?\n\1(?:\r?\n)?$/.exec(block)
   if (!match || new RegExp(`^${match[1]}[\\t ]*$`, "m").test(match[2])) return null
-  if (match[2].startsWith("{")) return parseElementAnnotation(match[2])
+  if (match[2].startsWith("{")) return parseSpatialAnnotation(match[2])
   const text = /^file_path: ([^\r\n]+)\r?\nline_num: ([^\r\n]+)\r?\nselected_text: ([\s\S]+)$/.exec(match[2])
   if (text) {
     const filePath = decodeField(text[1])
@@ -157,7 +187,12 @@ export function parseFileAnnotationBlock(block: string): FileAnnotation | null {
   return filePath.trim() && sheet.trim() && cell.trim() ? { kind: "spreadsheet", filePath, sheet, cell } : null
 }
 
+export function pdfPageLabel({ start, end }: PdfFileAnnotation["glyphRange"]) {
+  return start.pageIndex === end.pageIndex ? String(start.pageIndex + 1) : `${start.pageIndex + 1}–${end.pageIndex + 1}`
+}
+
 export function fileAnnotationLabel(annotation: FileAnnotation) {
+  if (annotation.kind === "pdf") return `${fileNameFromPath(annotation.filePath)} p.${pdfPageLabel(annotation.glyphRange)} · #${annotation.index}`
   if (annotation.kind === "model") return `${fileNameFromPath(annotation.filePath)} · 3D #${annotation.index}`
   if (annotation.kind === "html") return `${fileNameFromPath(annotation.filePath)} · #${annotation.index} <${annotation.locator.tagName}>`
   if (isOfficeFileAnnotation(annotation)) {
@@ -175,11 +210,34 @@ function nonemptyString(value: unknown): value is string {
   return typeof value === "string" && Boolean(value.trim())
 }
 
-function parseElementAnnotation(text: string): SpatialFileAnnotation | null {
+function parseSpatialAnnotation(text: string): SpatialFileAnnotation | null {
   let value: unknown
   try { value = JSON.parse(text) } catch { return null }
   if (!isRecord(value)) return null
-  return value.kind === "model" ? parseModelAnnotation(value) : value.kind === "html" ? parseHtmlAnnotation(value) : parseOfficeAnnotation(value)
+  if (value.kind === "pdf") return parsePdfAnnotation(value)
+  if (value.kind === "model") return parseModelAnnotation(value)
+  if (value.kind === "html") return parseHtmlAnnotation(value)
+  return parseOfficeAnnotation(value)
+}
+
+function parsePdfAnnotation(value: Record<string, unknown>): PdfFileAnnotation | null {
+  if (!allowedKeys(value, ["kind", "file_path", "selection_id", "index", "selected_text", "start", "end"], ["file_revision"])
+    || !boundedString(value.file_path, 4096) || !boundedString(value.selection_id, 256)
+    || (value.file_revision !== undefined && (typeof value.file_revision !== "string" || !/^[a-f\d]{64}$/i.test(value.file_revision)))
+    || !Number.isSafeInteger(value.index) || Number(value.index) < 1 || !nonemptyString(value.selected_text)) return null
+  const readPoint = (point: unknown) => {
+    if (!isRecord(point) || !hasExactKeys(point, ["page_num", "glyph_index"])
+      || !Number.isSafeInteger(point.page_num) || Number(point.page_num) < 1
+      || !Number.isSafeInteger(point.glyph_index) || Number(point.glyph_index) < 0) return null
+    return { pageIndex: Number(point.page_num) - 1, glyphIndex: Number(point.glyph_index) }
+  }
+  const start = readPoint(value.start), end = readPoint(value.end)
+  if (!start || !end || start.pageIndex > end.pageIndex ||
+    (start.pageIndex === end.pageIndex && start.glyphIndex > end.glyphIndex)) return null
+  return {
+    kind: "pdf", filePath: value.file_path, fileRevision: value.file_revision, selectionId: value.selection_id,
+    index: Number(value.index), selectedText: value.selected_text, glyphRange: { start, end },
+  }
 }
 
 function parseOfficeAnnotation(value: Record<string, unknown>): OfficeFileAnnotation | null {

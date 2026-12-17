@@ -4,7 +4,6 @@ import {
   I18nPlugin,
   PDFViewer,
   ScrollPlugin,
-  SelectionPlugin,
   ZoomMode,
   type PDFViewerRef,
   type PluginRegistry,
@@ -12,11 +11,13 @@ import {
 import { useTheme } from "next-themes"
 import { useTranslation } from "react-i18next"
 
-import { usePreviewSelectionReporter } from "@/features/files/selection"
+import { useFileAssist } from "@/features/files/element-assist/file-assist-provider"
+import { usePreviewSelectionReporter, type PdfSelectionPayload } from "@/features/files/selection"
 import { cn } from "@/lib/utils"
 
 import { getPdfReader, pdfConfig, type PdfReader } from "./pdf-reader"
 import { PdfPageRail } from "./pdf-page-rail"
+import { PdfSelectionActions } from "./pdf-selection-actions"
 import { PdfToolbar } from "./pdf-toolbar"
 
 export function PdfRenderer({
@@ -39,13 +40,13 @@ export function PdfRenderer({
   const [thumbnailPage, setThumbnailPage] = React.useState<number | null>(null)
   const [searchQuery, setSearchQuery] = React.useState<string | null>(null)
   const searchInput = React.useRef<HTMLInputElement>(null)
-  const selectionRevisionRef = React.useRef(0)
+  const fileActions = useFileAssist() !== null
   const { clearSelection, reportSelection } =
     usePreviewSelectionReporter(fileId)
 
   const config = React.useMemo(
-    () => pdfConfig(source, preference, locale),
-    [preference, locale, source]
+    () => pdfConfig(source, preference, locale, fileActions),
+    [preference, locale, source, fileActions]
   )
 
   React.useEffect(() => {
@@ -70,90 +71,49 @@ export function PdfRenderer({
   }, [reader])
 
   React.useEffect(() => {
-    if (!registry) return
-    const plugin = registry.getPlugin<SelectionPlugin>(
-      SelectionPlugin.id
-    )
-    const capability = plugin?.provides()
-
-    if (!capability) {
-      return
-    }
-
-    const unsubscribe = capability.onSelectionChange((event) => {
-      const revision = ++selectionRevisionRef.current
-
-      if (!event.selection) {
+    if (!reader) return
+    const { selection } = reader
+    let revision = 0
+    let frame = 0
+    const update = () => {
+      const current = ++revision
+      cancelAnimationFrame(frame)
+      const { selection: range, selecting } = selection.getState()
+      // Read the worker once on release, not on every glyph crossed while dragging.
+      if (!range || selecting) {
         clearSelection()
         return
       }
-
-      const scope = capability.forDocument(event.documentId)
-      const formattedSelection = scope.getFormattedSelection()
-      const boxes = formattedSelection.flatMap((pageSelection) =>
-        pageSelection.segmentRects.map((rect) => ({
-          surfaceIndex: pageSelection.pageIndex,
-          x: rect.origin.x,
-          y: rect.origin.y,
-          width: rect.size.width,
-          height: rect.size.height,
-        }))
-      )
-      const pageIndexes = [
-        ...new Set(
-          formattedSelection.map((selection) => selection.pageIndex)
-        ),
-      ]
-      const glyphRange = {
-        start: {
-          pageIndex: event.selection.start.page,
-          glyphIndex: event.selection.start.index,
-        },
-        end: {
-          pageIndex: event.selection.end.page,
-          glyphIndex: event.selection.end.index,
-        },
-      }
-
-      void scope
-        .getSelectedText()
-        .toPromise()
-        .then((pageText) => {
-          if (revision !== selectionRevisionRef.current) {
-            return
-          }
-
-          reportSelection({
-            kind: "pdf",
-            confidence: "exact",
-            coordinateSpace: "pdf-page-points",
-            text: pageText.join("\n"),
-            boxes,
-            pageIndexes,
-            glyphRange,
-          })
-        })
-        .catch(() => {
-          if (revision !== selectionRevisionRef.current) {
-            return
-          }
-
-          reportSelection({
-            kind: "pdf",
-            confidence: "exact",
-            coordinateSpace: "pdf-page-points",
-            boxes,
-            pageIndexes,
-            glyphRange,
-          })
-        })
-    })
+      frame = requestAnimationFrame(() => {
+        const pages = selection.getFormattedSelection()
+        const payload: PdfSelectionPayload = {
+          kind: "pdf", confidence: "exact", coordinateSpace: "pdf-page-points",
+          pageIndexes: pages.map(page => page.pageIndex),
+          boxes: pages.flatMap(page => page.segmentRects.map(({ origin, size }) => ({
+            surfaceIndex: page.pageIndex, ...origin, ...size,
+          }))),
+          glyphRange: {
+            start: { pageIndex: range.start.page, glyphIndex: range.start.index },
+            end: { pageIndex: range.end.page, glyphIndex: range.end.index },
+          },
+        }
+        selection.getSelectedText().wait(
+          text => { if (current === revision) reportSelection({ ...payload, text: text.join("\n") }) },
+          // PDFs can allow selection while denying text extraction.
+          () => { if (current === revision) reportSelection(payload) },
+        )
+      })
+    }
+    const change = selection.onSelectionChange(update)
+    const end = selection.onEndSelection(update)
     return () => {
-      selectionRevisionRef.current += 1
-      unsubscribe()
+      revision++
+      cancelAnimationFrame(frame)
+      change()
+      end()
       clearSelection()
     }
-  }, [registry, clearSelection, reportSelection])
+  }, [reader, clearSelection, reportSelection])
 
   const toolbar = reader && (
     <PdfToolbar reader={reader} embedded={Boolean(toolbarTarget)}
@@ -178,12 +138,10 @@ export function PdfRenderer({
       )}
       <div className="relative isolate min-h-0 flex-1 bg-(--pdf-canvas) px-2">
         {reader && <PdfPageRail reader={reader} target={thumbnailPage} onTargetChange={setThumbnailPage} />}
-        <PDFViewer
-          ref={viewerRef}
-          config={config}
-          onReady={setRegistry}
-          className={cn("mx-auto h-full w-full", fitWidth && "max-w-[984px]")}
-        />
+        <div className={cn("relative mx-auto h-full w-full", fitWidth && "max-w-[984px]")}>
+          <PDFViewer ref={viewerRef} config={config} onReady={setRegistry} className="h-full w-full" />
+          {reader && fileActions && <PdfSelectionActions reader={reader} fileId={fileId} />}
+        </div>
       </div>
     </div>
   )

@@ -163,3 +163,34 @@ test("malformed or oversized HTML annotation metadata remains plain text", () =>
     assert.deepEqual(parseMessageSelections(block), [{ type: "text", text: block }])
   }
 })
+
+test("PDF references preserve page and glyph boundaries, text and comments without per-line geometry", () => {
+  const pdf: FileAnnotation = {
+    kind: "pdf", filePath: "/workspace/报告.pdf", fileRevision: "c".repeat(64), selectionId: "range-2", index: 2,
+    selectedText: "  原文 \n```example```\n下一页  ",
+    glyphRange: { start: { pageIndex: 0, glyphIndex: 123 }, end: { pageIndex: 1, glyphIndex: 4 } },
+  }
+  const formatted = formatFileAnnotation(pdf)
+  assert.match(formatted, /"page_num": 1/)
+  assert.match(formatted, /"page_num": 2/)
+  assert.doesNotMatch(formatted, /"boxes"/)
+  assert.equal(fileAnnotationLabel(pdf), "报告.pdf p.1–2 · #2")
+  assert.equal(fileAnnotationLabel({ ...pdf, glyphRange: { start: pdf.glyphRange.start, end: pdf.glyphRange.start } }), "报告.pdf p.1 · #2")
+  const parts: MessageSelectionPart[] = [
+    { type: "file_annotation", annotation: pdf },
+    { type: "text", text: "\n解释这两页" },
+  ]
+  assert.deepEqual(parseMessageSelections(serializeMessageSelections(parts)), parts)
+  for (const invalid of [
+    formatted.replace('"page_num": 1', '"page_num": 0'),
+    formatted.replace('"page_num": 1', '"page_num": 3'),
+    formatted.replace('"page_num": 2', '"page_num": 1'),
+    formatted.replace('"glyph_index": 123', '"glyph_index": -1'),
+    formatted.replace('"glyph_index": 4', '"glyph_index": 4.5'),
+    formatted.replace("c".repeat(64), "bad-revision"),
+    formatted.replace('"index": 2', '"index": 0'),
+  ]) {
+    assert.equal(parseFileAnnotationBlock(invalid), null)
+    assert.deepEqual(parseMessageSelections(invalid), [{ type: "text", text: invalid }])
+  }
+})

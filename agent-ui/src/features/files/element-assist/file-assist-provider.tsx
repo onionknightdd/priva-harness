@@ -1,19 +1,20 @@
 import * as React from "react"
 import { useTranslation } from "react-i18next"
 
-import { isElementFileAnnotation, type FileAnnotation, type FileAnnotationInput, type ElementFileAnnotation } from "@/features/agent-message/file-annotation"
+import { isElementFileAnnotation, type FileAnnotation, type FileAnnotationInput, type ElementFileAnnotation, type PdfFileAnnotation } from "@/features/agent-message/file-annotation"
 import { useAnnotationView, type AnnotationView } from "@/features/annotations/use-annotation-view"
 import { canEditOfficeFile, canShowAgentAssist, type FilePreviewMode, type PreviewFile } from "@/features/files/model/file.types"
 import { isCsvSource } from "../preview/renderers/spreadsheet-source"
 import { useOptionalWorkspaceFiles } from "@/features/workspace/workspace-files-context"
 
 import type { OfficeElementTarget } from "../office-assist/office-assist.types"
+import type { PreviewSelectionBox } from "../selection"
 import { HTML_TARGET_LIMITS, type HtmlElementTarget } from "../html-assist/html-assist.types"
 
 export type FileElementTarget = OfficeElementTarget | HtmlElementTarget
 
-type NativeAnnotation = Extract<FileAnnotation, { kind: "text" | "spreadsheet" }>
-type NativePosition = { range: Range } | { sheet: number; row: number; col: number }
+type NativeAnnotation = Extract<FileAnnotation, { kind: "text" | "spreadsheet" }> | Omit<PdfFileAnnotation, "selectionId" | "index">
+type NativePosition = { range: Range } | { sheet: number; row: number; col: number } | { boxes: PreviewSelectionBox[] }
 export type SavedFileSelection = {
   annotation: ElementFileAnnotation | (NativeAnnotation & { selectionId: string; index: number })
   question: string
@@ -91,7 +92,7 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
   const [started, setStarted] = React.useState(false)
   const native = !!activeFile && active && activeFile.status !== "loading" && activeFile.status !== "error" && (
     (mode === "source" && activeFile.content !== undefined && !canShowAgentAssist(activeFile) && !isCsvSource(activeFile.name, activeFile.mediaType)) ||
-    (mode === "render" && activeFile.renderKind === "spreadsheet"))
+    (mode === "render" && (activeFile.renderKind === "spreadsheet" || activeFile.renderKind === "pdf")))
   const enabled = (native && started) || (active && mode === "edit" && isFileAssistFile(activeFile))
   const enabledRef = React.useRef(enabled)
   enabledRef.current = enabled
@@ -246,8 +247,8 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
     setDraft(null)
     setClearEpoch((epoch) => epoch + 1)
     const batch: FileAnnotationInput[] = items.map(({ annotation, question }) => {
-      if (isElementFileAnnotation(annotation)) return { annotation, question }
-      // Native ranges and their UI numbering stay local to the preview.
+      if (annotation.kind === "pdf" || isElementFileAnnotation(annotation)) return { annotation, question }
+      // Source and sheet ranges use their line/cell addresses without UI numbering.
       const { index: _index, selectionId: _id, ...reference } = annotation
       return { annotation: reference, question }
     })

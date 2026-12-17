@@ -5,7 +5,7 @@ import { fileNameFromPath } from "@/lib/file-path"
 import { focusRing } from "@/lib/surfaces"
 import { cn } from "@/lib/utils"
 
-import { fileAnnotationLabel, isSpatialFileAnnotation, isOfficeFileAnnotation, type FileAnnotation } from "../file-annotation"
+import { fileAnnotationLabel, isSpatialFileAnnotation, isOfficeFileAnnotation, pdfPageLabel, type FileAnnotation } from "../file-annotation"
 import { AssistantFileReference } from "./assistant-file-reference"
 
 export function FileAnnotationReference({ annotation, onRemove, removeLabel }: {
@@ -16,9 +16,10 @@ export function FileAnnotationReference({ annotation, onRemove, removeLabel }: {
   const { t } = useTranslation()
   const element = isSpatialFileAnnotation(annotation) ? annotation : null
   const office = isOfficeFileAnnotation(annotation) ? annotation : null
-  const label = office
-    ? `${fileNameFromPath(office.filePath)} · ${t(`agentMessage.officeAnnotation.${office.kind === "document" ? "page" : "slide"}`, {
-      page: office.boxes[0].surfaceIndex + 1, index: office.index,
+  const paged = annotation.kind === "pdf" ? annotation : office
+  const label = paged
+    ? `${fileNameFromPath(paged.filePath)} · ${t(`agentMessage.officeAnnotation.${paged.kind === "presentation" ? "slide" : "page"}`, {
+      page: paged.kind === "pdf" ? pdfPageLabel(paged.glyphRange) : paged.boxes[0].surfaceIndex + 1, index: paged.index,
     })}`
     : fileAnnotationLabel(annotation)
   const locator = element?.kind === "html"

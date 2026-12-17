@@ -67,6 +67,8 @@ test("newlines and adjacent references retain order through copy/paste document 
 const annotations: FileAnnotation[] = [
   { kind: "text", filePath: "/workspace/source.ts", lineNum: "L2-L4", selectedText: "first\nsecond" },
   { kind: "spreadsheet", filePath: "/workspace/report.xlsx", sheet: "Summary", cell: "Summary!A1:C4" },
+  { kind: "pdf", filePath: "/workspace/report.pdf", fileRevision: "a".repeat(64), selectionId: "pdf-1", index: 1,
+    selectedText: "first\nsecond", glyphRange: { start: { pageIndex: 1, glyphIndex: 32 }, end: { pageIndex: 2, glyphIndex: 10 } } },
 ]
 
 test("file references and the original question insert at the retained caret in one undo step", () => {
@@ -121,7 +123,9 @@ test("a file annotation batch preserves draft and caret, pairs each question, an
     { type: "file_annotation", annotation: annotations[0] },
     { type: "text", text: "\nQuestion 1\n\n" },
     { type: "file_annotation", annotation: annotations[1] },
-    { type: "text", text: "\nQuestion 2after" },
+    { type: "text", text: "\nQuestion 2\n\n" },
+    { type: "file_annotation", annotation: annotations[2] },
+    { type: "text", text: "\nQuestion 3after" },
   ])
   assert.ok(state.doc.eq(composerDocument(serializeComposerContent(state.doc.content))))
   undo(state, (tr) => { state = state.apply(tr) })

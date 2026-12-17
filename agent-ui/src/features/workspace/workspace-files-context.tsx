@@ -89,7 +89,7 @@ export function WorkspaceFilesProvider({
     if (pendingAnnotations.current.length && handler(pendingAnnotations.current)) pendingAnnotations.current = []
     return () => { if (composer.current === handler) composer.current = null }
   }, [])
-  const insertAnnotations = React.useCallback((items: readonly FileAnnotationInput[], queueIfUnavailable = false) => {
+  const insertAnnotations = React.useCallback((items: readonly FileAnnotationInput[], queueIfUnavailable: boolean) => {
     if (!items.length) return false
     onShowChat?.()
     const inserted = composer.current?.(items) ?? false
@@ -99,8 +99,10 @@ export function WorkspaceFilesProvider({
     return true
   }, [isMobile, onShowChat, setOpenMobile])
   const insertFileAnnotations = React.useCallback((items: readonly FileAnnotationInput[]) => (
-    insertAnnotations(items)
-  ), [insertAnnotations])
+    // The standalone browser switches views before the composer mounts.
+    // A mounted composer rejecting the batch must leave it in the preview.
+    insertAnnotations(items, Boolean(onShowChat && !composer.current))
+  ), [insertAnnotations, onShowChat])
   const insertFileAnnotation = React.useCallback((annotation: FileAnnotation, question: string) => (
     insertAnnotations([{ annotation, question }], true)
   ), [insertAnnotations])
