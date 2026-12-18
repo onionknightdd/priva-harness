@@ -326,12 +326,13 @@ export function previewResponseToFile(
     status: "ready",
   }
   const renderKind = getFileRenderKind(preview)
-  if (preview.preview_error === "too-large" && renderKind !== "model") {
+  const streamed = renderKind === "model" || renderKind === "video"
+  if (preview.preview_error === "too-large" && !streamed) {
     return { ...file, status: "error", previewError: "too-large" }
   }
 
   const needsBinarySource =
-    renderKind === "model" ||
+    streamed ||
     renderKind === "document" ||
     renderKind === "image" ||
     renderKind === "pdf" ||
@@ -340,7 +341,7 @@ export function previewResponseToFile(
 
   return {
     ...file,
-    content: renderKind === "model" ? undefined : preview.content ?? undefined,
+    content: streamed ? undefined : preview.content ?? undefined,
     renderKind,
     renderSource: needsBinarySource
       ? preview.preview_url ?? getDownloadUrl(preview.path)
@@ -372,6 +373,8 @@ function getFileRenderKind(
   if (/\.board\.json$/i.test(preview.name)) return "whiteboard"
 
   if (getModelFormat(preview.name)) return "model"
+  // The MIME database also maps TypeScript sources (.ts and .mts) to video/mp2t.
+  if (mediaType.startsWith("video/") && !/\.m?ts$/i.test(preview.name)) return "video"
 
   if (
     mediaType === "application/pdf" ||

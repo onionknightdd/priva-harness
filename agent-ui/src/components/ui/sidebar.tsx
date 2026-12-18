@@ -343,6 +343,7 @@ function Sidebar({
   resizeLabel,
   mobileTitle,
   mobileDescription,
+  keepMobileMounted = false,
   ...props
 }: React.ComponentProps<"div"> & {
   side?: "left" | "right"
@@ -352,6 +353,7 @@ function Sidebar({
   resizeLabel?: string
   mobileTitle?: React.ReactNode
   mobileDescription?: React.ReactNode
+  keepMobileMounted?: boolean
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
   const { t } = useTranslation()
@@ -377,6 +379,7 @@ function Sidebar({
     return (
       <Sheet open={openMobile} onOpenChange={setOpenMobile} {...props}>
         <SheetContent
+          keepMounted={keepMobileMounted}
           dir={dir}
           data-sidebar="sidebar"
           data-slot="sidebar"

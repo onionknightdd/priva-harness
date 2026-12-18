@@ -1,11 +1,12 @@
-import { lstat, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
-import { lookup } from 'mime-types'
 
 import { resolveSettings } from '@anthropic-ai/claude-agent-sdk'
 import { DefaultPackageManager, loadSkills, parseFrontmatter, SettingsManager } from '@earendil-works/pi-coding-agent'
 
+import type { UserFileInfo } from '../../core/resource/user-file.js'
+import { isVideoFile, userFileInfo } from '../filesystem/file-info.js'
 import { ResourceError, type ResourceGroup, type ResourceList, type ResourceQuery, type ResourceSource, type SkillDetail, type SkillFile, type SkillSummary } from '../../core/resource/resource-catalog.js'
 import { canonicalDirectory, containedFile, exists, inside, readText, record, resourceId, type ResourceFiles, strings } from './resource-files.js'
 import { type ProjectDirectories } from './project-directories.js'
@@ -40,20 +41,17 @@ export class SkillCatalog {
     return { path, content: await readText(await containedFile(item.path, path)) }
   }
 
-  async asset(query: ResourceQuery, id: string, path: string): Promise<{ data: Buffer; mediaType: string }> {
-    const { item } = await this.find(query, id)
-    const absolute = await containedFile(item.path, path)
-    const mediaType = lookup(path)
-    if (!mediaType || (!mediaType.startsWith('image/') && mediaType !== 'application/pdf')) {
-      throw new ResourceError(415, 'Only images and PDF files have an asset preview')
-    }
+  async asset(query: ResourceQuery, id: string, path: string): Promise<UserFileInfo> {
+    const absolute = await this.resolveAsset(query, id, path)
     const info = await stat(absolute)
     if (!info.isFile()) throw new ResourceError(422, 'Expected a regular file')
-    const maxBytes = 20 * 1024 * 1024
-    if (info.size > maxBytes) throw new ResourceError(413, 'File is too large to preview')
-    const data = await readFile(absolute)
-    if (data.length > maxBytes) throw new ResourceError(413, 'File is too large to preview')
-    return { data, mediaType }
+    const asset = userFileInfo(absolute, info)
+    if (isVideoFile(asset.name, asset.mimeType)) return asset
+    if (!asset.mimeType.startsWith('image/') && asset.mimeType !== 'application/pdf') {
+      throw new ResourceError(415, 'Only images, PDF files and videos have an asset preview')
+    }
+    if (asset.size > 20 * 1024 * 1024) throw new ResourceError(413, 'File is too large to preview')
+    return asset
   }
 
   async resolveAsset(query: ResourceQuery, id: string, path: string): Promise<string> {

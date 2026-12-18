@@ -3,6 +3,7 @@ import { z } from 'zod'
 
 import type { DataRecorder } from '../../../core/contract/data-recorder.js'
 import type { ResourceService } from '../../../core/contract/resource-service.js'
+import { sendFile } from '../send-file.js'
 import { auditRoute } from '../route-audit.js'
 import { ResourceError, type ResourceQuery } from '../../../core/resource/resource-catalog.js'
 
@@ -94,11 +95,7 @@ export const resourceRoutes: FastifyPluginCallback<{ service: ResourceService; o
   server.get(`${prefix}/skills/:id/asset`, async (request, reply) => {
     const path = parse(z.object({ path: z.string().min(1).max(4096) }), request.query).path
     const asset = await service.skills.asset(query(request.query), id(request.params), path)
-    return await reply.type(asset.mediaType)
-      .header('X-Content-Type-Options', 'nosniff')
-      .header('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'")
-      .header('Cache-Control', 'no-cache')
-      .send(asset.data)
+    return await sendFile(request, reply, asset)
   })
   server.get(`${prefix}/skills/:id/download`, async (request, reply) => {
     const archive = await service.downloadSkill(query(request.query), id(request.params))

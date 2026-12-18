@@ -783,6 +783,16 @@ export const zhCN = {
     empty: "选中内容后即可添加评论。", changed: "视频工程已更新，请删除过期批注并重新选择元素。",
   },
   filePreview: {
+    video: {
+      play: "播放", pause: "暂停", replay: "重新播放", seek: "播放进度",
+      volume: "音量", mute: "静音", unmute: "取消静音",
+      fullscreen: "进入全屏", exitFullscreen: "退出全屏", fullscreenFailed: "当前无法进入全屏。",
+      loading: "正在加载视频", unavailable: "无法播放此视频",
+      network: "视频加载失败，请检查网络连接后重新打开文件。",
+      decode: "视频可能已损坏，或当前浏览器无法解码。",
+      unsupported: "文件不可用，或当前浏览器不支持此视频格式。",
+      blocked: "浏览器阻止了播放，请检查网站权限后重试。",
+    },
     pdf: {
       selectionFailed: "无法读取这段 PDF 文字，请重新选择。",
       toolbar: "PDF 阅读工具", page: "页码", previous: "上一页", next: "下一页",

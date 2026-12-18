@@ -84,7 +84,7 @@ describe('resource HTTP routes', () => {
     expect(JSON.stringify(recorder.records)).not.toContain('RESOURCE_TEST')
   })
 
-  it('serves bounded image/PDF assets while retaining text and path validation', async () => {
+  it('streams skill videos and preserves image/PDF limits and path validation', async () => {
     const directory = join(root, '.claude', 'skills', 'assets')
     await mkdir(directory, { recursive: true })
     await writeFile(join(directory, 'SKILL.md'), '---\nname: assets\ndescription: Preview fixtures\n---\n# Assets')
@@ -117,6 +117,17 @@ describe('resource HTTP routes', () => {
     expect((await server.inject({ method: 'GET', url: assetUrl('missing.png') })).statusCode).toBe(404)
     await writeFile(join(directory, 'large.png'), Buffer.alloc(20 * 1024 * 1024 + 1))
     expect((await server.inject({ method: 'GET', url: assetUrl('large.png') })).statusCode).toBe(413)
+    await writeFile(join(directory, 'main.ts'), 'export const demo = true')
+    expect((await server.inject({ url: assetUrl('main.ts') })).statusCode).toBe(415)
+    await symlink(join(root, 'outside.png'), join(directory, 'outside.mp4'))
+    expect((await server.inject({ url: assetUrl('outside.mp4') })).statusCode).toBe(403)
+    const size = 20 * 1024 * 1024 + 1
+    await writeFile(join(directory, 'clip.webm'), Buffer.alloc(size, 5))
+    const segment = await server.inject({ url: assetUrl('clip.webm'), headers: { range: 'bytes=8-19' } })
+    expect(segment.statusCode).toBe(206)
+    expect(segment.headers['content-type']).toBe('video/webm')
+    expect(segment.headers['content-range']).toBe(`bytes 8-19/${size}`)
+    expect(segment.rawPayload).toEqual(Buffer.alloc(12, 5))
   })
 
   it('toggles MCP servers and individual tools, invalidates sessions and enforces disabled tests', async () => {

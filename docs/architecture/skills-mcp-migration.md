@@ -256,7 +256,7 @@ Claude 的 SSE 探测保持其自身语义。
 | GET | `/skills` | 按来源分组的目录 |
 | GET | `/skills/{id}` | skill 元数据、SKILL.md 内容、文件树 |
 | GET | `/skills/{id}/file` | 读取 skill 内文本文件，`path` 为相对路径 |
-| GET | `/skills/{id}/asset` | 读取 skill 内图片 / PDF 原始数据，`path` 为相对路径 |
+| GET | `/skills/{id}/asset` | 按相对路径 `path` 读取 Skill 图片、PDF 或视频，支持 HTTP Range |
 | GET | `/skills/{id}/download` | 下载归档 |
 | POST | `/skills/upload` | 上传到明确的全局或项目来源 |
 | PATCH | `/skills/{id}` | 修改该来源实际支持的启用策略 |
@@ -308,7 +308,7 @@ Desktop
 |            |                        |                                  |
 | Agent Skill| v Global ------------  | Skills: Source / Preview tabs    |
 | MCP        |   > [Skill] name       | MCP: tools / prompts / resources |
-|            | > Project * repo ----  | Markdown / image / PDF / code    |
+|            | > Project * repo ----  | MD / image / PDF / video / code  |
 |            |   v [Skill] name       | Tool selection -> test drawer    |
 |            |       SKILL.md         | /absolute/path     Copy [Tabs]   |
 +------------+------------------------+----------------------------------+
@@ -353,17 +353,17 @@ Skill 图标；保留相同的树行、缩进线、文件类型图标、大小�
 移除文件下拉菜单，文件选择统一由左侧树完成；复制的是完整原始文本，含 frontmatter，
 尚未加载文本及二进制文件禁用复制，成功 / 失败提供图标和可访问反馈。
 源文件只显示文本与行号，不运行语法高亮；预览复用文件浏览器的 Markdown、图片、PDF
-渲染器，其他文本按扩展名使用带行号的 Shiki 高亮，未知语言保持带行号的纯文本。
-SKILL.md 的预览省略 frontmatter，源文件保留完整内容。图片和 PDF 按需读取 asset 接口，
+和视频渲染器，其他文本按扩展名使用带行号的 Shiki 高亮，未知语言保持带行号的纯文本。
+SKILL.md 的预览省略 frontmatter，源文件保留完整内容。图片、PDF 和视频按需读取 asset 接口，
 不经过文本接口；二进制文件禁用源文件模式，SVG 仍支持源码。暂不支持的二进制类型
-显示不可预览状态。PDF 渲染模块仍为按需加载。
+显示不可预览状态。PDF 和视频渲染模块按需加载。
 
 ```text
 Skill 组：全局（默认展开） / 项目（默认折叠）
   -> Skill 树（首次展开加载，收起保留状态）
   -> 当前文件
        源文件 -> 文本接口 / 已有 SKILL.md -> 纯文本 + 行号
-       预览   -> Markdown / 图片 / PDF / 按扩展名高亮 + 行号
+       预览   -> Markdown / 图片 / PDF / 视频 / 按扩展名高亮 + 行号
 启停开关 -> PATCH 返回详情 -> 原位更新缓存 -> 后台同步列表状态
                                 └─ 保留文件、Tab、预览 DOM 与滚动位置
 ```
@@ -452,7 +452,9 @@ Unix socket / WebSocket 等高级选项交给 provider 运行时，本页不实�
 生产网络中的 HTTP / SSE、OAuth 未做在线验证。
 
 包和导入来源只读；无法从公开 API 确定文件来源的条目以只读来源和诊断呈现。
-归档上传限制为 3 MB、单 Skill 目录，支持 ZIP / .skill / TAR / TGZ；预览文本上限 1 MB，图片 / PDF 上限 20 MB。asset 接口复用 Skill 目录的真实路径及
+归档上传限制为 3 MB、单 Skill 目录，支持 ZIP / .skill / TAR / TGZ；预览文本上限 1 MB，图片 / PDF 上限 20 MB。
+视频沿用浏览器解码能力，通过 HTTP Range 分段读取，不受图片和 PDF 的大小限制。
+asset 接口复用 Skill 目录的真实路径及
 符号链接边界校验，并发送 nosniff 和 sandbox CSP。
 上传时忽略 macOS 压缩元数据（`__MACOSX`、`.DS_Store`、`._*`），这些条目仍需通过
 路径和解压限额校验，不会写入 Skill 目录。其他目录外文件会在错误中指出具体路径。

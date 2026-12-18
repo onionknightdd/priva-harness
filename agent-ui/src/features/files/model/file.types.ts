@@ -10,6 +10,7 @@ export type FileRenderKind =
   | "pdf"
   | "presentation"
   | "spreadsheet"
+  | "video"
   | "whiteboard"
 
 export type PreviewFile = {

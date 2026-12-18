@@ -12,6 +12,7 @@ import {
   canRenderFile,
   canShowFileSource,
 } from "../../../src/features/files/model/file.types.ts"
+import { skillFileKind } from "../../../src/features/resources/skill-file-kind.ts"
 import { PreviewRequestState } from "../../../src/features/files/preview/preview-request-state.tsx"
 import { en } from "../../../src/i18n/locales/en.ts"
 import { zhCN } from "../../../src/i18n/locales/zh-CN.ts"
@@ -69,6 +70,28 @@ test("large image and PDF previews retain their download-backed renderer", () =>
     assert.equal(file.renderKind, kind)
     assert.equal(file.renderSource, source)
     assert.equal(file.previewError, undefined)
+  }
+})
+
+test("videos use the streaming URL in preview mode without a source tab", () => {
+  for (const [name, mime_type] of [["Demo #1.MP4", "video/mp4"], ["demo.webm", "video/webm"], ["demo.mov", "video/quicktime"], ["clip.m4v", "video/x-m4v"]]) {
+    const path = `/workspace/${name}`
+    const source = getDownloadUrl(path)
+    const file = previewResponseToFile(preview({ path, name, mime_type, content: null, size: 64 * 1024 * 1024, preview_url: source }))
+    assert.equal(file.renderKind, "video")
+    assert.equal(file.renderSource, source)
+    assert.equal(canShowFileSource(file), false)
+    assert.equal(canEditOfficeFile(file), false)
+    assert.equal(skillFileKind(`examples/${name}`), "video")
+  }
+})
+
+test("TypeScript source stays readable even with the transport stream MIME type", () => {
+  for (const name of ["source.ts", "module.MTS"]) {
+    const file = previewResponseToFile(preview({ name, mime_type: "video/mp2t" }))
+    assert.equal(canShowFileSource(file), true)
+    assert.equal(canRenderFile(file), false)
+    assert.equal(skillFileKind(name), "text")
   }
 })
 

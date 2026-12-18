@@ -1862,6 +1862,34 @@ npx shadcn add @beui/tabs
 安装时保留现有 `lib/ease.ts` 和 `lib/utils.ts`，避免覆盖项目共享配置；
 本地 Tabs 补充键盘导航、禁用外观和可见焦点，升级时保留这些行为。
 
+### 视频文件预览
+
+Agent Workspace 的「文件」、「数据与用量 → 文件浏览器」和 Skill 只读预览按需加载同一播放器。
+Skill 保留原有文件栏。文件树仍由地址栏的文件夹按钮控制。
+
+```text
+Wide                                        Narrow / mobile
+[Folder] workspace > videos      [Go]       [Folder] ... > videos
+[demo.mp4 x]          [Download] [...]       [demo.mp4 v]      [...]
++------+-----------------------------+      +----------------------+
+| Tree |       Video (contain)       |      |    Video (contain)   |
+|      | [>] 00:12 --o-- 02:30 Vol F |      | [>] 00:12 ---o---- F |
++------+-----------------------------+      +----------------------+
+
+Workspace / File Browser -> files/preview -> files/download ---+
+Skill file tree -------------------------> skills/{id}/asset -+-> Range -> <video>
+```
+
+- 视频等比居中，初始暂停。点击画面或播放按钮切换播放状态。控件按预览区宽度适配，
+  400px 起显示总时长与静音，500px 起显示音量滑块。浏览器支持全屏时提供全屏按钮。
+- 焦点在播放器按钮上时，K 切换播放，左右方向键跳转 5 秒，M 静音，F 切换全屏。
+  滑块保留键盘步进。启用减少动态效果时，中央播放图标直接切换。
+- 切换文件或收起面板自动暂停。手机在文件页收起 Workspace 时保留已打开的标签。
+  在同一预览内切回文件时恢复播放位置并保持暂停。关闭文件标签或文件版本变化后重置位置。
+- MP4、WebM、MOV 等由浏览器直接解码。预加载元数据，媒体请求支持 HTTP Range。
+  文件损坏、编码不受支持或网络异常时显示原因和原文件下载入口。
+  TypeScript 的 `.ts` 和 `.mts` 继续显示源码。
+
 ### PDF 阅读与页面索引
 
 Agent Workspace 与数据与用量的文件浏览器共用 PDF 阅读工具。宽屏时把工具放入
@@ -2774,8 +2802,8 @@ exact package version + unique source markers
 超限时保留文件元数据，返回 HTTP 200、`content: null`、`is_binary: false` 和
 `preview_error: "too-large"`；其他成功响应的 `preview_error` 为 `null`。
 前端复用现有预览错误区域，显示“内容过大，无法预览”和 3 MiB 上限说明，保留下载
-入口；超限文件链接仍按文件存在处理。图片 / PDF 的下载预览路径及其他二进制
-渲染器沿用现有逻辑；该限制不改变独立的 Skill 资源接口。
+入口；超限文件链接仍按文件存在处理。图片、PDF 和视频通过下载地址预览，不受文本上限约束。
+Skill 资源接口保留独立的大小限制。
 
 ```text
 Text file -> preview size check
@@ -4007,6 +4035,7 @@ App TooltipProvider -> 首次悬浮 1s -> 连续切换 0ms
 | ToolResult / FileRead / FileDiff / CodeBlock | [components/agents](../agent-ui/src/components/agents) | 本地领域封装 + Shiki + Motion/CSS；工具背景、状态图标、代码和 Diff 配色。CodeBlock 类型标题栏上下内边距各为 `4rem / 9`（约 7.11px），比原值减少 1/3 |
 | Plan / Workflow | [elements/agent-plan](../agent-ui/src/components/elements/agent-plan.tsx)、[workflow-overview](../agent-ui/src/features/agent-message/components/workflow-overview.tsx)、[workflow-pipeline](../agent-ui/src/features/agent-message/components/workflow-pipeline.tsx) | 本地步骤/进度，组合 Card、Badge、Button 和 Disclosure |
 | Image / Lightbox | [image-renderer](../agent-ui/src/features/files/preview/renderers/image-renderer.tsx)、[interior/lightbox](../agent-ui/src/components/interior/lightbox.tsx) | 图片预览；Lightbox 为本地 Motion 手势/缩放和覆盖层实现 |
+| 视频文件 | [video-renderer](../agent-ui/src/features/files/preview/renderers/video-renderer.tsx)，HTMLVideoElement + Base UI Slider + 本地 Button | 按需分段读取，支持播放、定位、音量、全屏及错误下载 |
 | PDF | [pdf-renderer](../agent-ui/src/features/files/preview/renderers/pdf-renderer.tsx)、[pdf-selection-actions](../agent-ui/src/features/files/preview/renderers/pdf-selection-actions.tsx)，EmbedPDF | 阅读工具栏、查找、Preview Rail、虚拟缩略图、跨页文字批注和聊天引用定位 |
 | DOCX / PPTX | [document-renderer](../agent-ui/src/features/files/preview/renderers/document-renderer.tsx)、[presentation-renderer](../agent-ui/src/features/files/preview/renderers/presentation-renderer.tsx) | @silurus/ooxml 渲染文档内容，应用外框使用项目 token |
 | 预览批注 | [AnnotationBar、AnnotationPin](../agent-ui/src/features/annotations/annotation-bar.tsx)、[SelectionActionsPopover](../agent-ui/src/components/primitives/selection-actions-popover.tsx) | 视频、文本、HTML、Office 和 CSV 共用评论胶囊、编号、列表和底栏 |
@@ -5057,7 +5086,16 @@ node --test agent-ui/tests/features/file-browser/file-tree-content-width.test.ts
 node agent-ui/tests/features/file-browser/file-browser-layout.mjs
 ```
 
-文本预览响应映射、超限提示的中英文渲染，以及消息文件链接存在性批量查询回归：
+视频预览回归在临时目录启动 Runner、Vite 和无头 Chrome，使用本机 FFmpeg 生成样片。
+需安装前后端依赖，FFmpeg 需支持 libx264、AAC 和 libvpx。可用 `CHROME_PATH` 指定
+支持 H.264 的浏览器，`VIDEO_SHOTS` 可指向已有的截图目录。仓库根目录运行以下命令。
+
+```sh
+(cd agent-ui && ../services/agent-runner/ts/node_modules/.bin/tsx tests/features/file-browser/video-preview.mjs)
+(cd services/agent-runner/ts && TMPDIR=/tmp npx vitest run tests/integration/transport/http/user-files.test.ts tests/integration/transport/http/resources.test.ts tests/integration/transport/http/model-assets.test.ts tests/unit/infrastructure/filesystem/node-user-file-system.test.ts)
+```
+
+文本与视频预览响应映射、超限提示的中英文渲染，以及消息文件链接存在性批量查询回归：
 
 ```sh
 ./services/agent-runner/ts/node_modules/.bin/tsx --tsconfig agent-ui/tsconfig.app.json --test agent-ui/tests/features/file-browser/file-preview.test.tsx agent-ui/tests/features/files/file-existence.test.ts

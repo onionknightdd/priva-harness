@@ -232,6 +232,29 @@ describe('/api/sandbox/files', () => {
     expect(tooMany.statusCode).toBe(422)
   })
 
+  it.each([
+    ['sample #1.MP4', 'video/mp4'], ['sample.webm', 'video/webm'], ['sample.mov', 'video/quicktime'],
+  ])('previews %s by URL and serves byte ranges without the text limit', async (name, mime) => {
+    const size = 3 * 1024 * 1024 + 9
+    await writeFile(join(workspace, name), Buffer.alloc(size, 65))
+    const result = await server.inject({ url: '/api/sandbox/files/preview?' + new URLSearchParams({ path: name }).toString() })
+    const preview = result.json<{ preview_url: string }>()
+    expect(preview).toMatchObject({ mime_type: mime, size, content: null, preview_error: null })
+    expect(new URL(preview.preview_url, 'http://localhost').searchParams.get('path')).toBe(join(canonicalWorkspace, name))
+    const segment = await server.inject({ url: preview.preview_url, headers: { range: 'bytes=-9' } })
+    expect(segment.statusCode).toBe(206)
+    expect(segment.headers['content-type']).toBe(mime)
+    expect(segment.headers['content-range']).toBe(`bytes ${size - 9}-${size - 1}/${size}`)
+    expect(segment.rawPayload).toEqual(Buffer.alloc(9, 65))
+  })
+
+  it.each(['main.ts', 'main.mts'])('does not classify %s as transport stream video', async name => {
+    const content = 'export const name = "demo"'
+    await writeFile(join(workspace, name), content)
+    const result = await server.inject({ url: '/api/sandbox/files/preview?path=' + name })
+    expect(result.json()).toMatchObject({ content, preview_url: null })
+  })
+
   it('returns text content at the 3 MiB preview limit', async () => {
     const size = 3 * 1024 * 1024
     await writeFile(join(workspace, 'large.txt'), Buffer.alloc(size, 97))

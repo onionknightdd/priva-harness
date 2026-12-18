@@ -789,6 +789,16 @@ export const en = {
     empty: "Select an item and add a comment.", changed: "This video has changed. Remove outdated comments and select the elements again.",
   },
   filePreview: {
+    video: {
+      play: "Play", pause: "Pause", replay: "Replay", seek: "Playback position",
+      volume: "Volume", mute: "Mute", unmute: "Unmute",
+      fullscreen: "Enter fullscreen", exitFullscreen: "Exit fullscreen", fullscreenFailed: "Fullscreen is unavailable.",
+      loading: "Loading video", unavailable: "Unable to play this video",
+      network: "The video could not be loaded. Check the connection and reopen the file.",
+      decode: "The video may be damaged or use a codec this browser cannot decode.",
+      unsupported: "The file is unavailable or this browser does not support its video format.",
+      blocked: "This browser blocked playback. Check the site permissions and try again.",
+    },
     pdf: {
       selectionFailed: "Unable to read this PDF selection. Select the text again.",
       toolbar: "PDF reading tools", page: "Page number", previous: "Previous page", next: "Next page",

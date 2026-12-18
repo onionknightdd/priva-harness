@@ -33,12 +33,15 @@ import { MarkdownRenderer } from "./renderers/markdown-renderer"
 import { isCsvSource } from "./renderers/spreadsheet-source"
 import { SourcePreview } from "./source-preview"
 import { UnsupportedPreview } from "./unsupported-preview"
+import type { VideoPosition } from "./renderers/video-renderer"
 import type { ModelViewState } from "./model/model-renderer"
 import type { OfficeLayer } from "../office-preview/office-view"
 
 const LiveOfficePreview = React.lazy(() => import("../office-preview/live-office-preview").then(module => ({ default: module.LiveOfficePreview })))
 
 const WhiteboardRenderer = React.lazy(() => import("@/features/whiteboard/whiteboard-renderer").then((module) => ({ default: module.WhiteboardRenderer })))
+
+const VideoRenderer = React.lazy(() => import("./renderers/video-renderer"))
 
 const ModelRenderer = React.lazy(() => import("./model/model-renderer").then((module) => ({ default: module.ModelRenderer })))
 
@@ -85,9 +88,10 @@ function getAvailableMode(
   return canRenderFile(file) ? "render" : null
 }
 
-function RenderedFile({ file, visible, modelViews, pdfToolbar, onBoardContentChange }: {
+function RenderedFile({ file, visible, modelViews, videoPositions, pdfToolbar, onBoardContentChange }: {
   file: PreviewFile
   visible: boolean
+  videoPositions: Map<string, VideoPosition>
   modelViews: Map<string, ModelViewState>
   pdfToolbar: HTMLDivElement | null
   onBoardContentChange: (file: PreviewFile, content: string) => void
@@ -117,6 +121,10 @@ function RenderedFile({ file, visible, modelViews, pdfToolbar, onBoardContentCha
     return <HtmlRenderer fileId={file.id} content={file.content} fileName={file.name} />
   }
 
+  if (file.renderKind === "video" && file.renderSource) {
+    return <VideoRenderer key={file.revision} file={file} source={file.renderSource} active={visible} positions={videoPositions} />
+  }
+
   if (file.renderKind === "image" && file.renderSource) {
     return <ImageRenderer source={file.renderSource} alt={file.name} />
   }
@@ -144,6 +152,7 @@ function RenderedFile({ file, visible, modelViews, pdfToolbar, onBoardContentCha
 function FilePreviewPanel({
   active,
   visible,
+  videoPositions,
   modelViews,
   pdfToolbar,
   onBoardContentChange,
@@ -154,6 +163,7 @@ function FilePreviewPanel({
 }: {
   active: boolean
   visible: boolean
+  videoPositions: Map<string, VideoPosition>
   modelViews: Map<string, ModelViewState>
   pdfToolbar: HTMLDivElement | null
   onBoardContentChange: (file: PreviewFile, content: string) => void
@@ -185,6 +195,7 @@ function FilePreviewPanel({
           "presentation",
           "spreadsheet",
           "model",
+          "video",
           "whiteboard",
         ].includes(file.renderKind ?? ""))))
 
@@ -226,7 +237,7 @@ function FilePreviewPanel({
             key={`${file.id}:${file.renderSource ?? "inline"}`}
           >
             <React.Suspense fallback={<PreviewRequestState loading />}>
-              <RenderedFile file={file} visible={visible} modelViews={modelViews} pdfToolbar={pdfToolbar} onBoardContentChange={onBoardContentChange} />
+              <RenderedFile file={file} visible={visible} modelViews={modelViews} videoPositions={videoPositions} pdfToolbar={pdfToolbar} onBoardContentChange={onBoardContentChange} />
             </React.Suspense>
           </PreviewRendererBoundary>
         )}
@@ -288,9 +299,11 @@ function FilePreviewContent({
     return file.renderKind === "whiteboard" && board && board.revision === file.revision && board.generation === file.previewGeneration
       ? { ...file, content: board.content } : file
   })
+  const videoPositions = React.useRef(new Map<string, VideoPosition>())
   const modelViews = React.useRef(new Map<string, ModelViewState>())
   React.useEffect(() => {
     const open = new Set(files.map((file) => file.id))
+    for (const id of videoPositions.current.keys()) if (!open.has(id)) videoPositions.current.delete(id)
     for (const id of modelViews.current.keys()) if (!open.has(id)) modelViews.current.delete(id)
   }, [files])
   const [internalMode, setInternalMode] =
@@ -408,6 +421,7 @@ function FilePreviewContent({
                   pdfToolbar={pdfToolbar}
                   active={file.id === activeFileId}
                   visible={active && file.id === activeFileId}
+                  videoPositions={videoPositions.current}
                   modelViews={modelViews.current}
                   onBoardContentChange={onBoardContentChange}
                   file={file}

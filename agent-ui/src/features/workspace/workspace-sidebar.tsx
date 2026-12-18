@@ -78,6 +78,7 @@ export function WorkspaceSidebar({
       style={style}
       resizable={resizable}
       resizeLabel={t("workspace.resize")}
+      keepMobileMounted={activeTabId === "files"}
       mobileTitle={t("workspace.label")}
       mobileDescription={t("workspace.description")}
     >

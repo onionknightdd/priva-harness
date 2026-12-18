@@ -1,3 +1,4 @@
+import type { UserFileInfo } from '../resource/user-file.js'
 import type { McpDetail, McpSummary, McpToolState, ResourceList, ResourceQuery, ResourceScope, SkillDetail, SkillSummary } from '../resource/resource-catalog.js'
 import type { AutoMemoryProject, MemoryDetail, MemoryList, SubagentCatalog, SubagentDetail, SubagentDraft, SubagentSummary } from '../resource/agent-resources.js'
 
@@ -33,7 +34,7 @@ export interface ResourceService {
     list(query: ResourceQuery): Promise<ResourceList<SkillSummary>>
     get(query: ResourceQuery, id: string): Promise<SkillDetail>
     file(query: ResourceQuery, id: string, path: string): Promise<{ path: string; content: string }>
-    asset(query: ResourceQuery, id: string, path: string): Promise<{ data: Buffer; mediaType: string }>
+    asset(query: ResourceQuery, id: string, path: string): Promise<UserFileInfo>
     resolveAsset(query: ResourceQuery, id: string, path: string): Promise<string>
     toggle(query: ResourceQuery, id: string, enabled: boolean): Promise<SkillDetail>
     delete(query: ResourceQuery, id: string): Promise<void>

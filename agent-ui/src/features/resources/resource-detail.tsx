@@ -72,7 +72,7 @@ export function ResourceDetailPane({ kind, query, detail, file, onChanged, onRes
           {skill ? <>
             {/* Saving blocks duplicate actions without changing the cursor or dimming the toolbar. */}
             <Switch size="sm" className={skill.canToggle ? savingSwitchClass : undefined} checked={detail.enabled} onCheckedChange={(enabled) => void mutate("PATCH", { enabled })} disabled={!skill.canToggle || busy} ariaLabel={t("resources.enabled")} />
-            <TooltipHint content={t("resources.download")}><ResourceIconButton render={<a href={resourceUrl(`skills/${detail.id}/download`, query)} />} aria-label={t("resources.download")}><DownloadIcon /></ResourceIconButton></TooltipHint>
+            <TooltipHint content={t("resources.download")}><ResourceIconButton nativeButton={false} render={<a href={resourceUrl(`skills/${detail.id}/download`, query)} />} aria-label={t("resources.download")}><DownloadIcon /></ResourceIconButton></TooltipHint>
             <TooltipHint content={t("resources.delete")}><ResourceIconButton className={canDelete ? "disabled:opacity-100" : undefined} disabled={!canDelete || busy} onClick={() => setDeleting(true)} aria-label={t("resources.delete")}><Trash2Icon /></ResourceIconButton></TooltipHint>
           </> : <>
             <TooltipHint content={!detail.canToggle ? (detail as McpDetail).disabledReason : t(detail.source.scope === "global" ? "resources.mcpGlobalToggle" : "resources.mcpProjectToggle")}><span className="inline-flex"><Switch size="sm" className={detail.canToggle ? savingSwitchClass : undefined} checked={detail.enabled} onCheckedChange={(enabled) => void mutate("PATCH", { enabled })} disabled={!detail.canToggle || busy} ariaLabel={t("resources.serverEnabled")} /></span></TooltipHint>

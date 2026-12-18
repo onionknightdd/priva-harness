@@ -30,7 +30,6 @@ import { Readable } from 'node:stream'
 import { buffer as readBuffer } from 'node:stream/consumers'
 import { pipeline } from 'node:stream/promises'
 
-import { lookup as lookupMimeType } from 'mime-types'
 import { isModelFile } from '../../core/resource/model-file.js'
 import type { UserAttachment } from '../../core/run/user-turn.js'
 
@@ -51,6 +50,7 @@ import {
   type UserFileUploadResult,
 } from '../../core/resource/user-file.js'
 import { errorMessage, hasErrorCode } from '../../core/util/errors.js'
+import { detectMimeType, fileRevision, isVideoFile, userFileInfo } from './file-info.js'
 
 const DIRECTORY_STAT_CONCURRENCY = 32
 const TEXT_SNIFF_BYTES = 8192
@@ -237,8 +237,7 @@ export class NodeUserFileSystem implements UserFileSystem {
   private async fileInfo(path: string): Promise<UserFileInfo> {
     const opened = await this.openRegularFile(path, constants.O_RDONLY)
     try {
-      return { path: opened.path, name: basename(opened.path), mimeType: detectMimeType(opened.path),
-        size: opened.stats.size, modified: opened.stats.mtimeMs / 1000, revision: fileRevision(opened.stats) }
+      return userFileInfo(opened.path, opened.stats)
     } finally { await opened.handle.close() }
   }
 
@@ -278,7 +277,9 @@ export class NodeUserFileSystem implements UserFileSystem {
       if (isModelFile(name)) {
         isBinary = true
         previewUrl = `/api/sandbox/models/asset?source=file&path=${encodePathQueryValue(opened.path)}`
-      } else if (isKnownText || (!isImage && !isPdf && await looksLikeText(opened.handle, opened.stats.size))) {
+      } else if (isImage || isPdf || isVideoFile(name, mimeType)) {
+        previewUrl = `/api/sandbox/files/download?path=${encodePathQueryValue(opened.path)}`
+      } else if (isKnownText || await looksLikeText(opened.handle, opened.stats.size)) {
         if (opened.stats.size > USER_FILE_PREVIEW_LIMIT_BYTES) {
           previewError = 'too-large'
         } else {
@@ -288,8 +289,6 @@ export class NodeUserFileSystem implements UserFileSystem {
             previewError = 'too-large'
           }
         }
-      } else if (isImage || isPdf) {
-        previewUrl = `/api/sandbox/files/download?path=${encodePathQueryValue(opened.path)}`
       } else {
         isBinary = true
       }
@@ -666,10 +665,6 @@ function isValidUploadFileName(name: string): boolean {
   return name !== '' && name !== '.' && name !== '..' && !name.includes('\0')
 }
 
-function detectMimeType(filePath: string): string {
-  return lookupMimeType(filePath) || 'application/octet-stream'
-}
-
 async function looksLikeText(handle: FileHandle, size: number): Promise<boolean> {
   const length = Math.min(TEXT_SNIFF_BYTES, size)
   if (length === 0) return true
@@ -809,10 +804,6 @@ async function ignoreMissing(operation: () => Promise<void>): Promise<void> {
       throw error
     }
   }
-}
-
-function fileRevision(stats: Stats): string {
-  return createHash('sha256').update(`${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeMs}:${stats.ctimeMs}`).digest('hex')
 }
 
 function contentRevision(content: Buffer): string {
