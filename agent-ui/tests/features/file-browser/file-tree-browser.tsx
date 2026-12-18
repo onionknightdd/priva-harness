@@ -54,6 +54,7 @@ async function runChecks() {
   const host = document.querySelector<HTMLDivElement>("#tree")!
   const root = createRoot(host)
   const passed: string[] = []
+  const downloads: string[] = []
   const check = (name: string, condition: boolean) => {
     if (!condition) throw new Error(name)
     passed.push(name)
@@ -88,7 +89,7 @@ async function runChecks() {
           locateRequest={locateRequest}
           onActionFeedback={noAction}
           onDeleteRequest={noAction}
-          onDownload={noAction}
+          onDownload={entry => downloads.push(entry.path)}
           onItemSelect={selectItem}
           onUpload={noAction}
         />
@@ -279,6 +280,42 @@ async function runChecks() {
     await render(largeModel, "", noLoading, target, { path: target, keyboard: false })
     await settle()
     check("locating a visible file keeps the current scroll offset", host.scrollTop === locatedScroll)
+
+    // Check the very first commit, including nodes discarded before paint.
+    await act(async () => root.render(null))
+    const coldFiles = Array.from({ length: 600 }, (_, index) => item(`/workspace/cold-${index}.txt`, "file"))
+    let removed = 0
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        for (const node of record.removedNodes) {
+          if (node instanceof Element && node.hasAttribute("data-file-tree-item-id")) removed++
+        }
+      }
+    })
+    observer.observe(host, { childList: true, subtree: true })
+    const last = coldFiles.at(-1)!.path
+    await render({
+      items: { ...initialModel.items, ...Object.fromEntries(coldFiles.map(entry => [entry.path, entry])) },
+      childrenByPath: { "/workspace": coldFiles.map(entry => entry.path) },
+    }, "", noLoading, last)
+    await settle()
+    observer.disconnect()
+    check("initial mount renders just the restored window", removed + mounted() < 80 && !missing(last) && host.scrollTop > 0)
+
+    const neighbor = coldFiles.at(-2)!.path
+    await act(async () => {
+      row(neighbor).querySelector("[data-file-tree-name]")!.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 100, clientY: 200 })
+      )
+    })
+    await settle()
+    const download = document.querySelectorAll<HTMLElement>('[data-slot="context-menu-item"]')[1]
+    check("shared file menu opens on the row under the pointer", !!download)
+    check("only the target row carries the menu highlight",
+      host.querySelectorAll("[data-menu-target]").length === 1 && row(neighbor).hasAttribute("data-menu-target"))
+    await act(async () => { download.click() })
+    await settle()
+    check("menu action uses the clicked file, not the selection", downloads.at(-1) === neighbor)
 
     await document.fonts.ready
     const measurer = createFileTreeNameMeasurer(document)

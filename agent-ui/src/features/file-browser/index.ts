@@ -1,1 +1,1 @@
-export { FileBrowserPage } from "./file-browser-page"
+export { FileBrowserContent, FileBrowserPage } from "./file-browser-page"

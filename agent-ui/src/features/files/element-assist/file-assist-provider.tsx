@@ -2,6 +2,8 @@ import * as React from "react"
 import { useTranslation } from "react-i18next"
 
 import { isElementFileAnnotation, type FileAnnotation, type FileAnnotationInput, type ElementFileAnnotation, type PdfFileAnnotation } from "@/features/agent-message/file-annotation"
+import { useDraftRoute, useDraftSelector, useDraftStore, useFileScope } from "@/features/drafts/draft-context"
+import { persistAnnotations } from "./annotation-recovery"
 import { useAnnotationView, type AnnotationView } from "@/features/annotations/use-annotation-view"
 import { canEditOfficeFile, canShowAgentAssist, type FilePreviewMode, type PreviewFile } from "@/features/files/model/file.types"
 import { isCsvSource } from "../preview/renderers/spreadsheet-source"
@@ -14,23 +16,29 @@ import { HTML_TARGET_LIMITS, type HtmlElementTarget } from "../html-assist/html-
 export type FileElementTarget = OfficeElementTarget | HtmlElementTarget
 
 type NativeAnnotation = Extract<FileAnnotation, { kind: "text" | "spreadsheet" }> | Omit<PdfFileAnnotation, "selectionId" | "index">
-type NativePosition = { range: Range } | { sheet: number; row: number; col: number } | { boxes: PreviewSelectionBox[] }
+type NativePosition = { column: number } | { range: Range } | { sheet: number; row: number; col: number } | { boxes: PreviewSelectionBox[] }
 export type SavedFileSelection = {
   annotation: ElementFileAnnotation | (NativeAnnotation & { selectionId: string; index: number })
   question: string
+  unfinished?: boolean
+  destination?: string
   position?: NativePosition
 }
-type FileSession = { revision: string; nextIndex: number; items: SavedFileSelection[] }
+export type FileSession = { revision: string; nextIndex: number; items: SavedFileSelection[] }
 type SelectionValidator = (annotations: ElementFileAnnotation[]) => Promise<boolean>
 
 type FileAssistContextValue = {
   activeFile: PreviewFile | null
+  mismatch: boolean
   enabled: boolean
   native: boolean
   start: () => void
   stop: () => void
   view: AnnotationView
   nextIndex: number
+  pauseInput: () => void
+  remember: (question: string, annotation?: NativeAnnotation, position?: NativePosition) => void
+  finish: (id: string) => void
   addSelection: (annotation: NativeAnnotation, position: NativePosition, question: string) => void
   edit: (id: string, question: string) => void
   sending: boolean
@@ -39,6 +47,7 @@ type FileAssistContextValue = {
   draft: FileElementTarget | null
   clearEpoch: number
   error: string | null
+  rebindHtml: (locators: Map<string, HtmlElementTarget["locator"]>) => void
   registerRevision: (fileId: string, revision: string) => void
   registerValidator: (fileId: string, validate: SelectionValidator) => () => void
   lock: (target: FileElementTarget) => void
@@ -65,6 +74,14 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
 }) {
   const { t } = useTranslation()
   const workspace = useOptionalWorkspaceFiles()
+  const store = useDraftStore()
+  const owner = useFileScope()
+  const route = useDraftRoute()
+  const path = activeFile?.path
+  const target = React.useMemo(() => ({ scope: owner, kind: "annotations" as const, path: path ?? "" }), [owner, path])
+  const revision = useDraftSelector(entries => entries.find(entry => entry.scope === owner && entry.kind === "annotations" && entry.path === path)?.revision)
+  const lastWrite = React.useRef<string | undefined>(undefined)
+  const [mismatch, setMismatch] = React.useState(false)
   const [sessions, setSessions] = React.useState<Record<string, FileSession>>({})
   const [draft, setDraftState] = React.useState<FileElementTarget | null>(null)
   const [clearEpoch, setClearEpoch] = React.useState(0)
@@ -90,9 +107,10 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
   const view = useAnnotationView()
   const { reset } = view
   const [started, setStarted] = React.useState(false)
-  const native = !!activeFile && active && activeFile.status !== "loading" && activeFile.status !== "error" && (
+  const missing = activeFile?.status === "error" && !!revision
+  const native = missing || (!!activeFile && active && activeFile.status !== "loading" && activeFile.status !== "error" && (
     (mode === "source" && activeFile.content !== undefined && !canShowAgentAssist(activeFile) && !isCsvSource(activeFile.name, activeFile.mediaType)) ||
-    (mode === "render" && (activeFile.renderKind === "spreadsheet" || activeFile.renderKind === "pdf")))
+    (mode === "render" && (activeFile.renderKind === "spreadsheet" || activeFile.renderKind === "pdf"))))
   const enabled = (native && started) || (active && mode === "edit" && isFileAssistFile(activeFile))
   const enabledRef = React.useRef(enabled)
   enabledRef.current = enabled
@@ -101,7 +119,8 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
   activeRef.current = activeFile
   sessionsRef.current = sessions
   const session = activeFile ? sessions[activeFile.id] : undefined
-  const items = session?.items ?? []
+  const items = mismatch ? session?.items.map(item => ({ ...item, position: undefined })) ?? [] : session?.items ?? []
+  const input = React.useRef<SavedFileSelection | null>(null)
   // The disk revision can advance while a preview is pinned by a draft.
   // Office renderers register the SHA of the version actually on screen.
   const scopeRevision = canEditOfficeFile(activeFile) ? undefined : activeFile?.revision
@@ -109,6 +128,9 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
   React.useEffect(() => {
     invalidateDelivery()
     reset()
+    lastWrite.current = undefined
+    input.current = null
+    setMismatch(false)
     setStarted(false)
     setDraft(null)
     setError(null)
@@ -132,6 +154,92 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
     })
   }, [files])
 
+  const elementRevision = isFileAssistFile(activeFile) ? session?.revision : undefined
+  const base = isFileAssistFile(activeFile) && mode === "edit" ? elementRevision : activeFile?.revision
+  const currentId = activeFile?.id
+  const supported = native || (mode === "edit" && isFileAssistFile(activeFile))
+  const { locate } = view
+  React.useEffect(() => {
+    if (!store || !currentId || !active || !supported || (!base && !missing) || activeFile?.status === "loading") return
+    if (revision === lastWrite.current) return
+    if (!revision) {
+      setSessions(current => {
+        const entry = current[currentId]
+        return entry ? { ...current, [currentId]: { ...entry, items: [], nextIndex: 1 } } : current
+      })
+      lastWrite.current = undefined
+      setStarted(false)
+      return
+    }
+    const saved = store.find(target)
+    if (!saved || (!missing && saved.mode !== mode)) return
+    let cancelled = false
+    void store.json<FileSession>(target).then(data => {
+      if (cancelled || !data || store.find(target)?.revision !== revision) return
+      lastWrite.current = revision
+      if (missing || base !== saved.base) {
+        setMismatch(true)
+        setError(t("drafts.changed"))
+        setStarted(true)
+        setSessions(current => ({ ...current, [currentId]: data }))
+        return
+      }
+      setSessions(current => ({ ...current, [currentId]: data }))
+      setStarted(true)
+      const partial = data.items.find(item => item.unfinished)
+      if (partial) locate(partial.annotation.selectionId, true)
+    }).catch(() => store.report("read"))
+    return () => { cancelled = true }
+  }, [store, target, currentId, active, supported, missing, activeFile?.status, mode, revision, base, locate, t])
+
+  const persist = React.useCallback((value: FileSession) => {
+    if (!store || !target.path || mismatch) return
+    persistAnnotations(store, target, value, mode, base)
+    lastWrite.current = store.find(target)?.revision
+  }, [store, target, mismatch, mode, base])
+
+  const change = React.useCallback((update: (value: FileSession) => FileSession) => {
+    if (!currentId || mismatch) return
+    const next = update(sessionsRef.current[currentId] ?? { revision: "", nextIndex: 1, items: [] })
+    sessionsRef.current = { ...sessionsRef.current, [currentId]: next }
+    setSessions(sessionsRef.current)
+    persist(next)
+  }, [currentId, mismatch, persist])
+
+  const pauseInput = () => {
+    const partial = input.current
+    if (!partial || currentId !== activeRef.current?.id) return
+    input.current = null
+    change(current => ({ ...current, nextIndex: current.nextIndex + 1, items: [...current.items, partial] }))
+  }
+  // The live popover owns the text. A crash can recover it in the editable
+  // list, where it still needs explicit confirmation before handoff.
+  const remember = (question: string, nativeTarget?: NativeAnnotation, position?: NativePosition) => {
+    if (!store || !currentId || !path) return
+    const current = sessionsRef.current[currentId] ?? { revision: "", nextIndex: 1, items: [] }
+    if (!question) { input.current = null; persist(current); return }
+    const id = { selectionId: input.current?.annotation.selectionId ?? crypto.randomUUID(), index: current.nextIndex }
+    const element = draftRef.current
+    const annotation = nativeTarget ? { ...nativeTarget, ...id } : element && {
+      ...element, ...id, selectedText: element.text, filePath: path, fileRevision: current.revision,
+    }
+    if (!annotation) return
+    input.current = { annotation, position, question, unfinished: true }
+    persist({ ...current, nextIndex: current.nextIndex + 1, items: [...current.items, input.current] })
+  }
+
+  const rebindHtml = (locators: Map<string, HtmlElementTarget["locator"]>) => {
+    if (!currentId) return
+    setSessions(current => {
+      const session = current[currentId]
+      if (!session) return current
+      const items = session.items.map(item => {
+        const locator = locators.get(item.annotation.selectionId)
+        return locator && item.annotation.kind === "html" ? { ...item, annotation: { ...item.annotation, locator } } : item
+      })
+      return { ...current, [currentId]: { ...session, items } }
+    })
+  }
   const registerValidator = React.useCallback((fileId: string, validate: SelectionValidator) => {
     validators.current.set(fileId, validate)
     return () => {
@@ -142,6 +250,7 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
   const registerRevision = React.useCallback((fileId: string, revision: string) => {
     const previous = sessionsRef.current[fileId]
     if (previous && previous.revision !== revision && activeRef.current?.id === fileId) {
+      lastWrite.current = undefined
       invalidateDelivery()
       reset()
       setError(null)
@@ -165,34 +274,32 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
     setError(null)
     setClearEpoch((epoch) => epoch + 1)
     if (!fileId) return
-    setSessions((current) => !current[fileId] ? current : {
-      ...current,
-      [fileId]: { ...current[fileId], nextIndex: 1, items: [] },
-    })
-  }, [invalidateDelivery, reset, setDraft])
+    input.current = null
+    store?.remove(target)
+    lastWrite.current = undefined
+    setMismatch(false)
+    setSessions(current => ({ ...current, [fileId]: { revision: current[fileId]?.revision ?? "", nextIndex: 1, items: [] } }))
+  }, [invalidateDelivery, reset, setDraft, store, target])
   const addSelection = (annotation: NativeAnnotation, position: NativePosition, question: string) => {
     if (!native || !activeFile || annotation.filePath !== activeFile.path) return
+    input.current = null
     invalidateDelivery()
     reset()
     setStarted(true)
     setError(null)
-    const id = activeFile.id
-    const selectionId = crypto.randomUUID()
-    setSessions(current => {
-      const session = current[id] ?? { revision: "", nextIndex: 1, items: [] }
-      const item = { annotation: { ...annotation, selectionId, index: session.nextIndex }, position, question }
-      return { ...current, [id]: { ...session, nextIndex: session.nextIndex + 1, items: [...session.items, item] } }
+    change(session => {
+      const item = { annotation: { ...annotation, selectionId: crypto.randomUUID(), index: session.nextIndex }, position, question }
+      return { ...session, nextIndex: session.nextIndex + 1, items: [...session.items, item] }
     })
   }
   const edit = (id: string, question: string) => {
-    if (!activeFile) return
     invalidateDelivery()
-    setSessions(current => {
-      const session = current[activeFile.id]
-      if (!session) return current
-      const items = session.items.map(item => item.annotation.selectionId === id ? { ...item, question } : item)
-      return { ...current, [activeFile.id]: { ...session, items } }
-    })
+    change(session => ({ ...session, items: session.items.map(item => item.annotation.selectionId === id
+      ? { ...item, question, destination: undefined } : item) }))
+  }
+  const finish = (id: string) => {
+    change(session => ({ ...session, items: session.items.map(item => item.annotation.selectionId === id
+      ? { ...item, unfinished: false } : item) }))
   }
   const confirm = React.useCallback((question: string) => {
     const file = activeRef.current
@@ -207,9 +314,8 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
     invalidateDelivery()
     reset()
     setError(null)
-    setSessions((current) => {
-      const session = current[file.id]
-      if (!session) return current
+    input.current = null
+    change(session => {
       const annotation: ElementFileAnnotation = {
         ...structuredClone(draft),
         filePath: file.path,
@@ -218,28 +324,26 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
         index: session.nextIndex,
         selectedText: draft.text,
       }
-      return { ...current, [file.id]: {
-        ...session,
-        nextIndex: session.nextIndex + 1,
-        items: [...session.items, { annotation, question }],
-      } }
+      return { ...session, nextIndex: session.nextIndex + 1, items: [...session.items, { annotation, question }] }
     })
     setDraft(null)
     setClearEpoch((epoch) => epoch + 1)
-  }, [invalidateDelivery, reset, setDraft, t])
-  const remove = React.useCallback((selectionId: string) => {
+  }, [change, invalidateDelivery, reset, setDraft, t])
+  const remove = (selectionId: string) => {
     invalidateDelivery()
-    const fileId = activeRef.current?.id
-    if (!fileId) return
-    setSessions((current) => !current[fileId] ? current : {
-      ...current,
-      [fileId]: { ...current[fileId], items: current[fileId].items.filter((item) => item.annotation.selectionId !== selectionId) },
-    })
-  }, [invalidateDelivery])
+    if (mismatch && currentId) {
+      const current = sessionsRef.current[currentId]
+      const remaining = current.items.filter(item => item.annotation.selectionId !== selectionId)
+      if (!remaining.length) { clear(); return }
+      if (store) persistAnnotations(store, target, { ...current, items: remaining }, mode, store.find(target)?.base)
+      return
+    }
+    change(session => ({ ...session, items: session.items.filter(item => item.annotation.selectionId !== selectionId) }))
+  }
   const send = React.useCallback(async () => {
     const file = activeRef.current
     const items = file && sessionsRef.current[file.id]?.items
-    if (!file || !items?.length || !enabledRef.current || delivery.current) return
+    if (input.current || mismatch || !file || !items?.length || items.some(item => item.unfinished) || !enabledRef.current || delivery.current) return
     const request = Symbol("file-annotation-delivery")
     delivery.current = request
     setSending(true)
@@ -264,7 +368,11 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
       if (canEditOfficeFile(file)) {
         batches.current.set(file.id, { revision: sessionsRef.current[file.id].revision, items })
       }
-      clear()
+      if (store) {
+        change(session => ({ ...session, items: session.items.map(item => ({ ...item, destination: route.session })) }))
+        setStarted(false)
+        reset()
+      } else clear()
     } catch (reason) {
       if (delivery.current === request) setError(reason instanceof Error ? reason.message : t("filePreview.officeAssist.sendFailed"))
     } finally {
@@ -273,14 +381,14 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
         setSending(false)
       }
     }
-  }, [clear, setDraft, t, workspace])
+  }, [change, clear, mismatch, reset, route.session, setDraft, store, t, workspace])
 
   return (
     <FileAssistContext value={{
-      activeFile, enabled, sending, items, lastOfficeBatch, draft, clearEpoch, error,
-      native, start: () => setStarted(true), stop: () => { clear(); setStarted(false) },
+      activeFile, mismatch, enabled, sending, items, remember, pauseInput, finish, lastOfficeBatch, draft, clearEpoch, error,
+      native, start: () => setStarted(true), stop: () => { if (!store) clear(); setStarted(false) },
       view, nextIndex: session?.nextIndex ?? 1, addSelection, edit,
-      registerRevision, registerValidator, lock, cancelDraft, confirm, remove, clear, send, reportError: setError,
+      rebindHtml, registerRevision, registerValidator, lock, cancelDraft, confirm, remove, clear, send, reportError: setError,
     }}>
       {children}
     </FileAssistContext>

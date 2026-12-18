@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils"
 
 import { WorkspaceHome } from "./workspace-home"
 import { useWorkspaceTab } from "./workspace-files-context"
+import { useWorkspaceOpening, WorkspaceOpeningContext } from "./use-workspace-opening"
 import { WorkspaceTabs } from "./workspace-tabs"
 import { WorkspaceToggle } from "./workspace-toggle"
 
@@ -32,6 +33,7 @@ export function WorkspaceSidebar({
   const { activeTabId, setActiveTabId } = useWorkspaceTab()
   const contentRef = React.useRef<HTMLDivElement>(null)
 
+  const { opening, entered } = useWorkspaceOpening(contentRef)
   const tabMode = activeTabId !== null
   const motionTransition = shouldReduceMotion
     ? { duration: 0 }
@@ -67,6 +69,8 @@ export function WorkspaceSidebar({
       role="complementary"
       aria-label={t("workspace.label")}
       className={cn(
+        // Let tabs resize an already open panel, never stretch one in flight.
+        entered && "transition-[translate,width]",
         "bg-workspace-panel [&_[data-slot=sidebar-inner]]:bg-workspace-panel!",
         (activeTabId === "computer" || activeTabId === "application-control" || activeTabId === "motion" || activeTabId === "creativity-3d") && "max-md:w-screen! max-md:max-w-none!",
         className
@@ -82,11 +86,11 @@ export function WorkspaceSidebar({
         ref={contentRef}
         className={
           tabMode
-            ? "min-h-0 overflow-hidden px-1.5 pt-1 pb-2"
+            ? "relative min-h-0 overflow-hidden px-1.5 pt-1 pb-2"
             : "items-start justify-center"
         }
       >
-        <AnimatePresence initial={false} mode="wait">
+        <AnimatePresence initial={false} mode={activeTabId === "files" ? "popLayout" : "wait"}>
           {tabMode && activeTabId ? (
             <motion.div
               key="tabs"
@@ -98,11 +102,13 @@ export function WorkspaceSidebar({
               }
               transition={motionTransition}
             >
-              <WorkspaceTabs
-                activeId={activeTabId}
-                onActiveIdChange={setActiveTabId}
-                onMinimumWidthChange={handleTabMinimumWidthChange}
-              />
+              <WorkspaceOpeningContext value={opening && !shouldReduceMotion}>
+                <WorkspaceTabs
+                  activeId={activeTabId}
+                  onActiveIdChange={setActiveTabId}
+                  onMinimumWidthChange={handleTabMinimumWidthChange}
+                />
+              </WorkspaceOpeningContext>
             </motion.div>
           ) : (
             <motion.div

@@ -1,5 +1,6 @@
 import * as React from "react"
 
+import type { MessageAttachment } from "./message-attachment"
 import { useUploadQueue } from "@/features/uploads"
 
 import {
@@ -97,5 +98,13 @@ export function useComposerAttachments(cwd: string, harness: string | null, sess
     if (attachment?.status === "error") upload(attachment)
   }, [upload])
 
-  return { attachments, add, remove, retry, clear }
+  const restore = React.useCallback((files: MessageAttachment[]) => {
+    const existing = new Set(attachmentsRef.current.map(item => item.uploaded?.path))
+    const recovered = files.filter(file => !existing.has(file.path) && existing.add(file.path)).map(uploaded => ({
+      id: crypto.randomUUID(), file: new File([], uploaded.name, { type: uploaded.mimeType }), uploaded,
+      status: "done" as const, previewUrl: null, progress: 100,
+    }))
+    if (recovered.length) replace([...attachmentsRef.current, ...recovered])
+  }, [replace])
+  return { attachments, add, remove, retry, clear, restore }
 }

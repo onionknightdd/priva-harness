@@ -1,4 +1,5 @@
 "use client"
+import { useRecordDraft } from "@/features/drafts/use-record-draft"
 // Adapted from https://www.beautifului.dev/r/approval-card.json.
 // Keep the sequential questions, step navigation and sliding hover layer;
 // submission and dismissal are owned by the server-backed interaction.
@@ -29,7 +30,8 @@ export interface ApprovalLabels {
   previous: string; next: string; submitting: string; collapse: string; expand: string
 }
 
-export default function ApprovalCard({ questions, labels, disabled = false, submitting = false, onSubmitted, onSkip }: {
+export default function ApprovalCard({ requestId, questions, labels, disabled = false, submitting = false, onSubmitted, onSkip }: {
+  requestId?: string
   questions: ApprovalQuestion[]
   labels: ApprovalLabels
   disabled?: boolean
@@ -41,6 +43,8 @@ export default function ApprovalCard({ questions, labels, disabled = false, subm
   const [open, setOpen] = useState(true)
   const [collapseKeyboard, setCollapseKeyboard] = useState(false)
   const [answers, setAnswers] = useState<Record<string, ApprovalAnswer>>(() => Object.fromEntries(questions.map((question) => [question.id, { selected: [], text: question.initialText ?? "" }])))
+  const recovery = useRecordDraft<typeof answers>("answer", requestId, setAnswers)
+  const update = (value: typeof answers) => { setAnswers(value); recovery.save(value) }
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const reduce = Boolean(useReducedMotion())
   const keyboard = useRef(false)
@@ -73,7 +77,7 @@ export default function ApprovalCard({ questions, labels, disabled = false, subm
     const next = question.type === "radio" ? { selected: [label], text: "" } : {
       ...selected, selected: selected.selected.includes(label) ? selected.selected.filter((value) => value !== label) : [...selected.selected, label],
     }
-    setAnswers((current) => ({ ...current, [question.id]: next }))
+    update({ ...answers, [question.id]: next })
     // Auto-advance between questions; the final answer always has an explicit Send.
     if (question.type === "radio" && !last && !viaKeyboard) timer.current = setTimeout(() => goTo(qi + 1), 260)
   }
@@ -123,7 +127,7 @@ export default function ApprovalCard({ questions, labels, disabled = false, subm
                   <AnswerInput value={selected.text} disabled={locked} aria-label={labels.customPlaceholder} placeholder={labels.customPlaceholder}
                     onChange={(event) => {
                       clearAdvance()
-                      setAnswers((current) => ({ ...current, [question.id]: { selected: question.type === "radio" ? [] : selected.selected, text: event.target.value } }))
+                      update({ ...answers, [question.id]: { selected: question.type === "radio" ? [] : selected.selected, text: event.target.value } })
                     }}
                     onKeyDown={(event) => {
                       keyboard.current = true

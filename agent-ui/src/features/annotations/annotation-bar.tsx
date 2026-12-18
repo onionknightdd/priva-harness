@@ -23,9 +23,9 @@ export function AnnotationPin({ index, onClick, style, active }: {
     aria-label={t("annotations.edit", { index })} onClick={onClick}>{index}</Button>
 }
 
-type Item = { id: string; index: number; label: string; question: string }
+type Item = { id: string; index: number; label: string; question: string; finish?: () => void }
 
-export function AnnotationBar({ items, view, onClear, onEdit, onRemove, onClose, onAdd, busy, error, className }: {
+export function AnnotationBar({ items, view, onClear, onEdit, onRemove, onClose, onAdd, busy, readOnly, error, className }: {
   className?: string
   items: Item[]
   view: AnnotationView
@@ -34,6 +34,7 @@ export function AnnotationBar({ items, view, onClear, onEdit, onRemove, onClose,
   onRemove: (id: string) => void
   onClose: () => void
   onAdd: () => void
+  readOnly?: boolean
   busy?: boolean
   error?: string | null
 }) {
@@ -102,7 +103,7 @@ export function AnnotationBar({ items, view, onClear, onEdit, onRemove, onClose,
         <Button data-annotation-clear type="button" size="icon-sm" variant="ghost" aria-label={t("annotations.clear")}
           disabled={!total || busy} className="rounded-lg hover:bg-white/12 hover:text-white" onClick={onClear}><Trash2Icon /></Button>
       </div>
-      <Button type="button" data-annotation-add size="sm" disabled={busy || !total} onClick={onAdd}
+      <Button type="button" data-annotation-add size="sm" disabled={busy || readOnly || !total || items.some(item => item.finish)} onClick={onAdd}
         className="mx-0.5 h-8 rounded-xl bg-blue-600 px-2 text-xs text-white hover:bg-blue-500 @min-[400px]/notes:px-3">
         {t("annotations.add")}
       </Button>
@@ -128,9 +129,12 @@ export function AnnotationBar({ items, view, onClear, onEdit, onRemove, onClose,
               <Button type="button" variant="ghost" size="icon-xs" disabled={busy}
                 aria-label={t("annotations.remove", { index: item.index })} onClick={() => onRemove(item.id)}><Trash2Icon /></Button>
             </div>
-            <Input data-comment-id={item.id} disabled={busy} aria-label={t("annotations.edit", { index: item.index })}
+            <div className="flex items-center gap-1">
+            <Input readOnly={readOnly} onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) item.finish?.() }} data-comment-id={item.id} disabled={busy} aria-label={t("annotations.edit", { index: item.index })}
               placeholder={t("annotations.placeholder")} value={item.question}
               className="mt-1 h-8 text-sm" onChange={event => onEdit(item.id, event.currentTarget.value)} />
+            {item.finish && <Button type="button" size="xs" onClick={item.finish}>{t("annotations.save")}</Button>}
+            </div>
           </div>)}
         </motion.div>}
       </AnimatePresence>

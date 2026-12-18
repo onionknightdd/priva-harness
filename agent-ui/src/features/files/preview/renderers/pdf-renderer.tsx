@@ -1,3 +1,4 @@
+import { useReadingPosition } from "../use-reading-position"
 import * as React from "react"
 import { createPortal } from "react-dom"
 import {
@@ -7,6 +8,7 @@ import {
   ZoomMode,
   type PDFViewerRef,
   type PluginRegistry,
+  type ZoomLevel,
 } from "@embedpdf/react-pdf-viewer"
 import { useTheme } from "next-themes"
 import { useTranslation } from "react-i18next"
@@ -40,7 +42,21 @@ export function PdfRenderer({
   const [thumbnailPage, setThumbnailPage] = React.useState<number | null>(null)
   const [searchQuery, setSearchQuery] = React.useState<string | null>(null)
   const searchInput = React.useRef<HTMLInputElement>(null)
-  const fileActions = useFileAssist() !== null
+  const assist = useFileAssist()
+  const fileActions = assist !== null
+  const path = assist?.activeFile?.id === fileId ? assist.activeFile.path : undefined
+  useReadingPosition<{ page: number; zoom: ZoomLevel }>(path, !!reader, value => {
+    if (!reader || value.page > reader.scroll.getTotalPages()) return
+    reader.zoom.requestZoom(value.zoom)
+    reader.scroll.scrollToPage({ pageNumber: value.page, behavior: "instant" })
+  }, save => {
+    if (!reader) return () => {}
+    const record = () => save({ page: reader.scroll.getCurrentPage(), zoom: reader.zoom.getState().zoomLevel })
+    const page = reader.scroll.onPageChange(record)
+    const zoom = reader.zoom.onStateChange(record)
+    record()
+    return () => { page(); zoom() }
+  })
   const { clearSelection, reportSelection } =
     usePreviewSelectionReporter(fileId)
 

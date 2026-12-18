@@ -399,6 +399,7 @@ export function OfficeAssistOverlay({ fileId, containerRef, surface, changes }: 
           input: {
             placeholder: t("annotations.placeholder"), confirmLabel: t("annotations.save"),
             onOpen: () => { const target = candidateRef.current; if (target) assist.lock(target) },
+            onDismiss: assist?.pauseInput, onDraft: question => assist.remember(question),
             onConfirm: (question) => assist.confirm(question),
           },
         }]} />

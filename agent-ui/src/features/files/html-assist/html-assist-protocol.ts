@@ -36,6 +36,7 @@ export function parseHtmlAssistCommand(value: unknown): HtmlAssistCommand | null
     case "draft": valid = keys(value, [...fields, "nodeId"]) && (value.nodeId === null || identity(value.nodeId)); break
     case "items": valid = keys(value, [...fields, "nodeIds"]) && list(value.nodeIds, identity, limits.items); break
     case "capture": valid = keys(value, [...fields, "requestId", "nodeId"]) && requestId(value.requestId) && identity(value.nodeId); break
+    case "restore":
     case "validate": valid = keys(value, [...fields, "requestId", "locators"]) && requestId(value.requestId) && list(value.locators, isHtmlElementLocator, limits.items); break
     case "reveal": valid = keys(value, [...fields, "requestId", "locator"]) && requestId(value.requestId) && isHtmlElementLocator(value.locator); break
   }
@@ -54,6 +55,7 @@ export function parseHtmlAssistEvent(value: unknown): HtmlAssistEvent | null {
     case "focus-menu": valid = keys(value, fields); break
     case "geometry": valid = keys(value, [...fields, "nodes"]) && list(value.nodes, (node) => record(node) && keys(node, ["nodeId", "box"]) && identity(node.nodeId) && (node.box === null || isHtmlElementBox(node.box)), limits.items + 3); break
     case "invalid": valid = keys(value, [...fields, "nodeIds", "reason"]) && list(value.nodeIds, identity, limits.items + 3) && reason(value.reason); break
+    case "restored": valid = keys(value, [...fields, "requestId", "locators"]) && requestId(value.requestId) && list(value.locators, value => value === null || isHtmlElementLocator(value), limits.items); break
     case "validation": valid = keys(value, [...fields, "requestId", "results"]) && requestId(value.requestId) && list(value.results, (result) => record(result) && keys(result, ["nodeId", "valid"], ["reason"]) && identity(result.nodeId) && typeof result.valid === "boolean" && (!Object.hasOwn(result, "reason") || reason(result.reason)), limits.items); break
     case "revealed": valid = keys(value, [...fields, "requestId", "nodeId", "box"]) && requestId(value.requestId) && identity(value.nodeId) && isHtmlElementBox(value.box); break
     case "error": valid = keys(value, [...fields, "message"], ["requestId"]) && string(value.message, 1000) && (!Object.hasOwn(value, "requestId") || requestId(value.requestId)); break

@@ -27,38 +27,45 @@ function Handles() {
 }
 export const WhiteboardAnchor = memo(function WhiteboardAnchor() { return <Handles /> })
 
-function EditableText({ value, label, onCommit, className = "" }: { value: string; label: string; onCommit(value: string): void; className?: string }) {
-  const { disabled } = useContext(WhiteboardEditContext)
+function EditableText({ field, value, label, onCommit, className = "" }: { field: string; value: string; label: string; onCommit(value: string): void; className?: string }) {
+  const { disabled, restored, remember, cancel: discard } = useContext(WhiteboardEditContext)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(value)
   const cancel = useRef(false)
+  useLayoutEffect(() => {
+    if (restored?.key === field && !disabled && restored.text !== value) {
+      setDraft(restored.text)
+      setEditing(true)
+    }
+  }, [field, restored, disabled, value])
   function begin() { if (disabled) return; cancel.current = false; setDraft(value); setEditing(true) }
   if (!editing) return <div className={`wb-label ${className}`} role="button" tabIndex={disabled ? -1 : 0} aria-label={label} aria-disabled={disabled} onKeyDown={event => {
     if (event.key === "Enter" || event.key === "F2") { event.preventDefault(); event.stopPropagation(); begin() }
   }} onDoubleClick={event => { event.stopPropagation(); begin() }}>{value}</div>
-  return <textarea autoFocus aria-label={label} className={`wb-edit nodrag nopan nowheel ${className}`} value={draft} onChange={event => setDraft(event.target.value)} onBlur={() => {
+  return <textarea autoFocus aria-label={label} className={`wb-edit nodrag nopan nowheel ${className}`} value={draft} onChange={event => { setDraft(event.target.value); remember?.({ key: field, original: value, text: event.target.value }) }} onBlur={() => {
     setEditing(false)
-    if (!cancel.current && draft !== value) onCommit(draft)
+    if (!cancel.current && draft !== value && (restored?.key !== field || restored.original === value)) onCommit(draft)
   }} onKeyDown={event => {
     event.stopPropagation()
-    if (event.key === "Escape") { cancel.current = true; setEditing(false) }
+    if (event.key === "Escape") { cancel.current = true; discard?.(); setEditing(false) }
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) event.currentTarget.blur()
   }} />
 }
 
-function TableCell({ text, label, onCommit }: { text: string; label: string; onCommit(value: string): void }) {
-  const { disabled } = useContext(WhiteboardEditContext)
+function TableCell({ field, text, label, onCommit }: { field: string; text: string; label: string; onCommit(value: string): void }) {
+  const { disabled, restored, remember, cancel: discard } = useContext(WhiteboardEditContext)
+  const current = restored?.key === field ? restored.text : text
   const focused = useRef(false)
   const cancelled = useRef(false)
   const [draft, setDraft] = useState<string | null>(null)
-  return <input aria-label={label} disabled={disabled} className="nodrag nopan" value={focused.current && draft !== null ? draft : text} onFocus={() => { focused.current = true; cancelled.current = false; setDraft(text) }} onChange={event => setDraft(event.target.value)} onBlur={() => {
+  return <input aria-label={label} disabled={disabled} className="nodrag nopan" value={focused.current && draft !== null ? draft : current} onFocus={() => { focused.current = true; cancelled.current = false; setDraft(current) }} onChange={event => { setDraft(event.target.value); remember?.({ key: field, original: text, text: event.target.value }) }} onBlur={() => {
     focused.current = false
-    if (!cancelled.current && draft !== null && draft !== text) onCommit(draft)
+    if (!cancelled.current && draft !== null && draft !== text && (restored?.key !== field || restored.original === text)) onCommit(draft)
     setDraft(null)
   }} onKeyDown={event => {
     event.stopPropagation()
     if (event.key === "Enter") event.currentTarget.blur()
-    if (event.key === "Escape") { cancelled.current = true; event.currentTarget.blur() }
+    if (event.key === "Escape") { cancelled.current = true; discard?.(); event.currentTarget.blur() }
   }} />
 }
 
@@ -86,7 +93,7 @@ export const WhiteboardElement = memo(function WhiteboardElement({ id, data, sel
   }, [drawing, e, w, h])
   const update = (patch: Record<string, unknown>) => write([{ op: "update", id, patch }])
   const style = { "--wb-delay": `${cue?.delay ?? 0}ms`, "--wb-trace-duration": `${e.type === "stroke" ? 900 : 520}ms` } as CSSProperties
-  const label = <EditableText value={e.text ?? ""} label={t("whiteboard.editLabel")} onCommit={text => update({ text })} />
+  const label = <EditableText field={JSON.stringify([id])} value={e.text ?? ""} label={t("whiteboard.editLabel")} onCommit={text => update({ text })} />
   let content
   if (e.type === "shape" || e.type === "container") {
     const [body, cap] = shapePaths(e.type === "shape" ? e.kind : "rounded", w, h)
@@ -107,7 +114,7 @@ export const WhiteboardElement = memo(function WhiteboardElement({ id, data, sel
   }
   else if (e.type === "image") content = <img src={e.src} alt={e.alt ?? e.text ?? ""} draggable={false} referrerPolicy="no-referrer" className="wb-image" />
   else if (e.type === "html") content = <><div className="wb-embed-title">{label}</div><WhiteboardEmbed html={e.html} state={e.state} title={e.text || "Whiteboard application"} disabled={disabled} onState={state => update({ state })} /></>
-  else if (e.type === "table") content = <div className="wb-table-scroll nodrag nowheel"><table><thead><tr>{e.columns.map((column, col) => <th key={col}><TableCell text={column} label={`${t("whiteboard.editLabel")} ${col + 1}`} onCommit={text => tableCell(id, -1, col, text)} /></th>)}</tr></thead><tbody>{e.rows.map((row, rowIndex) => <tr key={rowIndex} style={{ "--wb-row-delay": `${rowIndex * 55}ms` } as CSSProperties}>{e.columns.map((_, col) => <td key={col}><TableCell text={row[col] ?? ""} label={`${rowIndex + 1}, ${col + 1}`} onCommit={text => tableCell(id, rowIndex, col, text)} /></td>)}</tr>)}</tbody></table></div>
+  else if (e.type === "table") content = <div className="wb-table-scroll nodrag nowheel"><table><thead><tr>{e.columns.map((column, col) => <th key={col}><TableCell field={JSON.stringify([id, -1, col])} text={column} label={`${t("whiteboard.editLabel")} ${col + 1}`} onCommit={text => tableCell(id, -1, col, text)} /></th>)}</tr></thead><tbody>{e.rows.map((row, rowIndex) => <tr key={rowIndex} style={{ "--wb-row-delay": `${rowIndex * 55}ms` } as CSSProperties}>{e.columns.map((_, col) => <td key={col}><TableCell field={JSON.stringify([id, rowIndex, col])} text={row[col] ?? ""} label={`${rowIndex + 1}, ${col + 1}`} onCommit={text => tableCell(id, rowIndex, col, text)} /></td>)}</tr>)}</tbody></table></div>
   return <>
     <NodeResizer isVisible={selected && !disabled} minWidth={32} minHeight={24} onResizeEnd={(_, params) => update({ x: params.x, y: params.y, w: params.width, h: params.height })} />
     <div ref={root} className={`wb-element wb-${e.type} wb-color-${e.color ?? "plain"}${cue ? " wb-drawing" : ""}`} style={style}>{content}</div>
@@ -148,7 +155,7 @@ export const WhiteboardArrow = memo(function WhiteboardArrow(props: EdgeProps<Wh
     <BaseEdge id={props.id} path={path} pathLength={1} style={{ stroke: "var(--wb-wire)", strokeWidth: props.selected ? 2.5 : 1.5 }} />
     <path ref={arrowPath} className="wb-arrow-head" d={path} fill="none" stroke="none" strokeWidth={props.selected ? 2.5 : 1.5} markerEnd={props.markerEnd} />
     {data?.cue && <circle className="wb-pen" r="3" style={{ offsetPath: `path('${path}')` }} />}
-    {data?.element.label && <EdgeLabelRenderer><div ref={labelRoot} className={`wb-arrow-label nodrag nopan${data.cue ? " wb-arrow-label-drawing" : ""}`} style={labelStyle}><div className="wb-arrow-label-content"><EditableText value={data.element.label} label={t("whiteboard.editLabel")} onCommit={label => write([{ op: "update", id: props.id, patch: { label } }])} /></div></div></EdgeLabelRenderer>}
+    {data?.element.label && <EdgeLabelRenderer><div ref={labelRoot} className={`wb-arrow-label nodrag nopan${data.cue ? " wb-arrow-label-drawing" : ""}`} style={labelStyle}><div className="wb-arrow-label-content"><EditableText field={JSON.stringify([props.id])} value={data.element.label} label={t("whiteboard.editLabel")} onCommit={label => write([{ op: "update", id: props.id, patch: { label } }])} /></div></div></EdgeLabelRenderer>}
     {drawing && drawingBounds && <WhiteboardDrawingFrame id={props.id} animations={animations} bounds={drawingBounds} />}
   </g>
 })

@@ -1,3 +1,6 @@
+import { useRecordDraft } from "@/features/drafts/use-record-draft"
+import { useDraftRoute } from "@/features/drafts/draft-context"
+import { formatFileAnnotation } from "@/features/agent-message/file-annotation"
 import * as React from "react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { useTranslation } from "react-i18next"
@@ -211,7 +214,28 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
     workspace?.clearPendingAnnotation(pending.selectionId)
   }, [pending, status, revision, file.path, workspace, t])
 
-  const changeTool = (next: Tool) => { scene.current?.setPlaying(false); setPlaying(false); setTool(next); setPanel(true); setAnchors([]); pointer.current = null; setNotice("") }
+  const { session: destination } = useDraftRoute()
+  const selection = useRecordDraft<{ tool: Tool; anchors: ModelAnchor[]; question: string; view?: ModelFileAnnotation["view"]; units: ModelUnits; destination?: string; handoff?: string }>(
+    "model", workspace && status === "ready" ? file.path : undefined, (value, changed) => {
+      if (pending) return
+      setPanel(true)
+      setQuestion(value.question)
+      if (changed) { setNotice(t("modelPreview.stale")); return }
+      setTool(value.tool)
+      setAnchors(value.anchors)
+      setUnits(value.units)
+      if (value.view && scene.current) {
+        scene.current.restore(value.view)
+        setClipping(value.view.clipping)
+        setPresentation(scene.current.presentation)
+      }
+    }, { count: 1, base: revision })
+  const remember = (question: string, anchors: ModelAnchor[], handoff?: string) => {
+    if (question || anchors.length) selection.save({ tool, question, anchors, units, view: scene.current?.view(), handoff, destination })
+    else selection.clear()
+  }
+  const resetSelection = () => { setAnchors([]); setQuestion(""); selection.clear() }
+  const changeTool = (next: Tool) => { scene.current?.setPlaying(false); setPlaying(false); setTool(next); setPanel(true); resetSelection(); pointer.current = null; setNotice("") }
   const changeView = (update: (viewport: ModelScene) => void) => {
     const viewport = scene.current
     if (!viewport) return
@@ -236,7 +260,9 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
     if (!anchor) return
     scene.current?.setPlaying(false); setPlaying(false)
     const count = tool === "angle" ? 3 : tool === "distance" ? 2 : 1
-    setAnchors((current) => current.length >= count ? [anchor] : [...current, anchor]); setPanel(true); setNotice("")
+    const selected = anchors.length >= count ? [anchor] : [...anchors, anchor]
+    remember(question, selected)
+    setAnchors(selected); setPanel(true); setNotice("")
   }
   const updateClip = (enabled: boolean, axis = clipAxis, position = clipPosition, reverse = clipReverse) => {
     setClipAxis(axis); setClipPosition(position); setClipReverse(reverse)
@@ -295,7 +321,7 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
       }
       const inserted = workspace.insertFileAnnotation(annotation, question.trim() || label("askDefault"))
       setNotice(label(inserted ? "sent" : "sendFailed"))
-      if (inserted) setQuestion("")
+      if (inserted) { remember(question, anchors, formatFileAnnotation(annotation)); setQuestion("") }
     } catch { setNotice(label("screenshotFailed")) }
     finally { setSending(false) }
   }
@@ -312,7 +338,7 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
     <div role="toolbar" aria-label={label("title")} className="flex min-h-10 shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1">
       <ModelViewMenus ready={ready} mesh={mesh} presentation={presentation} exporting={exporting} host={host} onView={focusView}
         print={metadata?.print} onPlate={index => {
-          setAnchors([]); setClipping(undefined)
+          resetSelection(); setClipping(undefined)
           changeView(viewport => viewport.setPlate(index))
         }}
         onProjection={(projection) => changeView((viewport) => viewport.setProjection(projection))}
@@ -346,7 +372,7 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
           onPointerUp={takePoint} onPointerCancel={() => { pointer.current = null }}
           onKeyDown={(event) => {
             if (quad) return
-            if (event.key === "Escape") { setAnchors([]); setPanel(false) }
+            if (event.key === "Escape") { resetSelection(); setPanel(false) }
             else if (event.key === "Home") { event.preventDefault(); focusView("fit") }
             else if (event.key === "+" || event.key === "=") { event.preventDefault(); scene.current?.controls.zoomBy(1.25) }
             else if (event.key === "-") { event.preventDefault(); scene.current?.controls.zoomBy(0.8) }
@@ -385,9 +411,9 @@ export function ModelRenderer({ file, active = true, sourceContext, viewStates }
           <ModelSelect label={label("unit")} value={units.metersPerUnit === null ? "model" : units.displayUnit} disabled={units.metersPerUnit === null} options={unitOptions} onChange={(value) => setUnits((current) => ({ ...current, displayUnit: value as ModelUnits["displayUnit"] }))} />
           {metadata?.unit.source === "unknown" && <ModelSelect label={label("sourceUnit")} value={Object.entries(METERS_PER_UNIT).find(([key, scale]) => key !== "model" && scale === units.metersPerUnit)?.[0] ?? "model"} options={unitOptions} onChange={(value) => setUnits({ metersPerUnit: value === "model" ? null : METERS_PER_UNIT[value as keyof typeof METERS_PER_UNIT], source: value === "model" ? "unknown" : "user", displayUnit: value as ModelUnits["displayUnit"] })} />}
           {units.metersPerUnit === null && <p className="text-xs text-muted-foreground">{label("declareUnit")}</p>}
-          {workspace && <Input aria-label={label("askPlaceholder")} placeholder={label("askPlaceholder")} value={question} onChange={(event) => setQuestion(event.target.value)} className="text-xs" />}
+          {workspace && <Input aria-label={label("askPlaceholder")} placeholder={label("askPlaceholder")} value={question} onChange={(event) => { setQuestion(event.target.value); remember(event.target.value, anchors) }} className="text-xs" />}
           {workspace?.canAttachFiles && <label className="flex items-center justify-between gap-2 text-xs">{label("includeScreenshot")}<Switch size="sm" checked={includeScreenshot} onCheckedChange={setIncludeScreenshot} /></label>}
-          <Button size="xs" variant="ghost" disabled={!anchors.length} onClick={() => setAnchors([])}>{label("clear")}</Button>
+          <Button size="xs" variant="ghost" disabled={!anchors.length} onClick={resetSelection}>{label("clear")}</Button>
         </>}
         <p className="text-xs leading-relaxed text-muted-foreground">{label(metadata?.kind === "pointcloud" ? "pointsApproximate" : "approximate")}</p>
         {metadata?.warnings.map((warning) => <p key={warning} className="text-xs text-muted-foreground">{warning}</p>)}

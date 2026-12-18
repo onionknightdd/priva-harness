@@ -6,9 +6,12 @@ import * as React from "react"
 import { PinnedListItem, PinnedListTrigger } from "@animate-ui/react/primitives/pinned-list"
 import { MoreHorizontalIcon, PinIcon, TagIcon } from "lucide-react"
 import { motion, useIsPresent, useReducedMotionConfig } from "motion/react"
+import { useRecordDraft } from "@/features/drafts/use-record-draft"
 import { useTranslation } from "react-i18next"
 
 import { ApplicationControlIcon } from "@/features/desktop-app/application-control-icon"
+import { sessionScope } from "@/features/drafts/draft-store"
+import { SessionBadge } from "@/features/drafts/drafts"
 import { useSessionStream } from "@/features/desktop-app/stream-presence"
 import { StatusDot } from "@/components/kibo-ui/status"
 import {
@@ -94,8 +97,10 @@ export const ProjectSessionItem = React.memo(function ProjectSessionItem({
   const shouldReduceMotion = Boolean(useReducedMotionConfig())
   const isPresent = useIsPresent()
   const title = sessionDisplayTitle(session, untitled)
+  const { runHarnessId } = useHarness()
   const [editing, setEditing] = React.useState(false)
   const [draft, setDraft] = React.useState(title)
+  const recovery = useRecordDraft<string>("form", editing ? "title" : undefined, setDraft, { scope: sessionScope(runHarnessId ?? "", session.sessionId) })
   const inputRef = React.useRef<HTMLInputElement>(null)
   const skipBlurCommitRef = React.useRef(false)
   const tagged = session.tags.length > 0
@@ -132,13 +137,19 @@ export const ProjectSessionItem = React.memo(function ProjectSessionItem({
     setEditing(false)
 
     if (!commit || !nextTitle || nextTitle === title) {
+      recovery.clear()
       setDraft(title)
       return
     }
 
-    void onRename(session, nextTitle)
+    void onRename(session, nextTitle).then(recovery.clear)
   }
 
+  // A wide count needs a little more room next to a persistent pin.
+  const actionsClass = cn(
+    "absolute top-1/2 right-1 z-[2] flex -translate-y-1/2 items-center gap-px",
+    session.pinned && "group-has-[[data-wide-draft]]/menu-sub-item:right-3 group-hover/menu-sub-item:right-1! group-focus-within/menu-sub-item:right-1!"
+  )
   const pinAction = (
     <div className={session.pinned ? undefined : sessionHoverRevealClassName}>
       <TooltipHint content={pinLabel}>
@@ -198,7 +209,7 @@ export const ProjectSessionItem = React.memo(function ProjectSessionItem({
               value={draft}
               aria-label={t("sidebar.projects.renameSession")}
               className="h-7 border-0 bg-[color-mix(in_oklch,var(--sidebar-accent),black_6%)] px-2 shadow-none focus-visible:border-0 focus-visible:ring-0 dark:bg-[color-mix(in_oklch,var(--sidebar-accent),black_12%)]"
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => { setDraft(event.target.value); recovery.save(event.target.value) }}
               onClick={(event) => event.stopPropagation()}
               onPointerDown={(event) => event.stopPropagation()}
               onBlur={() => {
@@ -241,12 +252,13 @@ export const ProjectSessionItem = React.memo(function ProjectSessionItem({
                 runningLabel={t("sidebar.projects.sessionRunning")}
                 warmLabel={t("sidebar.projects.sessionWarm")}
               />
-              <span>{title}</span>
+              <span className="truncate">{title}</span>
+              <SessionBadge id={session.sessionId} active={isActive} />
             </SidebarMenuSubButton>
           </TooltipHint>
         )}
         {editing ? null : !armed ? (
-          <div className="absolute top-1/2 right-1 z-[2] flex -translate-y-1/2 items-center gap-px">
+          <div className={actionsClass}>
             <div className={tagged ? undefined : sessionHoverRevealClassName}>
               <button
                 type="button"
@@ -269,7 +281,7 @@ export const ProjectSessionItem = React.memo(function ProjectSessionItem({
             </div>
           </div>
         ) : (
-          <div className="absolute top-1/2 right-1 z-[2] flex -translate-y-1/2 items-center gap-px">
+          <div className={actionsClass}>
             <div className={tagged ? undefined : sessionHoverRevealClassName}>
               <SessionTagPopover
                 session={session}

@@ -5,6 +5,9 @@
 @import "streamdown/styles.css";
 @import "katex/dist/katex.min.css";
 @import "tw-shimmer";
+/* Adding ::highlight rules at first file open invalidates every text node
+   in the chat while Workspace is sliding in. */
+@import "./features/files/selection/source-selection-actions.css";
 
 @source "../node_modules/streamdown/dist/*.js";
 @source "../node_modules/@streamdown/code/dist/*.js";

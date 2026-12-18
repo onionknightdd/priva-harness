@@ -41,6 +41,7 @@ export function useHtmlAssist({ fileId, content, nonce, iframeRef, menuRef }: {
   const [revealed, setRevealed] = React.useState<{ nodeId: string; index: number; box: HtmlElementBox } | null>(null)
   const [readyScope, setReadyScope] = React.useState<typeof scope | null>(null)
   const [fileRevision, setFileRevision] = React.useState<{ scope: typeof scope; value: string } | null>(null)
+  const [documentId, setDocumentId] = React.useState("")
   const ready = readyScope === scope
   const revision = fileRevision?.scope === scope ? fileRevision.value : null
   const enabled = Boolean(assist?.enabled && isActiveFile && ready && revision)
@@ -102,7 +103,7 @@ export function useHtmlAssist({ fileId, content, nonce, iframeRef, menuRef }: {
       }
       const current = live.current
       switch (message.type) {
-        case "ready": setReadyScope(scope); break
+        case "ready": setDocumentId(message.documentId); setReadyScope(scope); break
         case "focus-menu":
           if (!current.enabled) break
           if (focusFrame !== null) cancelAnimationFrame(focusFrame)
@@ -167,7 +168,27 @@ export function useHtmlAssist({ fileId, content, nonce, iframeRef, menuRef }: {
     post({ type: "enable", enabled: enabled && Boolean(revision) })
     if (!enabled) setCandidate(null)
   }, [enabled, post, ready, revision])
-  const retained = JSON.stringify(items.map((item) => item.annotation.locator.nodeId))
+  // Node ids belong to one iframe. Re-resolve previously saved references
+  // against the unchanged document before subscribing to their geometry.
+  const previous = JSON.stringify(items.filter(item => item.annotation.locator.documentId !== documentId)
+    .map(item => ({ id: item.annotation.selectionId, locator: item.annotation.locator })))
+  React.useEffect(() => {
+    if (!enabled || previous === "[]" || assist?.mismatch) return
+    const targets = JSON.parse(previous) as { id: string; locator: HtmlElementLocator }[]
+    let stale = false
+    void request({ type: "restore", requestId: crypto.randomUUID(), locators: targets.map(t => t.locator) })
+      .then(response => {
+        if (stale || response.type !== "restored") return
+        const matched = new Map<string, HtmlElementLocator>()
+        response.locators.forEach((locator, index) => {
+          if (locator && targets[index] && locator.documentId === documentId) matched.set(targets[index].id, locator)
+        })
+        if (matched.size) live.current.assist?.rebindHtml(matched)
+        if (matched.size !== targets.length) live.current.assist?.reportError(live.current.t("filePreview.htmlAssist.changed"))
+      }).catch(() => { if (!stale) live.current.assist?.reportError(live.current.t("filePreview.htmlAssist.changed")) })
+    return () => { stale = true }
+  }, [assist?.mismatch, enabled, documentId, previous, request])
+  const retained = JSON.stringify(items.filter(item => item.annotation.locator.documentId === documentId).map(item => item.annotation.locator.nodeId))
   // Retain confirmed nodes before unlocking the draft in the iframe.
   React.useEffect(() => {
     if (ready) post({ type: "items", nodeIds: JSON.parse(retained) as string[] })

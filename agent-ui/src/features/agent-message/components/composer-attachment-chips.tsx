@@ -78,7 +78,7 @@ export function ComposerAttachmentChips({
                         ? t("uploadQueue.percentage", { percentage: Math.round(attachment.progress) })
                         : attachment.status === "error"
                           ? attachment.error || t("agentMessage.attachmentUploadIncomplete")
-                          : formatComposerAttachmentSize(attachment.file.size)}
+                          : formatComposerAttachmentSize(attachment.uploaded?.size ?? attachment.file.size)}
                     </AttachmentDescription>
                   </TooltipHint>
                 </AttachmentContent>

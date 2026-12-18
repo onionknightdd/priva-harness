@@ -15,7 +15,7 @@ import {
 } from "./components/file-operation-dialogs"
 import { FileTreePane } from "./components/file-tree-pane"
 import { getFileBrowserParentPath, type FileBrowserItem } from "./file-browser-data"
-import { useFileBrowser } from "./use-file-browser"
+import { RecoveredTree, useFileRecovery, useRecoverableBrowser } from "./use-file-recovery"
 import { watchOfficeFile } from "./office-file-watch"
 import { FILE_SPLIT_MIN_WIDTH, useTreePanelVisibility } from "./use-tree-panel-visibility"
 import { useOptionalWorkspaceFiles } from "@/features/workspace"
@@ -25,19 +25,26 @@ import { dispatchGitUpdated, GIT_UPDATED_EVENT, type GitUpdatedDetail } from "@/
 import { FileGitStatusProvider } from "./components/file-git-status"
 import { FileGitWorkspace } from "./components/file-git-workspace"
 
-export function FileBrowserPage({
-  active = true,
-  className,
-  compact = false,
-  initialDirectory,
-}: {
+type FileBrowserPageProps = {
   active?: boolean
   className?: string
   compact?: boolean
   initialDirectory?: string
-}) {
+}
+
+export function FileBrowserPage(props: FileBrowserPageProps) {
+  const browser = useRecoverableBrowser(props.active, props.compact)
+  return <FileBrowserContent browser={browser} {...props} />
+}
+
+export function FileBrowserContent({
+  browser,
+  active = true,
+  className,
+  compact = false,
+  initialDirectory,
+}: FileBrowserPageProps & { browser: ReturnType<typeof useRecoverableBrowser> }) {
   const { t } = useTranslation()
-  const browser = useFileBrowser()
   const { openPath } = browser
   const workspaceFiles = useOptionalWorkspaceFiles()
   const [requestedMode, setPreviewMode] = React.useState<{ path: string; mode: FilePreviewMode }>()
@@ -91,8 +98,10 @@ export function FileBrowserPage({
     }
   }, [browser.breadcrumb, git.repository, gitViewRoot, view])
 
-  const panels = useTreePanelVisibility(narrow)
+  const panels = useTreePanelVisibility(narrow, browser.restored?.view?.tree)
   const directoryRequest = compact && active ? workspaceFiles?.pendingDirectory : null
+  const hasDrafts = browser.total > 0
+  const linked = browser.linked
   const consumedRequest = React.useRef<typeof directoryRequest>(null)
   const revealDirectory = React.useEffectEvent((gitRoot: string | null) => {
     if (gitRoot) {
@@ -110,6 +119,12 @@ export function FileBrowserPage({
     const request = directoryRequest?.cwd === initialDirectory && directoryRequest !== consumedRequest.current
       ? directoryRequest : null
     if (!request && initializedDirectory === initialDirectory) return
+    // Recovery restores its own folder alongside the preview. Avoid a
+    // second navigation through the session cwd and all its ancestors.
+    if (!initializedDirectory && !linked && hasDrafts) {
+      setInitializedDirectory(initialDirectory)
+      return
+    }
     let cancelled = false
     void goToDirectory(initialDirectory).then((loaded) => {
       if (cancelled) return
@@ -120,7 +135,7 @@ export function FileBrowserPage({
       }
     })
     return () => { cancelled = true }
-  }, [browser.rootPath, directoryRequest, goToDirectory, initialDirectory, initializedDirectory])
+  }, [browser.rootPath, directoryRequest, goToDirectory, initialDirectory, initializedDirectory, linked, hasDrafts])
 
   React.useLayoutEffect(() => {
     if (!pageRef.current) return
@@ -248,27 +263,34 @@ export function FileBrowserPage({
     }
   }, [])
 
+  const recovery = useFileRecovery(browser, panels, active,
+    () => { setView("files"); setPreviewMode(undefined) })
+  // When both reads finished during the slide, give the active file the
+  // first commit. The virtual tree can follow at a lower priority.
+  const treeReady = React.useDeferredValue(!browser.initialLoading, false)
   const treePane = (
-    <FileGitStatusProvider decorations={gitDecorations}>
-      <FileTreePane
-        compact={compact}
-        activeFilePath={currentFile?.path}
-        initialError={browser.initialError}
-        initialLoading={browser.initialLoading}
-        loadingDirectories={browser.loadingDirectories}
-        model={browser.model}
-        rootPath={browser.rootPath}
-        selectedItemPath={browser.selectedItemPath}
-        onDeleteRequest={setDeleteTarget}
-        onDownload={handleDownload}
-        onItemSelect={handleItemSelect}
-        onLocate={browser.locateFile}
-        onRefresh={async () => { await browser.refreshLoadedDirectories(); git.refresh() }}
-        onRetry={browser.loadInitialDirectory}
-        onUpload={handleUploadRequest}
-        onVisibleContentOverflow={view === "files" ? panels.fitTreeToNameOverflow : undefined}
-      />
-    </FileGitStatusProvider>
+    <RecoveredTree.Provider value={recovery}>
+      <FileGitStatusProvider decorations={gitDecorations}>
+        <FileTreePane
+          compact={compact}
+          activeFilePath={currentFile?.path}
+          initialError={browser.initialError}
+          initialLoading={browser.initialLoading || !treeReady}
+          loadingDirectories={browser.loadingDirectories}
+          model={browser.model}
+          rootPath={browser.rootPath}
+          selectedItemPath={browser.selectedItemPath}
+          onDeleteRequest={setDeleteTarget}
+          onDownload={handleDownload}
+          onItemSelect={handleItemSelect}
+          onLocate={browser.locateFile}
+          onRefresh={async () => { await browser.refreshLoadedDirectories(); git.refresh() }}
+          onRetry={browser.loadInitialDirectory}
+          onUpload={handleUploadRequest}
+          onVisibleContentOverflow={view === "files" ? panels.fitTreeToNameOverflow : undefined}
+        />
+      </FileGitStatusProvider>
+    </RecoveredTree.Provider>
   )
 
   const filePreview = (

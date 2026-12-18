@@ -1,3 +1,5 @@
+import type { DraftStore } from '../../core/contract/draft-store.js'
+import { draftRoutes } from './route/drafts.js'
 import { ComputerActivity } from '../../harness/desktop-app/computer-activity.js'
 import type { DesktopWorker } from '../../core/contract/desktop-app.js'
 import type { CreativityEngine } from '../../core/contract/creativity-3d.js'
@@ -73,6 +75,7 @@ export interface BuildHttpServerOptions {
   readonly modelAssets?: ModelAssets
   readonly pointClouds?: PointClouds
   readonly userFileSystem: UserFileSystem
+  readonly drafts?: DraftStore
   readonly gitStatusReader?: GitStatusReader
   readonly gitRepositoryService?: GitRepositoryService
   readonly modelProfileService: ModelProfileService
@@ -162,6 +165,7 @@ export function buildHttpServer(options: BuildHttpServerOptions): FastifyInstanc
       parts: 17,
     },
   })
+  if (options.drafts) void server.register(draftRoutes, { store: options.drafts, limit: options.userFileSystem.maxUploadBytes })
   void server.register(userFileRoutes, { fileSystem: options.userFileSystem })
   void server.register(a2uiRoutes)
   if (options.modelAssets !== undefined) {

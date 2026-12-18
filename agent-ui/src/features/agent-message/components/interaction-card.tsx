@@ -1,3 +1,4 @@
+import { useDraftStore, useFileScope } from "@/features/drafts/draft-context"
 import { useId, useRef, useState, type ReactNode, type Ref } from "react"
 import { useTranslation } from "react-i18next"
 import { ChevronDown, MessageCircleQuestionMark, TriangleAlert } from "lucide-react"
@@ -20,20 +21,25 @@ export function InteractionCard({ request, count, connected, onRespond }: {
   const { t } = useTranslation()
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const store = useDraftStore()
+  const scope = useFileScope()
   const sending = useRef(false)
   const respond = async (response: InteractionResponse) => {
     if (sending.current || !connected) return
     sending.current = true
     setSubmitting(true)
     setError(null)
-    try { await onRespond(response) }
+    try {
+      await onRespond(response)
+      if (request.kind === "question") store?.remove({ scope, kind: "answer", path: request.requestId })
+    }
     catch (error) { setError(error instanceof Error ? error.message : String(error)) }
     finally { sending.current = false; setSubmitting(false) }
   }
   const skip = () => { void respond({ requestId: request.requestId, decision: "deny" }) }
   return <div data-interaction-card={request.kind} className="w-full min-w-0">
     {count > 1 ? <p className="mb-2 text-xs text-muted-foreground">{t("interaction.pendingCount", { count })}</p> : null}
-    {request.kind === "question" ? <ApprovalCard
+    {request.kind === "question" ? <ApprovalCard requestId={request.requestId}
       questions={request.questions.map((question) => ({ id: question.id, q: question.question, type: question.multiSelect ? "check" : "radio", options: question.options, allowCustom: question.allowCustom, initialText: question.initialText, multiline: question.multiline }))}
       labels={{ skip: t("interaction.skip"), continue: t("interaction.continue"), send: t("interaction.send"),
         customPlaceholder: t("interaction.custom"), previous: t("interaction.previous"), next: t("interaction.next"), submitting: t("interaction.submitting"),

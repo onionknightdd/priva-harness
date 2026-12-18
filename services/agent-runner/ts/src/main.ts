@@ -1,3 +1,4 @@
+import { FileDraftStore } from './infrastructure/storage/file-draft-store.js'
 import { randomUUID } from 'node:crypto'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -169,6 +170,7 @@ export async function startServer(): Promise<void> {
     modelAssets,
     pointClouds,
     userFileSystem: fileSystem,
+    drafts: new FileDraftStore(join(runtimeConfig.runtimeHome, 'drafts')),
     gitStatusReader: new NodeGitStatusReader(fileSystem.initialDirectory),
     gitRepositoryService: new NodeGitRepositoryService(fileSystem.initialDirectory),
     modelProfileService,

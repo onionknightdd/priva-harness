@@ -135,7 +135,8 @@ export function WorkspaceShell({
           shellWidth={layout.shellWidth}
           workspaceEnabled={workspaceEnabled}
         >
-          <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+          {/* Keep changes to the inherited sidebar width out of long chats. */}
+          <SidebarInset className="min-h-0 min-w-0 overflow-hidden [--sidebar-width:initial]">
             {children}
           </SidebarInset>
           {workspaceEnabled && (

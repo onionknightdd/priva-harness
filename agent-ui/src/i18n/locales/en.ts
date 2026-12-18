@@ -4,6 +4,23 @@ import { resourcesEn } from "./resources"
 import { modelEn } from "./model"
 
 export const en = {
+  drafts: {
+    notes_one: "{{count}} draft annotation",
+    notes_other: "{{count}} draft annotations",
+    edits_one: "{{count}} unsaved edit",
+    edits_other: "{{count}} unsaved edits",
+    pending: "{{count}} pending",
+    continue: "Continue working",
+    summary: "{{notes}} annotations · {{edits}} edits",
+    offline: "Drafts are not synced to your sandbox. Check your connection.",
+    local: "Local draft storage is unavailable. Stay connected and save frequently.",
+    read: "Could not restore the draft. Reload to retry.",
+    capture: "Could not create a draft copy. Save your work manually.",
+    conflict: "Another device changed this draft. Save or export your local copy.",
+    changed: "The file changed. Review the original selection before using these notes.",
+    download: "Download draft",
+    keep: "Keep draft and close",
+  },
   applicationControl: applicationControlEn,
   creativity: creativityEn,
   whiteboard: {
@@ -805,9 +822,9 @@ export const en = {
     officeEditor: {
       mode: "Edit",
       unsaved: "Unsaved changes",
-      discardTitle: "Discard unsaved changes?",
-      discardFile: "Changes to {{name}} will be lost.",
-      discardAll: "Closing these files will discard their unsaved changes.",
+      discardTitle: "Close with unsaved changes?",
+      discardFile: "Keep a draft to continue editing {{name}} later.",
+      discardAll: "Keep drafts to continue editing these files later.",
       keepEditing: "Keep editing",
       discard: "Discard changes",
       conflict: "The file has changed on disk. Download your edits before reopening it.",

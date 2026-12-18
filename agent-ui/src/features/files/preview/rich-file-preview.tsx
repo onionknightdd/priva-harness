@@ -23,6 +23,7 @@ import { downloadTextFile } from "./download-text-file"
 import { FilePreviewToolbar } from "./file-preview-toolbar"
 import { PreviewRendererBoundary } from "./preview-renderer-boundary"
 import { PreviewRequestState } from "./preview-request-state"
+import { useDraftSelector, useDraftStore, useFileScope } from "@/features/drafts/draft-context"
 import { OfficeEditorHost, OfficeEditorSurface } from "./office-editor-host"
 import { useOfficeEditors } from "./office-editor-sessions"
 import { HtmlRenderer } from "./renderers/html-renderer"
@@ -295,7 +296,12 @@ function FilePreviewContent({
   const [internalMode, setInternalMode] =
     React.useState<FilePreviewMode>("source")
   const { dirtyPaths, discard } = useOfficeEditors()
-  const dirtyIds = files.filter((file) => dirtyPaths.has(file.path)).map((file) => file.id)
+  const scope = useFileScope()
+  const store = useDraftStore()
+  const savedOffices = useDraftSelector(items => JSON.stringify(items.filter(d => d.scope === scope && d.kind === "office").map(d => d.path)))
+  const savedPaths = React.useMemo(() => new Set<string>(JSON.parse(savedOffices)), [savedOffices])
+  const modified = (file: PreviewFile) => dirtyPaths.has(file.path) || savedPaths.has(file.path)
+  const dirtyIds = files.filter(modified).map((file) => file.id)
   // Opening the editor is a per-file choice. The existing preview modes keep
   // their shared preference when moving between tabs or opening another file.
   const [officeModes, setOfficeModes] = React.useState<Map<string, FilePreviewMode>>(() => new Map())
@@ -310,7 +316,8 @@ function FilePreviewContent({
     if (!file) return null
     let preferred = officeModes.get(file.id)
     if (file.id === activeFileId && mode) preferred = mode
-    if (!preferred) preferred = dirtyPaths.has(file.path) ? "office" : internalMode
+    if (!preferred && modified(file)) preferred = "office"
+    if (!preferred) preferred = store?.find({ scope, kind: "annotations", path: file.path })?.mode ?? internalMode
     if (preferred === "office" && (canEditOfficeFile(file) || dirtyPaths.has(file.path))) return "office"
     return getAvailableMode(file, preferred)
   }
@@ -376,13 +383,13 @@ function FilePreviewContent({
           fileTabsId={fileTabsId}
           files={files}
           mode={activeMode}
-          onCloseAll={() => {
-            discard(files.filter((file) => dirtyPaths.has(file.path)).map((file) => file.path))
+          onCloseAll={(keep) => {
+            if (!keep) discard(files.filter(modified).map((file) => file.path))
             onCloseAll()
           }}
-          onFileClose={(fileId) => {
+          onFileClose={(fileId, keep) => {
             const file = files.find((entry) => entry.id === fileId)
-            if (file && dirtyPaths.has(file.path)) discard([file.path])
+            if (!keep && file && modified(file)) discard([file.path])
             onFileClose(fileId)
           }}
           onDownload={handleDownload}
@@ -395,7 +402,7 @@ function FilePreviewContent({
         {renderContent(
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
             {files.length > 0 ? (
-              files.map((file) => (
+              files.map((file) => file.id !== activeFileId && file.status === "loading" ? null : (
                 <FilePreviewPanel
                   key={file.id}
                   pdfToolbar={pdfToolbar}

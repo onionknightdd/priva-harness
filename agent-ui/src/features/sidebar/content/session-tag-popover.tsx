@@ -7,6 +7,9 @@ import {
   motion,
   type Transition,
 } from "motion/react"
+import { useRecordDraft } from "@/features/drafts/use-record-draft"
+import { useHarness } from "@/features/sidebar/header/harness-context"
+import { sessionScope } from "@/features/drafts/draft-store"
 import { useTranslation } from "react-i18next"
 
 import { buttonVariants } from "@/components/ui/button"
@@ -63,6 +66,9 @@ export function SessionTagPopover({
   const { t } = useTranslation()
   const [open, setOpen] = React.useState(false)
   const [draft, setDraft] = React.useState("")
+  const { runHarnessId } = useHarness()
+  const recovery = useRecordDraft<string>("form", open ? "tag" : undefined, setDraft,
+    { scope: sessionScope(runHarnessId ?? "", session.sessionId) })
   const [tags, setTags] = React.useState(session.tags)
   const [pending, setPending] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
@@ -108,6 +114,7 @@ export function SessionTagPopover({
     setError(null)
     try {
       await onSave(session.sessionId, next)
+      if (next.length > tags.length) recovery.clear()
     } catch (caught) {
       setTags(session.tags)
       setError(
@@ -127,6 +134,7 @@ export function SessionTagPopover({
     }
 
     if (tags.some((tag) => tag.toLocaleLowerCase() === nextTag.toLocaleLowerCase())) {
+      recovery.clear()
       setDraft("")
       return
     }
@@ -225,7 +233,7 @@ export function SessionTagPopover({
               placeholder={tags.length === 0 ? t("sidebar.projects.tagPlaceholder") : undefined}
               aria-label={t("sidebar.projects.tag")}
               className="h-5 min-w-12 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => { setDraft(event.target.value); recovery.save(event.target.value) }}
               onClick={(event) => event.stopPropagation()}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
@@ -246,6 +254,7 @@ export function SessionTagPopover({
               disabled={pending}
               onClick={(event) => {
                 event.stopPropagation()
+                recovery.clear()
                 setDraft("")
                 void persist([])
               }}

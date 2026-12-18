@@ -4,6 +4,21 @@ import { resourcesZh } from "./resources"
 import { modelZhCN } from "./model"
 
 export const zhCN = {
+  drafts: {
+    notes: "{{count}}处暂存批注",
+    edits: "{{count}}暂存修改",
+    pending: "{{count}} 项待处理",
+    continue: "待继续的工作",
+    summary: "{{notes}} 条批注 · {{edits}} 份编辑",
+    offline: "草稿尚未同步到沙箱，请检查连接。",
+    local: "浏览器无法缓存草稿，请保持联网并及时保存。",
+    read: "无法恢复草稿，请刷新后重试。",
+    capture: "无法生成编辑副本，请手动保存。",
+    conflict: "其他设备已修改草稿，本机版本已保留，请先导出或保存。",
+    changed: "原文件已变更，保留了批注文字，请核对原文。",
+    download: "下载草稿",
+    keep: "保留草稿并关闭",
+  },
   applicationControl: applicationControlZh,
   creativity: creativityZh,
   whiteboard: {
@@ -800,9 +815,9 @@ export const zhCN = {
     officeEditor: {
       mode: "编辑",
       unsaved: "有未保存的修改",
-      discardTitle: "放弃未保存的修改？",
-      discardFile: "对「{{name}}」的修改将丢失。",
-      discardAll: "关闭这些文件将放弃其中未保存的修改。",
+      discardTitle: "如何处理未保存的修改？",
+      discardFile: "「{{name}}」有未保存的修改。保留草稿后可以继续编辑。",
+      discardAll: "部分文件有未保存的修改。保留草稿后可以继续编辑。",
       keepEditing: "继续编辑",
       discard: "放弃修改",
       conflict: "磁盘上的文件已变更。请先下载修改副本，再重新打开文件。",

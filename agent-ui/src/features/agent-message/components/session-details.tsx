@@ -1,12 +1,15 @@
 import {
   ActivityIcon, ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, ChevronRightIcon,
-  CircleAlertIcon, FileDiffIcon, GitBranchIcon, GitCommitHorizontalIcon,
+  CircleAlertIcon, FileClockIcon, FileDiffIcon, GitBranchIcon, GitCommitHorizontalIcon,
   LaptopIcon, ListChecksIcon, MoveRightIcon,
 } from "lucide-react"
 import { AnimatePresence, LayoutGroup, motion, useIsPresent, useReducedMotionConfig } from "motion/react"
 import { useContext } from "react"
 import { useTranslation } from "react-i18next"
 
+import { DraftBadge } from "@/features/drafts/drafts"
+import { useDraftCounts, useDraftRoute } from "@/features/drafts/draft-context"
+import { UNSCOPED } from "@/features/drafts/draft-store"
 import { AgentPlan } from "@/components/elements/agent-plan"
 import { ActionSwapText } from "@/components/motion/action-swap"
 import { StableText } from "@/components/motion/stable-text"
@@ -124,13 +127,17 @@ function DetailsContent({ plan, git }: DetailsProps) {
   const { conversationKey, runCwd, runSessionId } = useActiveSession()
   const { runHarnessId } = useHarness()
   const files = useOptionalWorkspaceFiles()
+  const { session } = useDraftRoute()
+  const { notes, edits } = useDraftCounts(session)
+  const pending = notes + edits
+  const showDrafts = session !== UNSCOPED && pending > 0 && !files?.viewingDrafts
   const { openTasks } = useWorkspaceWorkflow()
   const tasks = useBackgroundTasks(`${runHarnessId}:${runSessionId}`).filter(taskIsActive)
   const gitState = git.error ? "error" : !git.summary ? "loading" : git.summary.root ? "repository" : null
   const rowLayout = {
     layout: reduced ? false : "position",
     // Streaming tokens should not trigger layout measurements of unchanged rows.
-    layoutDependency: [!!plan, tasks.length > 0, gitState, !!stream?.computer, !!stream?.app].join(":"),
+    layoutDependency: [showDrafts, !!plan, tasks.length > 0, gitState, !!stream?.computer, !!stream?.app].join(":"),
     transition: enter,
   } as const
   const sectionMotion = {
@@ -184,6 +191,19 @@ function DetailsContent({ plan, git }: DetailsProps) {
                 </motion.div>
               )}
             </AnimatePresence>
+          </motion.div>
+        )}
+        {showDrafts && files && (
+          <motion.div key="drafts" {...sectionMotion}>
+            <Button variant="ghost" className={cn(action, "min-h-12")} onClick={() => navigate(files.resumeDrafts)}>
+              <FileClockIcon className={icon} />
+              <span className="flex min-w-0 flex-col items-start">
+                {t("drafts.continue")}
+                <span className="text-xs font-normal text-muted-foreground">{t("drafts.summary", { notes, edits })}</span>
+              </span>
+              <DraftBadge scope={session} count={pending} className="ml-auto" />
+              <ChevronRightIcon className="size-3.5 text-muted-foreground" />
+            </Button>
           </motion.div>
         )}
         {runCwd && gitState && (

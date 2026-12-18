@@ -11,6 +11,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { DraftBadge } from "@/features/drafts/drafts"
+import { useDraftRoute, useDraftTotal } from "@/features/drafts/draft-context"
+import { UNSCOPED } from "@/features/drafts/draft-store"
 import { useSidebar } from "@/components/ui/sidebar"
 import { cn } from "@/lib/utils"
 
@@ -93,7 +96,7 @@ function WorkspacePanelButton({
         }
       >
         <motion.span
-          className="flex"
+          className="flex size-full items-center justify-center"
           whileTap={shouldReduceMotion ? undefined : { scale: 0.86 }}
           transition={iconTransition}
         >
@@ -117,6 +120,9 @@ export function WorkspaceToggle({
   const { isMobile, openMobile, state, toggleSidebar } = useSidebar()
   const { t } = useTranslation()
   const active = isMobile ? openMobile : state === "expanded"
+  const count = useDraftTotal(UNSCOPED)
+  const { session, chat } = useDraftRoute()
+  const empty = hideWhenMobileOpen && chat && session === UNSCOPED
   const label = active ? t("workspace.close") : t("workspace.open")
 
   return (
@@ -124,6 +130,8 @@ export function WorkspaceToggle({
       label={label}
       pressed={active}
       className={cn(
+        "relative",
+        empty && count > 9 && "mr-2",
         hideWhenMobileOpen && isMobile && openMobile && "hidden",
         className
       )}
@@ -132,6 +140,7 @@ export function WorkspaceToggle({
       onClick={toggleSidebar}
     >
       <WorkspaceStateIcon active={active} />
+      {empty && !active && <DraftBadge count={count} scope={UNSCOPED} className="absolute -top-0.5 left-[75%] z-10" />}
     </WorkspacePanelButton>
   )
 }

@@ -1,3 +1,4 @@
+import { useReadingPosition } from "../use-reading-position"
 import * as React from "react"
 import { XlsxSheetViewer, XlsxWorkbook, type Worksheet } from "@silurus/ooxml/xlsx"
 import { MessageCircleCodeIcon } from "lucide-react"
@@ -72,6 +73,15 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source, layer }: {
   React.useLayoutEffect(() => {
     if (!layer?.staging) setEditing?.(questionOpen && !!anchorRect)
   }, [layer?.staging, questionOpen, anchorRect, setEditing])
+  const recordSheet = React.useRef<((index: number) => void) | undefined>(undefined)
+  useReadingPosition<number>(assist?.activeFile?.id === fileId ? assist.activeFile.path : undefined,
+    !loading && !layer?.staging, index => {
+      if (index >= 0 && index < sheetNames.length && index !== sheetIndex) switchSheetRef.current(index)
+    }, save => {
+      recordSheet.current = save
+      return () => { recordSheet.current = undefined }
+    })
+  React.useEffect(() => { recordSheet.current?.(sheetIndex) }, [sheetIndex])
   const focus = view?.focus
   const located = React.useRef<typeof focus>(null)
   const position = assist?.items.find(item => item.annotation.selectionId === focus?.id)?.position
@@ -501,6 +511,14 @@ export function XlsxRenderer({ fileId, fileName, mediaType, source, layer }: {
             placeholder: t("annotations.placeholder"),
             confirmLabel: t("annotations.save"),
             onOpen: assist?.start,
+            onDismiss: assist?.pauseInput, onDraft: (question) => {
+              if (!assist || !endpoint.current || previewSelection?.kind !== "spreadsheet" || previewSelection.file.id !== fileId || !previewSelection.sheetName || !previewSelection.ranges.length) return
+              const sheetPrefix = !isCsvSource(fileName, mediaType)
+                ? `'${previewSelection.sheetName.replaceAll("'", "''")}'!` : ""
+              const cell = previewSelection.ranges.map((range) => sheetPrefix + (range.address ?? encodeRangeAddress(range))).join(", ")
+              assist.remember(question, { kind: "spreadsheet", filePath: previewSelection.file.path, sheet: previewSelection.sheetName, cell },
+                { sheet: sheetIndex, row: endpoint.current.row, col: endpoint.current.col })
+            },
             onConfirm: (question) => {
               if (!assist || !endpoint.current || previewSelection?.kind !== "spreadsheet" || previewSelection.file.id !== fileId || !previewSelection.sheetName || !previewSelection.ranges.length) return
               const sheetPrefix = !isCsvSource(fileName, mediaType)

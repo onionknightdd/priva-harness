@@ -1,3 +1,4 @@
+import { useRecordDraft } from "@/features/drafts/use-record-draft"
 import * as React from "react"
 import { ArrowLeftIcon, BotIcon, FileTextIcon, LockKeyholeIcon, SparklesIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
@@ -93,6 +94,15 @@ export function MemoryBrowser({ harness }: { harness: ResourceQuery["harness"] }
     [listData, search],
   )
   const hasSearch = search.trim().length > 0
+  const [original, setOriginal] = React.useState<{ id: string; revision: string }>()
+  const draftBase = original?.id === detail.data?.id ? original?.revision : undefined
+  const memory = useRecordDraft<string>("memory", detail.data?.source.writable ? JSON.stringify([harness, detail.data.id]) : undefined,
+    (value, _, base) => {
+      if (!detail.data || !base) return
+      setOriginal({ id: detail.data.id, revision: base })
+      setDraft(value)
+      setEditing(true)
+    }, { scope: "resources", base: draftBase ?? detail.data?.revision })
   const isDirty = editing && detail.data !== null && draft !== detail.data.content
 
   const guardUnsaved = React.useCallback((action: () => void) => {
@@ -347,10 +357,15 @@ export function MemoryBrowser({ harness }: { harness: ResourceQuery["harness"] }
             query={detailScope.query}
             editing={editing}
             draft={draft}
+            draftBase={draftBase}
             onEditingChange={setEditing}
-            onDraftChange={setDraft}
-            onSaved={handleSaved}
-            onDeleted={handleDeleted}
+            onDraftChange={value => {
+              setDraft(value)
+              if (value === detail.data?.content) memory.clear()
+              else memory.save(value)
+            }}
+            onSaved={async value => { setOriginal(undefined); memory.clear(); await handleSaved(value) }}
+            onDeleted={id => { memory.clear(); handleDeleted(id) }}
             onReload={handleReload}
             onRequestDiscard={guardUnsaved}
             resolveRelativeLink={resolveRelativeLink}
@@ -380,6 +395,8 @@ export function MemoryBrowser({ harness }: { harness: ResourceQuery["harness"] }
           <AlertDialogFooter>
             <Button variant="outline" onClick={() => setPendingDiscard(null)}>{t("resources.memoryKeepEditing")}</Button>
             <Button variant="destructive" onClick={() => {
+              setOriginal(undefined)
+              memory.clear()
               const action = pendingDiscard
               setPendingDiscard(null)
               action?.()

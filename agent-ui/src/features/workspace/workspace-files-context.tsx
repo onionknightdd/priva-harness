@@ -1,5 +1,6 @@
 import * as React from "react"
 
+import { useDraftRoute, useDraftStore } from "@/features/drafts/draft-context"
 import { useSidebar } from "@/components/ui/sidebar"
 import type { FilePreviewMode } from "@/features/files/model/file.types"
 import type { SpatialFileAnnotation, FileAnnotation, FileAnnotationInput } from "@/features/agent-message/file-annotation"
@@ -20,6 +21,10 @@ type WorkspaceTabContextValue = {
 }
 
 type WorkspaceFilesContextValue = {
+  showingDrafts: (scope: string | undefined) => void
+  viewingDrafts: boolean
+  resumeDrafts: () => void
+  resumeNonce: number
   pendingDirectory: { cwd: string; gitRoot: string | null } | null
   openDirectoryInWorkspace: (cwd: string, gitRoot?: string) => void
   pendingFilePath: string | null
@@ -53,7 +58,19 @@ export function WorkspaceFilesProvider({
   children: React.ReactNode
   onShowChat?: () => void
 }) {
-  const { isMobile, setOpen, setOpenMobile } = useSidebar()
+  const { isMobile, open, openMobile, setOpen, setOpenMobile } = useSidebar()
+  const { session, chat } = useDraftRoute()
+  const store = useDraftStore()
+  const [resumeNonce, resume] = React.useReducer(n => n + 1, 0)
+  const lastSession = React.useRef(session)
+  React.useLayoutEffect(() => {
+    if (lastSession.current === session) return
+    lastSession.current = session
+    setPendingFilePath(null)
+    setPendingDirectory(null)
+    setPendingAnnotation(null)
+    setPendingPreviewMode(null)
+  }, [session])
   const [activeTabId, setActiveTabId] =
     React.useState<WorkspaceModuleId | null>(null)
   const [pendingFilePath, setPendingFilePath] = React.useState<string | null>(
@@ -136,6 +153,18 @@ export function WorkspaceFilesProvider({
     [openWorkspaceTab]
   )
 
+  const resumeDrafts = React.useCallback(() => {
+    // Begin the immutable view read during the panel transition.
+    store?.prefetch({ scope: session, kind: "view", path: "" })
+    setPendingPreviewMode(null)
+    setPendingFilePath(null)
+    setPendingDirectory(null)
+    setPendingAnnotation(null)
+    resume()
+    openWorkspaceTab("files")
+  }, [openWorkspaceTab, session, store])
+  const [showing, showingDrafts] = React.useState<string>()
+  const viewingDrafts = chat && showing === session && activeTabId === "files" && (isMobile ? openMobile : open)
   const tabValue = React.useMemo(
     () => ({ activeTabId, setActiveTabId }),
     [activeTabId]
@@ -143,6 +172,7 @@ export function WorkspaceFilesProvider({
 
   const filesValue = React.useMemo(
     () => ({
+      viewingDrafts, showingDrafts, resumeDrafts, resumeNonce,
       pendingDirectory,
       openDirectoryInWorkspace,
       pendingFilePath,
@@ -158,7 +188,7 @@ export function WorkspaceFilesProvider({
       registerAttachmentComposer,
       clearPendingAnnotation,
     }),
-    [pendingDirectory, openDirectoryInWorkspace, fileOpenNonce, openFileInWorkspace, pendingFilePath, pendingPreviewMode, pendingAnnotation, insertFileAnnotation, insertFileAnnotations, registerFileAnnotationComposer, canAttachFiles, addAttachmentFiles, registerAttachmentComposer, clearPendingAnnotation]
+    [viewingDrafts, resumeDrafts, resumeNonce, pendingDirectory, openDirectoryInWorkspace, fileOpenNonce, openFileInWorkspace, pendingFilePath, pendingPreviewMode, pendingAnnotation, insertFileAnnotation, insertFileAnnotations, registerFileAnnotationComposer, canAttachFiles, addAttachmentFiles, registerAttachmentComposer, clearPendingAnnotation]
   )
 
   return (

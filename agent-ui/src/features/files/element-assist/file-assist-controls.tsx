@@ -22,9 +22,10 @@ export function FileAssistToggle() {
 export function FileAssistControls({ onExit }: { onExit: () => void }) {
   const assist = useFileAssist()
   if (!assist?.enabled) return null
-  return <AnnotationBar key={assist.activeFile?.id} view={assist.view} busy={assist.sending} error={assist.error}
+  return <AnnotationBar key={assist.activeFile?.id} view={assist.view} readOnly={assist.mismatch} busy={assist.sending} error={assist.error}
     className={assist.activeFile?.renderKind === "spreadsheet" ? "bottom-14" : undefined}
-    items={assist.items.map(({ annotation, question }) => ({
+    items={assist.items.map(({ annotation, question, unfinished }) => ({
+      finish: unfinished ? () => assist.finish(annotation.selectionId) : undefined,
       id: annotation.selectionId, index: annotation.index, question, label: fileAnnotationLabel(annotation),
     }))}
     onEdit={assist.edit} onClear={assist.clear} onRemove={assist.remove}

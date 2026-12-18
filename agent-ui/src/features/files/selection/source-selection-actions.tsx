@@ -1,3 +1,4 @@
+import { useReadingPosition } from "../preview/use-reading-position"
 import * as React from "react"
 import { MessageCircleCodeIcon } from "lucide-react"
 import { useReducedMotionConfig } from "motion/react"
@@ -10,8 +11,8 @@ import { AnnotationPin } from "@/features/annotations/annotation-bar"
 import { useFileAssist } from "../element-assist/file-assist-provider"
 
 import { sourceSelectionAnchor } from "./source-selection-anchor"
+import { sourceRange } from "../element-assist/annotation-recovery"
 import { readSourceFileAnnotation } from "./source-file-annotation"
-import "./source-selection-actions.css"
 
 const retainedHighlightName = "file-source-selection"
 
@@ -35,6 +36,22 @@ export function SourceSelectionActions({ children, filePath, content }: { childr
   const assist = useFileAssist()
   const reduceMotion = Boolean(useReducedMotionConfig())
   const surfaceRef = React.useRef<HTMLDivElement>(null)
+  const scrollContainer = () => {
+    let node = surfaceRef.current?.parentElement
+    while (node && !/(auto|scroll)/.test(getComputedStyle(node).overflowY)) node = node.parentElement
+    return node
+  }
+  useReadingPosition<number>(filePath, !!assist?.enabled, top => {
+    scrollContainer()?.scrollTo({ top, behavior: "instant" })
+  }, save => {
+    const node = scrollContainer()
+    const record = () => save(node?.scrollTop ?? 0)
+    const timer = () => { clearTimeout(delay); delay = setTimeout(record, 180) }
+    let delay: ReturnType<typeof setTimeout>
+    node?.addEventListener("scroll", timer)
+    record()
+    return () => { clearTimeout(delay); node?.removeEventListener("scroll", timer) }
+  })
   const menuRef = React.useRef<HTMLDivElement>(null)
   const returnFocus = React.useRef<HTMLElement | null>(null)
   const pointerDown = React.useRef(false)
@@ -54,8 +71,10 @@ export function SourceSelectionActions({ children, filePath, content }: { childr
   React.useLayoutEffect(() => {
     const surface = surfaceRef.current
     if (!surface || !showPins || !items?.length) return
-    const ranges = items.flatMap(item => item.position && "range" in item.position
-      ? [{ range: item.position.range, id: item.annotation.selectionId, index: item.annotation.index }] : [])
+    const ranges = items.flatMap(item => {
+      const range = sourceRange(surface, item)
+      return range ? [{ range, id: item.annotation.selectionId, index: item.annotation.index }] : []
+    })
     const highlight = new Highlight(...ranges.map(item => item.range))
     CSS.highlights.set("source-annotations", highlight)
     const update = () => {
@@ -81,8 +100,8 @@ export function SourceSelectionActions({ children, filePath, content }: { childr
   }, [items, showPins])
   React.useEffect(() => {
     if (!focus || focus.edit) return
-    const position = items?.find(item => item.annotation.selectionId === focus.id)?.position
-    if (position && "range" in position) position.range.startContainer.parentElement?.scrollIntoView({ block: "center", inline: "nearest" })
+    const item = items?.find(item => item.annotation.selectionId === focus.id)
+    if (item && surfaceRef.current) sourceRange(surfaceRef.current, item)?.startContainer.parentElement?.scrollIntoView({ block: "center", inline: "nearest" })
   }, [focus, items])
 
   const clearRetainedSelection = React.useCallback(() => {
@@ -299,6 +318,10 @@ export function SourceSelectionActions({ children, filePath, content }: { childr
             placeholder: t("annotations.placeholder"),
             confirmLabel: t("annotations.save"),
             onOpen: assist?.start,
+            onDismiss: assist?.pauseInput, onDraft: question => {
+              const annotation = retainedAnnotation.current
+              if (annotation?.kind === "text" && retainedRange.current) assist?.remember(question, annotation, { range: retainedRange.current })
+            },
             onConfirm: (question) => {
               const annotation = retainedAnnotation.current
               const range = retainedRange.current

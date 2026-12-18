@@ -1,3 +1,4 @@
+import { useRecordDraft } from "@/features/drafts/use-record-draft"
 import { useState, type ReactNode } from "react"
 import { CheckIcon, DownloadIcon, FileBoxIcon, ImportIcon, LoaderCircleIcon, PlusIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -96,10 +97,20 @@ function CreateDialog({ kind, studio, source, onComplete }: { kind: "studio" | "
   const [shape, setShape] = useState("box")
   const [size, setSize] = useState([24, 24, 24])
   const { project, pending, mutate } = studio
+  const values = { title, shape, size }
+  const recovery = useRecordDraft<typeof values>("form", JSON.stringify(["create", studio.session.cwd, kind, project?.projectId, source?.id]),
+    value => { setTitle(value.title); setShape(value.shape); setSize(value.size) })
+  const change = (patch: Partial<typeof values>) => {
+    const next = { ...values, ...patch }
+    setTitle(next.title)
+    setSize(next.size)
+    setShape(next.shape)
+    recovery.save(next)
+  }
   const submit = () => {
     const space = sample ? "viewer" : scene ? "studio" : "cad"
     const args = { title, template: sample ? "camera" : space }
-    const done = (result?: Project) => { if (result) onComplete(space, result, kind === "primitive") }
+    const done = (result?: Project) => { if (result) { recovery.clear(); onComplete(space, result, kind === "primitive") } }
     if (!adding || !project) { void mutate("create_project", args).then(done); return }
     const edit = { title, summary: heading + " · " + title, ...expected(project), draftId: project.draft?.id }
     if (scene) {
@@ -116,12 +127,12 @@ function CreateDialog({ kind, studio, source, onComplete }: { kind: "studio" | "
     <DialogHeader><DialogTitle>{heading}</DialogTitle>
       <DialogDescription>{sample ? "Pocket 01 · Blender + FreeCAD" : scene ? "Blender · .blend / GLB" : "FreeCAD · 80 × 30 × 5 mm · 2 × Ø 4.2 mm"}</DialogDescription>
     </DialogHeader>
-    <NameField value={title} set={setTitle} name={label(adding ? "partName" : "name")} />
+    <NameField value={title} set={title => change({ title })} name={label(adding ? "partName" : "name")} />
     {adding && scene && <>
-      <ModelSelect label={label("primitive")} value={shape} onChange={setShape}
+      <ModelSelect label={label("primitive")} value={shape} onChange={shape => change({ shape })}
         options={preferShapes.map(value => ({ value, label: label(value) }))} />
       <div className="grid grid-cols-3 gap-2">{size.map((v, i) =>
-        <NumberField key={i} label={"XYZ"[i]} value={v} min={0.001} onChange={v => setSize(size.map((n, j) => i === j ? v : n))} />)}</div>
+        <NumberField key={i} label={"XYZ"[i]} value={v} min={0.001} onChange={v => change({ size: size.map((n, j) => i === j ? v : n) })} />)}</div>
     </>}
     <Submit title={heading} disabled={pending || !title.trim() || !size.every(n => n > 0)} icon={<PlusIcon />} onClick={submit} />
   </>

@@ -16,7 +16,7 @@ export default function SelectionActions({ actions, label, instant = false, open
     label: string
     icon: ReactNode
     onSelect?: () => void
-    input?: { placeholder: string; confirmLabel: string; onOpen?: () => void; onConfirm?: (value: string) => void }
+    input?: { placeholder: string; confirmLabel: string; onDraft?: (value: string) => void; onDismiss?: () => void; onOpen?: () => void; onConfirm?: (value: string) => void }
   }[]
   label: string
   instant?: boolean
@@ -35,6 +35,11 @@ export default function SelectionActions({ actions, label, instant = false, open
   const inputAction = actions.find((action) => action.id === inputActionId && action.input)
   const immediate = instant || keyboardInteraction
   const inputOpen = present && Boolean(inputAction)
+  const dismiss = useRef<(() => void) | undefined>(undefined)
+  if (inputOpen) dismiss.current = inputAction?.input?.onDismiss
+  useLayoutEffect(() => {
+    if (inputOpen) return () => { dismiss.current?.() }
+  }, [inputOpen])
 
   useLayoutEffect(() => {
     onInputOpenChange?.(inputOpen)
@@ -95,6 +100,7 @@ export default function SelectionActions({ actions, label, instant = false, open
           if (event.key === "Escape" && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
             event.preventDefault()
             event.stopPropagation()
+            inputAction.input?.onDraft?.("")
             returnActionRef.current = inputAction.id
             setKeyboardInteraction(true)
             setInputActionId(null)
@@ -157,6 +163,7 @@ export default function SelectionActions({ actions, label, instant = false, open
           <div className="relative min-w-0 flex-1">
             <Input
               ref={inputRef}
+              onChange={event => inputAction.input?.onDraft?.(event.target.value)}
               data-selection-action-input
               aria-label={inputAction.input.placeholder}
               placeholder={inputAction.input.placeholder}

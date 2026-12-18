@@ -1,3 +1,4 @@
+import { useRecordDraft } from "@/features/drafts/use-record-draft"
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
 import { BoxIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronsDownIcon, ChevronsUpIcon, CircleIcon, EyeIcon, EyeOffIcon, FileBoxIcon,
   Link2Icon, MessageSquarePlusIcon, PlusIcon, SearchIcon, Trash2Icon, Undo2Icon, XIcon } from "lucide-react"
@@ -240,6 +241,25 @@ function Dimensions({ props, design, hole }: { props: Props; design: Plate; hole
   const [adding, setAdding] = useState(tool === "hole" && !hole)
   const [x, setX] = useState(design.length / 2)
   const [y, setY] = useState(design.width / 2)
+  const values = { diameter, size, adding, x, y }
+  const recovery = useRecordDraft<typeof values>("design", JSON.stringify(["dimensions", studio.session.cwd, project.projectId, source?.id, hole?.id]),
+    (saved, changed) => {
+      if (changed) return
+      setSize(saved.size)
+      setAdding(saved.adding)
+      setDiameter(saved.diameter)
+      setX(saved.x)
+      setY(saved.y)
+    }, { base: project.draft?.id ?? project.head.id })
+  const change = (patch: Partial<typeof values>) => {
+    const next = { ...values, ...patch }
+    setSize(next.size)
+    setAdding(next.adding)
+    setDiameter(next.diameter)
+    setX(next.x)
+    setY(next.y)
+    recovery.save(next)
+  }
   const linked = design.holes.filter(h => h.group === hole?.group)
   const other = design.holes.find(h => h.id !== hole?.id)
   const disabled = studio.pending || !studio.catalog.engines.includes("freecad") || !!studio.compare || !!project.native
@@ -250,28 +270,30 @@ function Dimensions({ props, design, hole }: { props: Props; design: Plate; hole
       const result = await call<{ impactHash: string }>(studio.session, "inspect_design", {
         projectId: project.projectId, sourceId: source!.id, featureId: hole.id, draftId: project.draft?.id,
       })
-      await studio.mutate("set_parameters", { ...args, featureId: hole.id, scope, impactHash: result.impactHash,
+      const updated = await studio.mutate("set_parameters", { ...args, featureId: hole.id, scope, impactHash: result.impactHash,
         values: { diameter: { value: diameter, unit: "mm" } }, summary: title(hole.name) + " · Ø " + shortNumber(diameter) + " mm" })
+      if (updated) recovery.clear()
     } catch (error) { studio.onError(error) }
   }
   const update = async () => {
     const next = adding ? { ...design, holes: [...design.holes, { name: label("hole") + " " + (design.holes.length + 1), x, y, diameter }] } : size
     const result = await studio.mutate("edit_features", { ...args, design: next, summary: label(adding ? "addHole" : "dimensions") })
+    if (result) recovery.clear()
     const created = result?.draft?.sources.find(s => s.id === source!.id)?.design?.holes.at(-1)
     if (result && adding && created) { setAdding(false); onPick({ sourceId: source!.id, featureId: created.id }) }
   }
   if (adding) return <>
     <h3 className="text-sm font-medium">{label("addHole")}</h3>
-    <div className="grid grid-cols-2 gap-2"><NumberField label="X" min={0.001} value={x} onChange={setX} />
-      <NumberField label="Y" min={0.001} value={y} onChange={setY} /></div>
-    <NumberField label={label("diameter")} min={0.001} value={diameter} onChange={setDiameter} />
+    <div className="grid grid-cols-2 gap-2"><NumberField label="X" min={0.001} value={x} onChange={x => change({ x })} />
+      <NumberField label="Y" min={0.001} value={y} onChange={y => change({ y })} /></div>
+    <NumberField label={label("diameter")} min={0.001} value={diameter} onChange={diameter => change({ diameter })} />
     <Button disabled={disabled || ![x, y, diameter].every(v => v > 0)} onClick={() => void update()}>{label("preview")}</Button>
-    <Button variant="outline" onClick={() => setAdding(false)}>{label("cancel")}</Button>
+    <Button variant="outline" onClick={() => { recovery.clear(); setAdding(false) }}>{label("cancel")}</Button>
   </>
   if (!hole || tool === "dimensions") return <>
     <h3 className="text-sm font-medium">{label("base")}</h3>
     {(["length", "width", "height"] as const).map(axis => <NumberField key={axis} label={label(axis)} value={size[axis]} min={0.001}
-      onChange={v => setSize({ ...size, [axis]: v })} />)}
+      onChange={v => change({ size: { ...size, [axis]: v } })} />)}
     <Button disabled={disabled || ![size.length, size.width, size.height].every(n => n > 0)} data-action="dimensions-update" onClick={() => void update()}>{label("preview")}</Button>
     <Button variant="outline" onClick={() => setAdding(true)} disabled={disabled}><PlusIcon />{label("addHole")}</Button>
   </>
@@ -279,7 +301,7 @@ function Dimensions({ props, design, hole }: { props: Props; design: Plate; hole
   return <>
     {!props.mobile && <div className="flex items-center justify-between gap-1"><h3 className="truncate text-sm font-medium">{title(hole.name)}</h3>
       <Action icon={PlusIcon} label={label("addHole")} disabled={disabled} onClick={() => setAdding(true)} /></div>}
-    <NumberField label={label("diameter")} min={0.001} value={diameter} onChange={setDiameter} original={original && label("original") + " " + shortNumber(original.diameter) + " mm"} />
+    <NumberField label={label("diameter")} min={0.001} value={diameter} onChange={diameter => change({ diameter })} original={original && label("original") + " " + shortNumber(original.diameter) + " mm"} />
     {other && <Detail name={label("pitch")}>{shortNumber(Math.hypot(other.x - hole.x, other.y - hole.y))} mm</Detail>}
     <div className="grid gap-2 border-t pt-3 text-[13px]">
       <span className="flex items-center gap-2"><Link2Icon className="size-4 text-usage-series-1" />{linked.length > 1 ? label("linked", { count: linked.length }) : label("independent")}</span>

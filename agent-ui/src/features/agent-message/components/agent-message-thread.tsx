@@ -260,7 +260,7 @@ export function AgentMessageThread({
           <LayoutGroup inherit={false}>
             <MotionScrollerViewport
               layoutScroll
-              className="group-data-[details-inline]/session:[scrollbar-gutter:stable_both-edges]"
+              className="[[data-details-inline]_&]:[scrollbar-gutter:stable_both-edges]"
               style={{ scrollPaddingTop: AGENT_CHAT_HEADER_HEIGHT }}
             >
               <ThreadGlass onPinnedQuestionChange={setPinnedTurn} />

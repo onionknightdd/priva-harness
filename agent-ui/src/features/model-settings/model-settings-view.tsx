@@ -1,4 +1,5 @@
 "use client"
+import { safeEndpoint, useRecordDraft } from "@/features/drafts/use-record-draft"
 
 import * as React from "react"
 import { BotIcon, PlusIcon } from "lucide-react"
@@ -226,16 +227,23 @@ export function ModelSettingsView() {
     }
   }, [selectedProfileId])
 
+  const recovery = useRecordDraft<Partial<ProfileDraft>>("profile", isCreating ? "new" : selectedProfileId ?? undefined,
+    saved => setDraft(current => ({ ...current, ...saved, authToken: current.authToken })), { scope: "settings" })
   const updateDraft = React.useCallback(
     <Key extends keyof ProfileDraft>(key: Key, value: ProfileDraft[Key]) => {
       if (key === "baseUrl" || key === "authToken") {
         invalidateConnectionTest()
       }
 
-      setDraft((currentDraft) => ({ ...currentDraft, [key]: value }))
+      const next = { ...draft, [key]: value }
+      setDraft(next)
+      if (key !== "authToken") {
+        const { authToken: _secret, ...safe } = next
+        recovery.save({ ...safe, baseUrl: safeEndpoint(safe.baseUrl) })
+      }
       setFeedback(null)
     },
-    [invalidateConnectionTest]
+    [draft, invalidateConnectionTest, recovery]
   )
 
   const createInput = React.useCallback(
@@ -263,6 +271,7 @@ export function ModelSettingsView() {
     try {
       if (isCreating) {
         const createdProfile = await createModelProfile(createInput())
+        recovery.clear()
         await loadProfiles(createdProfile.id)
         setFeedback({
           tone: "success",
@@ -284,6 +293,7 @@ export function ModelSettingsView() {
             ? { authToken: draft.authToken.trim() }
             : {}),
         })
+        recovery.clear()
         await loadProfiles(updatedProfile.id)
         setFeedback({
           tone: "success",
@@ -298,7 +308,7 @@ export function ModelSettingsView() {
     } finally {
       setBusyAction(null)
     }
-  }, [createInput, draft, isCreating, loadProfiles, selectedProfileId, t])
+  }, [createInput, draft, isCreating, loadProfiles, selectedProfileId, t, recovery])
 
   const handleSetDefault = React.useCallback(async (profileId: string) => {
     if (!profileId || profileId === defaultProfileId || settingDefault) {

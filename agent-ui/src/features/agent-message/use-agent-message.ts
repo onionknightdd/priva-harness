@@ -1,3 +1,4 @@
+import { useComposerRecovery } from "./use-composer-recovery"
 import { updateInteractions, type InteractionRequest, type InteractionResponse } from "./interaction-data"
 import * as React from "react"
 import { useTranslation } from "react-i18next"
@@ -53,6 +54,7 @@ export function useAgentMessage({ onDesignPreview, onMotionPreview, onWhiteboard
   const [draft, setDraft] = React.useState("")
   const [suggestion, setSuggestion] = React.useState<PromptSuggestion | null>(null)
   const [slashCommand, setSlashCommand] = React.useState<SlashCommand | null>(null)
+  const { queue: queueDraft, received, failed: restoreFailed } = useComposerRecovery(draft, setDraft, slashCommand, setSlashCommand, composerAttachments, runHarnessId)
   const [modelReference, setModelReference] = React.useState<string | null>(null)
   const [imageInputModels, setImageInputModels] = React.useState<ReadonlySet<string>>(() => new Set())
   const [effort, setEffort] = React.useState<AgentRunEffort>("medium")
@@ -164,6 +166,7 @@ export function useAgentMessage({ onDesignPreview, onMotionPreview, onWhiteboard
     if (frame.task) updateBackgroundTask(key, frame.task)
     if (frame.type === "run.started" && frame.runId) {
       const runId = frame.runId
+      received(runId)
       // The terminal owns native transcript IDs. Once it has accepted this
       // command, snapshots replace its optimistic bubbles without duplicates.
       if (frame.driver === "terminal") pendingIdsRef.current.delete(runId)
@@ -175,6 +178,7 @@ export function useAgentMessage({ onDesignPreview, onMotionPreview, onWhiteboard
     if (frame.type === "session.state" || frame.type === "error") return
     setMessages((current) => applyThreadStreamFrame(current, frame.runId ?? "", frame))
     if (["run.completed", "run.failed", "run.aborted"].includes(frame.type ?? "")) {
+      if (frame.runId && frame.type !== "run.completed") restoreFailed(frame.runId)
       if (frame.runId) pendingIdsRef.current.delete(frame.runId)
       setActiveRunId((current) => current === frame.runId ? null : current)
       if (id) { endLiveSession(id); refreshContext(id) }
@@ -337,6 +341,7 @@ export function useAgentMessage({ onDesignPreview, onMotionPreview, onWhiteboard
     pendingIdsRef.current.add(assistant.id)
     seedTitleRef.current = content || uploaded.map((file) => file.name).join(", ")
     setLastModelReference(modelReference)
+    queueDraft(assistant.id, content, uploaded)
     setDraft(""); setSlashCommand(null); clearAttachments()
     setSuggestion(null)
     setMessages((current) => [...current, user, assistant])
@@ -345,6 +350,7 @@ export function useAgentMessage({ onDesignPreview, onMotionPreview, onWhiteboard
     // Queue only model turns. Detached tasks have their own lifecycle and stop action.
     const failed = (error: unknown) => {
       if (generation !== generationRef.current) return
+      restoreFailed(assistant.id)
       pendingIdsRef.current.delete(assistant.id)
       if (pendingIdsRef.current.size === 0) setRunModePending(false)
       setMessages((current) => applyThreadStreamFrame(current, assistant.id, {
@@ -365,7 +371,7 @@ export function useAgentMessage({ onDesignPreview, onMotionPreview, onWhiteboard
         cwd: runCwd.trim(), ...selection, promptSuggestions: inputSuggestions,
         theme: resolvedTheme === "dark" ? "dark" : "light" }, assistant.id).catch(failed)
     }).catch(failed)
-  }, [activeRunId, stop, sessionReady, dispatchSelection, interactions.length, attachments, imageInputModels, slashCommand, draft, modelReference, runHarnessId, runCwd, ensureConnection, startDetails, setLastModelReference, clearAttachments, queueBehavior, inputSuggestions, resolvedTheme, runMode, setRunModePending, t])
+  }, [queueDraft, restoreFailed, activeRunId, stop, sessionReady, dispatchSelection, interactions.length, attachments, imageInputModels, slashCommand, draft, modelReference, runHarnessId, runCwd, ensureConnection, startDetails, setLastModelReference, clearAttachments, queueBehavior, inputSuggestions, resolvedTheme, runMode, setRunModePending, t])
 
   const respondPermission = React.useCallback((response: InteractionResponse) => {
     const connection = connectionRef.current

@@ -32,6 +32,10 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
+function pendingTab(path: string, name: string): PreviewFile {
+  return { id: path, path, name, mediaType: "application/octet-stream", status: "loading" }
+}
+
 export function useFileBrowser() {
   const { enqueueFiles } = useUploadQueue()
   const [model, setModel] = React.useState<FileBrowserModel>(
@@ -157,52 +161,22 @@ export function useFileBrowser() {
     void loadInitialDirectory()
   }, [loadInitialDirectory])
 
-  const openFile = React.useCallback((
-    item: FileBrowserItem,
-    activate = true
-  ) => {
-    if (activate) {
-      navigationGenerationRef.current += 1
-      setSelectedItemPath(item.path)
-      setActiveFileId(item.path)
-    }
-
-    setOpenedFiles((currentFiles) => {
-      const existingFile = currentFiles.find((file) => file.id === item.path)
-      if (existingFile?.status !== "error") {
-        return existingFile
-          ? currentFiles
-          : [
-              ...currentFiles,
-              {
-                id: item.path,
-                path: item.path,
-                name: item.name,
-                mediaType: "application/octet-stream",
-                status: "loading",
-              },
-            ]
-      }
-
-      return currentFiles.map((file) =>
-        file.id === item.path
-          ? { ...file, status: "loading", error: undefined, previewError: undefined }
-          : file
-      )
-    })
-
-    const pendingRequest = previewRequestsRef.current.get(item.path)
+  const requestPreview = React.useCallback((path: string) => {
+    const pendingRequest = previewRequestsRef.current.get(path)
     if (pendingRequest) {
       return pendingRequest
     }
 
-    const openedRevision = openedFilesRef.current.find(file => file.id === item.path)?.revision
-    const request = previewFile(item.path)
-      .then((preview) => {
-        const nextFile = previewResponseToFile(preview, workspaceRootRef.current)
+    const openedRevision = openedFilesRef.current.find(file => file.id === path)?.revision
+    // The preview may beat the first directory listing. Wait for the shared
+    // root before computing editor permissions, without serializing the I/O.
+    const root = workspaceRootRef.current ?? loadDirectory().then(directory => directory.root)
+    const request = Promise.all([previewFile(path), root])
+      .then(([preview, workspaceRoot]) => {
+        const nextFile = previewResponseToFile(preview, workspaceRoot)
         setOpenedFiles((currentFiles) =>
           currentFiles.map((file) => {
-            if (file.id !== item.path) return file
+            if (file.id !== path) return file
             if (canEditOfficeFile(file)) {
               // Never undo a newer socket snapshot, or replace the annotation
               // scope with text from a partially written file.
@@ -216,7 +190,7 @@ export function useFileBrowser() {
       .catch((error: unknown) => {
         setOpenedFiles((currentFiles) =>
           currentFiles.map((file) =>
-            file.id === item.path && !canEditOfficeFile(file)
+            file.id === path && !canEditOfficeFile(file)
               ? {
                   ...file,
                   status: "error",
@@ -226,11 +200,74 @@ export function useFileBrowser() {
           )
         )
       })
-      .finally(() => previewRequestsRef.current.delete(item.path))
+      .finally(() => previewRequestsRef.current.delete(path))
 
-    previewRequestsRef.current.set(item.path, request)
+    previewRequestsRef.current.set(path, request)
     return request
-  }, [])
+  }, [loadDirectory])
+
+  const openFile = React.useCallback((
+    item: FileBrowserItem,
+    activate = true
+  ) => {
+    if (activate) {
+      navigationGenerationRef.current += 1
+      setSelectedItemPath(item.path)
+      setActiveFileId(item.path)
+    }
+
+    setOpenedFiles((currentFiles) => {
+      const existingFile = currentFiles.find((file) => file.id === item.path)
+      if (existingFile?.status !== "error") {
+        return existingFile ? currentFiles : [...currentFiles, pendingTab(item.path, item.name)]
+      }
+
+      return currentFiles.map((file) =>
+        file.id === item.path
+          ? { ...file, status: "loading", error: undefined, previewError: undefined }
+          : file
+      )
+    })
+
+    return requestPreview(item.path)
+  }, [requestPreview])
+
+  // A restored tab needs its identity and label immediately. Defer reading
+  // its contents until activation, including activation by closing a neighbor.
+  const restoreTabs = React.useCallback((paths: string[], selected: string) => {
+    navigationGenerationRef.current++
+    setOpenedFiles(current => {
+      const open = new Set(current.map(file => file.path))
+      const added = paths.filter(path => !open.has(path)).map(path => pendingTab(path, getFileBrowserPathName(path)))
+      return added.length ? [...current, ...added] : current
+    })
+    setSelectedItemPath(selected)
+    setActiveFileId(selected)
+    const current = openedFilesRef.current.find(file => file.id === selected)
+    if (!current || current.status === "loading") void requestPreview(selected)
+  }, [requestPreview])
+  const waiting = openedFiles.find(file => file.id === activeFileId)?.status === "loading"
+  React.useEffect(() => {
+    if (activeFileId && waiting && !previewRequestsRef.current.has(activeFileId)) void requestPreview(activeFileId)
+  }, [activeFileId, waiting, requestPreview])
+
+  const restoreFolders = React.useCallback(async (paths: string[]) => {
+    const root = workspaceRootRef.current
+    if (!root) return
+    const folders = new Set<string>()
+    for (const path of paths) {
+      for (const entry of getFileBrowserBreadcrumb(path, root)) {
+        if (!Object.hasOwn(modelRef.current.childrenByPath, entry.path)) folders.add(entry.path)
+      }
+    }
+    // Limit concurrent listings. Large trees must leave connections available
+    // for the active preview, annotation body and its rendering resources.
+    const queue = folders.values()
+    const load = async () => {
+      for (const path of queue) await loadDirectory(path)
+    }
+    await Promise.all(Array.from({ length: Math.min(2, folders.size) }, load))
+  }, [loadDirectory])
 
   const openPath = React.useCallback(
     async (path: string) => {
@@ -327,6 +364,7 @@ export function useFileBrowser() {
     await Promise.all(openedFilesRef.current.map(async (file) => {
       // A revision stream follows Office saves independently of Git. A generic
       // preview during an in-place write could replace a good view with an error.
+      if (file.status === "loading" && !previewRequestsRef.current.has(file.path)) return
       if (canEditOfficeFile(file) && !file.watchError) return
       // A preview started before checkout may still be reading the old file.
       // Let it finish, then read the current working tree without activating tabs.
@@ -451,7 +489,7 @@ export function useFileBrowser() {
   const selectedItem = selectedItemPath ? model.items[selectedItemPath] ?? null : null
   const currentDirectory = selectedItem?.type === "folder"
     ? selectedItem.path
-    : selectedItem?.parentPath ?? rootPath
+    : selectedItem?.parentPath ?? (selectedItemPath && selectedItemPath === activeFileId ? getFileBrowserParentPath(selectedItemPath) : null) ?? rootPath
   const breadcrumb = rootPath
     ? getFileBrowserBreadcrumb(currentDirectory ?? rootPath, rootPath)
     : []
@@ -496,6 +534,8 @@ export function useFileBrowser() {
     refreshDirectory,
     refreshLoadedDirectories,
     refreshOpenedFiles,
+    restoreFolders,
+    restoreTabs,
     updateOfficeRevision,
     rootPath,
     selectItem,

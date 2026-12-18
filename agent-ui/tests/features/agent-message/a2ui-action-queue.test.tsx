@@ -18,7 +18,7 @@ const fixture = {
   actions: { bindRunSession: (id: string): void => { fixture.active = { ...fixture.active, runSessionId: id } }, setRunModePending: noop },
   list: { refresh: noop },
   live: { beginLiveSession: noop, endLiveSession: noop },
-  view: { preserveViewForSession: noop, setView: noop },
+  view: { preserveViewForSession: noop, setView: noop, details: { start: noop } },
   uploads: { enqueueFiles: () => assert.fail("No uploads expected") },
 }
 Object.assign(globalThis, { a2uiActionQueueFixture: fixture })

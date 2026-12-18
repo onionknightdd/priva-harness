@@ -41,15 +41,80 @@ const pending = (endpoint: string, path?: string) => {
 }
 const respond = async (request: Pending, payload: unknown) => { request.settled = true; await act(async () => request.resolve(Response.json(payload))) }
 
-async function mount() {
+async function mount({ waitForRoot = true } = {}) {
   const host = document.body.appendChild(document.createElement("div"))
   const root = createRoot(host)
   let browser: ReturnType<typeof useFileBrowser>
   function Probe() { browser = useFileBrowser(); return null }
   await act(async () => root.render(<UploadQueueContext value={{ enqueueFiles: () => { throw new Error("Uploads are not used in these tests") } }}><Probe /></UploadQueueContext>))
-  await respond(pending("/list"), directory())
+  if (waitForRoot) await respond(pending("/list"), directory())
   return { get browser() { return browser! }, close: async () => { await act(async () => root.unmount()); host.remove() } }
 }
+
+test("draft previews start alongside one root request and wait for its permissions", async () => {
+  for (const path of ["/workspace/note.txt", "/outside/note.txt"]) {
+    const start = requests.length
+    const view = await mount({ waitForRoot: false })
+    try {
+      await act(async () => view.browser.restoreTabs([path], path))
+      assert.equal(requests.slice(start).filter(r => r.url.pathname.endsWith("/list")).length, 1)
+      await respond(pending("/preview", path), preview(path))
+      assert.equal(view.browser.openedFiles[0].status, "loading")
+      await respond(pending("/list"), directory())
+      assert.equal(view.browser.openedFiles[0].status, "ready")
+      assert.equal(view.browser.openedFiles[0].readOnly, path.startsWith("/outside/"))
+      assert.equal(requests.slice(start).length, 2)
+    } finally { await view.close() }
+  }
+})
+
+test("draft recovery restores tab order while only fetching the selected preview", async () => {
+  const view = await mount()
+  try {
+    const a = "/workspace/a/a.txt"
+    const b = "/workspace/b/b.txt"
+    const c = "/workspace/note.txt"
+    const start = requests.length
+    const previews = () => requests.slice(start).filter(r => r.url.pathname.endsWith("/preview")).map(r => r.url.searchParams.get("path"))
+    await act(async () => view.browser.restoreTabs([a, b, c], b))
+    assert.deepEqual(view.browser.openedFiles.map(f => f.path), [a, b, c])
+    assert.equal(view.browser.activeFileId, b)
+    assert.equal(view.browser.currentDirectory, "/workspace/b")
+    assert.deepEqual(previews(), [b])
+    await respond(pending("/preview", b), preview(b))
+    await act(async () => view.browser.setActiveFile(a))
+    await respond(pending("/preview", a), preview(a))
+    await act(async () => view.browser.setActiveFile(b))
+    assert.deepEqual(previews(), [b, a])
+    await act(async () => view.browser.closeFile(b))
+    assert.equal(view.browser.activeFileId, c)
+    await respond(pending("/preview", c), preview(c))
+    assert.deepEqual(previews(), [b, a, c])
+    await act(async () => view.browser.restoreTabs([a, c], c))
+    assert.deepEqual(view.browser.openedFiles.map(f => f.path), [a, c])
+    assert.deepEqual(previews(), [b, a, c])
+  } finally { await view.close() }
+})
+
+test("draft folders do not block the active preview or duplicate an already loaded directory", async () => {
+  const view = await mount()
+  try {
+    const start = requests.length
+    const path = "/workspace/a/a.txt"
+    let restoring!: Promise<void>
+    await act(async () => {
+      view.browser.restoreTabs([path], path)
+      restoring = view.browser.restoreFolders(["/workspace", "/workspace/a", "/workspace/a", "/workspace/b"])
+    })
+    assert.equal(requests.length - start, 3)
+    await respond(pending("/preview", path), preview(path))
+    assert.equal(view.browser.openedFiles[0].content, "old")
+    for (const folder of ["/workspace/b", "/workspace/a"]) await respond(pending("/list", folder), directory(folder))
+    await restoring
+    await act(async () => view.browser.restoreFolders(["/workspace/a", "/workspace/b"]))
+    assert.equal(requests.length - start, 3)
+  } finally { await view.close() }
+})
 
 test("newer cwd navigation wins even when an older directory read finishes last", async () => {
   const view = await mount()

@@ -179,6 +179,14 @@ function startRuntime(nonce: string): void {
         break
       case "items": items = [...new Set(command.nodeIds)].slice(0, HTML_TARGET_LIMITS.items); schedule(); break
       case "capture": if (enabled) capture(command.nodeId, command.requestId); break
+      case "restore":
+        post({ type: "restored", requestId: command.requestId, locators: command.locators.map(locator => {
+          const result = registry.reveal(locator)
+          if (!result.valid) return null
+          const nodeId = registry.remember(result.element)
+          try { return registry.capture(nodeId).locator } catch { return null }
+        }) })
+        break
       case "validate":
         post({ type: "validation", requestId: command.requestId, results: command.locators.map((locator) => {
           const result = registry.validate(locator)

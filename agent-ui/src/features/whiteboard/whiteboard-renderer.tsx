@@ -9,7 +9,8 @@ import { WhiteboardAnchor, WhiteboardArrow, WhiteboardElement, type WhiteboardEd
 import { boardLayoutIssues, type AnimationCue, type Board, type BoardClaim, type BoardContext, type BoardOperation } from "./whiteboard-model"
 import "@xyflow/react/dist/style.css"
 import "./whiteboard.css"
-import { WhiteboardEditContext } from "./whiteboard-edit-context"
+import { useRecordDraft } from "@/features/drafts/use-record-draft"
+import { WhiteboardEditContext, type BoardInput } from "./whiteboard-edit-context"
 import { WhiteboardDrawingContext } from "./whiteboard-drawing-context"
 import { boardFlowElements, committedPositionOperations } from "./whiteboard-flow"
 import { WhiteboardDownloadMenu, WhiteboardFileMenu, type WhiteboardFilePickerOptions } from "./whiteboard-menus"
@@ -98,7 +99,36 @@ function Canvas({ board, path, filePicker, cues = EMPTY_CUES, claims = [], disab
   }, [])
   useEffect(() => { reportContext({}) }, [board, reportContext])
   const write = useCallback((ops: BoardOperation[]) => { if (!latest.current.disabled && ops.length) latest.current.onWrite(ops) }, [])
-  const editContext = useMemo(() => ({ disabled, write, tableCell(id: string, row: number, column: number, text: string) {
+  const [restored, setRestored] = useState<BoardInput>()
+  const draft = useRef<BoardInput | undefined>(undefined)
+  const recovery = useRecordDraft<BoardInput>("board", path, value => {
+    draft.current = value
+    setRestored(value)
+  }, { count: 1 })
+  const cancel = useCallback(() => {
+    draft.current = undefined
+    setRestored(undefined)
+    recovery.clear()
+  }, [recovery])
+  // The projected board includes optimistic writes. Only a confirmed snapshot
+  // can discharge a field that was blurred before the socket disconnected.
+  useEffect(() => {
+    const input = draft.current
+    if (!input || disabled || pending || status !== "connected") return
+    const [id, row, col] = JSON.parse(input.key) as [string, number?, number?]
+    const element = board.elements[id]
+    const saved = element?.type === "table" && row !== undefined && col !== undefined
+      ? (row < 0 ? element.columns[col] : element.rows[row]?.[col])
+      : element?.type === "arrow" ? element.label : element?.text
+    if (saved === input.text) cancel()
+  }, [board, disabled, pending, status, restored, cancel])
+  const editContext = useMemo(() => ({ disabled, write, restored, cancel,
+    remember(input: BoardInput) {
+      if (input.text === input.original) { cancel(); return }
+      draft.current = input
+      recovery.save(input)
+    },
+    tableCell(id: string, row: number, column: number, text: string) {
     const element = latest.current.board.elements[id]
     if (element?.type !== "table") return
     if (row < 0) {
@@ -108,7 +138,7 @@ function Canvas({ board, path, filePicker, cues = EMPTY_CUES, claims = [], disab
       const rows = element.rows.map(cells => [...cells]); rows[row][column] = text
       write([{ op: "update", id, patch: { rows } }])
     }
-  } }), [disabled, write])
+  } }), [disabled, write, restored, cancel, recovery])
   const nodeChanges = useCallback((changes: NodeChange<WhiteboardNode>[]) => {
     setNodes(previous => applyNodeChanges(changes.filter(change => change.type !== "remove"), previous))
     write(committedPositionOperations(changes, latest.current.board))

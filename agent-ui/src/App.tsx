@@ -9,7 +9,8 @@ import { UploadQueueProvider } from "@/features/uploads"
 import type { AppView } from "@/lib/app-view"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { OfficeEditorHost } from "@/features/files/preview/office-editor-host"
+import { DraftProvider } from "@/features/drafts/drafts"
+import { EditorSessions } from "@/features/files/preview/office-editor-host"
 import { readMotionReload } from "@/features/workspace/motion/resume"
 
 function AgentHarness() {
@@ -33,19 +34,23 @@ function AgentHarness() {
   )
 
   return (
-    <SidebarProvider className="h-svh min-h-0 overflow-hidden">
-      <AppSidebar
-        activeView={activeView}
-        onNewAgentMessage={startNewAgentMessage}
-        onCreateProjectSession={startProjectChat}
-        onViewChange={setActiveView}
-      />
-      <AgentLayout
-        activeView={activeView}
-        agentMessageSessionKey={agentMessageSessionKey}
-        onShowChat={showChat}
-      />
-    </SidebarProvider>
+    <DraftProvider chat={activeView === "agent-message"}>
+      <EditorSessions>
+        <SidebarProvider className="h-svh min-h-0 overflow-hidden">
+          <AppSidebar
+            activeView={activeView}
+            onNewAgentMessage={startNewAgentMessage}
+            onCreateProjectSession={startProjectChat}
+            onViewChange={setActiveView}
+          />
+          <AgentLayout
+            activeView={activeView}
+            agentMessageSessionKey={agentMessageSessionKey}
+            onShowChat={showChat}
+          />
+        </SidebarProvider>
+      </EditorSessions>
+    </DraftProvider>
   )
 }
 
@@ -56,7 +61,7 @@ export default function App() {
         <AgentPreferencesProvider>
           <HarnessProvider initialHarness={readMotionReload()?.provider}>
             <ChatSessionProvider>
-              <OfficeEditorHost><AgentHarness /></OfficeEditorHost>
+              <AgentHarness />
             </ChatSessionProvider>
           </HarnessProvider>
         </AgentPreferencesProvider>

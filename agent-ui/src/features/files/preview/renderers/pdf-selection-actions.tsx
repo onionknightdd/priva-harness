@@ -268,6 +268,12 @@ export function PdfSelectionActions({ fileId, reader }: { fileId: string; reader
         id: "ask-agent", icon: <BotMessageSquareIcon />, label: t("annotations.action"),
         input: {
           placeholder: t("annotations.placeholder"), confirmLabel: t("annotations.save"), onOpen: assist?.start,
+          onDismiss: assist?.pauseInput, onDraft: question => {
+            if (file && selected?.text && selected.boxes?.length) assist?.remember(question, {
+              kind: "pdf", filePath: file.path, fileRevision: file.revision,
+              selectedText: selected.text, glyphRange: selected.glyphRange,
+            }, { boxes: selected.boxes })
+          },
           onConfirm: question => {
             if (!active || !file || !selected?.text || !selected.boxes?.length) return
             assist.addSelection({

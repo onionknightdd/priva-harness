@@ -8,7 +8,7 @@ export type OfficeEditorSlot = {
 
 export const OfficeEditorContext = createContext<{
   dirtyPaths: ReadonlySet<string>
-  attach: (file: PreviewFile, slot: OfficeEditorSlot) => () => void
+  attach: (scope: string, file: PreviewFile, slot: OfficeEditorSlot) => () => void
   discard: (paths: readonly string[]) => void
 } | null>(null)
 

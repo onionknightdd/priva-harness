@@ -119,16 +119,18 @@ function TreeItem<T = any>({
       typeof item.isFolder === "function"
         ? item.isFolder() || false
         : undefined,
+    // Headless Tree's lazy instances resolve any property to a callable.
+    // The `in` operator checks whether the feature actually registered it.
     "data-selected":
-      typeof item.isSelected === "function"
+      "isSelected" in item
         ? item.isSelected() || false
         : undefined,
     "data-drag-target":
-      typeof item.isDragTarget === "function"
+      "isDragTarget" in item
         ? item.isDragTarget() || false
         : undefined,
     "data-search-match":
-      typeof item.isMatchingSearch === "function"
+      "isMatchingSearch" in item
         ? item.isMatchingSearch() || false
         : undefined,
     "aria-expanded": item.isExpanded(),

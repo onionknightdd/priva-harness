@@ -3,10 +3,15 @@
 import * as React from "react"
 import { CheckIcon, CopyIcon, HistoryIcon, LayoutListIcon, MessagesSquareIcon, MoreHorizontalIcon, SquareTerminalIcon } from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
+import { useRecordDraft } from "@/features/drafts/use-record-draft"
 import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/button"
 import { PopoverTrigger } from "@/components/ui/popover"
+import { UNSCOPED } from "@/features/drafts/draft-store"
+import { DraftBadge } from "@/features/drafts/drafts"
+import { useDraftRoute, useDraftTotal } from "@/features/drafts/draft-context"
+import { useOptionalWorkspaceFiles } from "@/features/workspace/workspace-files-context"
 import { useSidebar } from "@/components/ui/sidebar"
 import {
   DropdownMenu,
@@ -184,8 +189,10 @@ export function AgentChatHeader() {
     observer.observe(header)
     return () => observer.disconnect()
   }, [activeSession?.sessionId, isMobile, workspaceDocked, setLayout])
+  const { session } = useDraftRoute()
   const [editing, setEditing] = React.useState(false)
   const [draft, setDraft] = React.useState(title)
+  const recovery = useRecordDraft<string>("form", editing ? "title" : undefined, setDraft, { scope: session })
   const [displayTitle, setDisplayTitle] = React.useState(title)
   const titleRef = React.useRef<HTMLHeadingElement>(null)
   const titleMeasureRef = React.useRef<HTMLSpanElement>(null)
@@ -244,20 +251,24 @@ export function AgentChatHeader() {
     setEditing(false)
 
     if (!commit || !nextTitle || nextTitle === title) {
+      recovery.clear()
       setDraft(title)
       return
     }
 
-    void rename(activeSession.sessionId, nextTitle)
+    void rename(activeSession.sessionId, nextTitle).then(recovery.clear)
   }
 
+  const files = useOptionalWorkspaceFiles()
+  const pending = useDraftTotal(session)
+  const badge = <DraftBadge scope={session} count={session === UNSCOPED || details.open || files?.viewingDrafts ? 0 : pending} className="absolute -top-1 -right-1" />
   const label = t("agentMessage.details.title")
   const toggle = (
     <Button type="button" variant="ghost" size="icon-sm" aria-label={label}
       aria-expanded={details.open}
-      className="h-[26px] w-7 rounded-md aria-expanded:bg-tabs-background"
+      className="relative h-[26px] w-7 rounded-md aria-expanded:bg-tabs-background"
       onClick={details.mode === "inline" ? (event) => details.setOpen(!details.open, event.detail === 0) : undefined}>
-      <LayoutListIcon aria-hidden="true" />
+      <LayoutListIcon aria-hidden="true" />{badge}
     </Button>
   )
   return (
@@ -280,7 +291,7 @@ export function AgentChatHeader() {
             value={draft}
             aria-label={t("sidebar.projects.renameSession")}
             className="col-start-1 row-start-1 h-7 min-w-8 border-0 bg-muted px-2 text-sm font-medium shadow-none focus-visible:border-0 focus-visible:ring-0 dark:bg-muted"
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => { setDraft(event.target.value); recovery.save(event.target.value) }}
             onBlur={() => {
               if (skipBlurCommitRef.current) {
                 skipBlurCommitRef.current = false
@@ -338,12 +349,12 @@ export function AgentChatHeader() {
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  className="size-10 md:size-7"
+                  className="relative size-10 md:size-7"
                   aria-label={t("common.more")}
                 />
               }
             >
-              <MoreHorizontalIcon className="size-3.5" aria-hidden="true" />
+              <MoreHorizontalIcon className="size-3.5" aria-hidden="true" />{details.mode === "sheet" && badge}
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" side="bottom" className="w-fit">
               {details.mode === "sheet" && (

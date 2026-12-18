@@ -32,6 +32,7 @@ const LEVEL_KEYS = new Set(["user", "global", "managed", "project", "local", "an
 export function MemoryDetailPane({
   detail,
   query,
+  draftBase,
   editing,
   draft,
   onEditingChange,
@@ -44,6 +45,7 @@ export function MemoryDetailPane({
 }: {
   detail: MemoryDetail
   query: ResourceQuery
+  draftBase?: string
   editing: boolean
   draft: string
   onEditingChange: (editing: boolean) => void
@@ -132,7 +134,7 @@ export function MemoryDetailPane({
     setConflict(false)
     setSaved(false)
     try {
-      const updated = await saveMemoryFile(query, detail.id, draft, detail.revision)
+      const updated = await saveMemoryFile(query, detail.id, draft, draftBase ?? detail.revision)
       await onSaved(updated)
       setSaved(true)
     } catch (reason) {

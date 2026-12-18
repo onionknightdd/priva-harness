@@ -1,4 +1,4 @@
-import * as React from "react"
+import type * as React from "react"
 import {
   CopyIcon,
   DownloadIcon,
@@ -23,29 +23,46 @@ import {
 
 export function FileTreeItemMenu({
   children,
-  item,
+  items,
+  path,
+  onPathChange,
   onActionFeedback,
   onDeleteRequest,
   onDownload,
   onUpload,
 }: {
   children: React.ReactElement
-  item: FileBrowserItem
+  items: Record<string, FileBrowserItem>
+  path?: string
+  onPathChange: (path?: string) => void
   onActionFeedback: (message: string) => void
-  onDeleteRequest: (target: FileBrowserItem) => void
-  onDownload: (target: FileBrowserItem) => void
-  onUpload: (directory: string) => void
+  onDeleteRequest?: (target: FileBrowserItem) => void
+  onDownload?: (target: FileBrowserItem) => void
+  onUpload?: (directory: string) => void
 }) {
   const { t } = useTranslation()
-  const uploadDirectory =
-    item.type === "folder"
-      ? item.path
-      : item.parentPath ?? getFileBrowserParentPath(item.path)
+  if (!onDeleteRequest || !onDownload || !onUpload) return children
+  const item = path ? items[path] : undefined
+  const uploadDirectory = item && (item.type === "folder"
+    ? item.path
+    : item.parentPath ?? getFileBrowserParentPath(item.path))
 
+  // A single trigger handles keyboard, long press and right click across
+  // the virtual list. Resolve the row at open time, not from the selection.
   return (
-    <ContextMenu>
+    <ContextMenu
+      onOpenChange={(open, details) => {
+        if (!open) return
+        const target = details.event.target
+        const row = target instanceof Element ? target.closest<HTMLElement>("[data-file-tree-item-id]") : null
+        const id = row?.dataset.fileTreeItemId
+        if (!id || !items[id] || row?.inert) return details.cancel()
+        onPathChange(id)
+      }}
+      onOpenChangeComplete={open => { if (!open) onPathChange() }}
+    >
       <ContextMenuTrigger render={children} />
-      <ContextMenuContent>
+      {item && <ContextMenuContent>
         <ContextMenuItem
           onClick={() => {
             void writeClipboardText(item.path)
@@ -89,7 +106,7 @@ export function FileTreeItemMenu({
           <Trash2Icon aria-hidden="true" />
           {t("fileBrowser.contextMenu.delete")}
         </ContextMenuItem>
-      </ContextMenuContent>
+      </ContextMenuContent>}
     </ContextMenu>
   )
 }

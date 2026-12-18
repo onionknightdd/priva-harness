@@ -103,7 +103,7 @@ export function UserMessageRail({
   return (
     <div
       data-slot="user-message-rail"
-      className="absolute inset-y-0 left-2 z-20 hidden w-12 @min-[864px]/agent-message:block group-data-[details-inline]/session:@max-[72.25rem]/agent-message:w-8"
+      className="absolute inset-y-0 left-2 z-20 hidden w-12 @min-[864px]/agent-message:block [[data-details-inline]_&]:@max-[72.25rem]/agent-message:w-8"
       style={{
         "--user-message-rail-top": `${AGENT_CHAT_HEADER_HEIGHT}px`,
         "--user-message-rail-bottom": `${USER_MESSAGE_RAIL_BOTTOM_CLEARANCE}px`,

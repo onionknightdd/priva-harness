@@ -1,3 +1,6 @@
+import { useRecordDraft } from "@/features/drafts/use-record-draft"
+import { useDraftRoute } from "@/features/drafts/draft-context"
+import { appendMotionDraft } from "@/features/agent-message/message-select-action"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { MessageSquarePlusIcon } from "lucide-react"
 import { useReducedMotion } from "motion/react"
@@ -10,7 +13,7 @@ import type { MotionDraft } from "../workspace-motion-context"
 import { call, elementTime, type Project, type Session } from "./api"
 import type { useStudio, VideoPick } from "./use-studio"
 
-type Note = VideoPick & { id: string; index: number; question: string }
+type Note = VideoPick & { id: string; index: number; question: string; unfinished?: boolean }
 
 export function MotionAnnotations({ studio, project, session, onDraft, onExit }: {
   studio: ReturnType<typeof useStudio>
@@ -69,7 +72,25 @@ export function MotionAnnotations({ studio, project, session, onDraft, onExit }:
     send("annotationSeek", { seconds: focused.element.seconds })
   }, [view.focus, focused, cancelPick, send])
 
+  const { session: destination } = useDraftRoute()
+  const recovery = useRecordDraft<{ items: Note[]; handoff?: string; destination?: string }>(
+    "motion", JSON.stringify([session.cwd, project.id]), value => {
+      setItems(value.items)
+      nextIndex.current = 1 + Math.max(0, ...value.items.map(item => item.index))
+      const unfinished = value.items.find(item => item.unfinished)
+      if (unfinished) view.locate(unfinished.id, true)
+    })
+  const update = (items: Note[]) => {
+    setItems(items)
+    if (items.length) recovery.save({ items })
+    else recovery.clear()
+  }
+  const remember = (question: string) => {
+    if (pick && question) recovery.save({ items: [...items, { ...pick, question, id: crypto.randomUUID(), index: nextIndex.current, unfinished: true }] })
+    else update(items)
+  }
   const clear = () => {
+    recovery.clear()
     cancelPick()
     setItems([])
     nextIndex.current = 1
@@ -79,7 +100,7 @@ export function MotionAnnotations({ studio, project, session, onDraft, onExit }:
   const confirm = (question: string) => {
     if (!pick || busy) return
     const note = { ...pick, question, id: crypto.randomUUID(), index: nextIndex.current++ }
-    setItems(current => [...current, note])
+    update([...items, note])
     cancelPick()
     view.reset()
   }
@@ -98,11 +119,14 @@ export function MotionAnnotations({ studio, project, session, onDraft, onExit }:
       if (items.some(item => item.element.revision !== first.revision)) throw new Error("VERSION_CONFLICT")
       await call(session, "get_project", { projectId: project.id, element: first.target, expectedRevision: first.revision }, controller.signal)
       if (controller.signal.aborted) return
-      onDraft(items.map(({ element, question }) => ({
+      const payload = items.map(({ element, question }) => ({
         project: { projectId: project.id, title: project.title, ...(session.provider === "standalone" ? { directory: session.cwd } : {}), element },
         question,
-      })))
-      clear()
+      }))
+      onDraft(payload)
+      recovery.save({ items, handoff: appendMotionDraft("", payload).trim(), destination })
+      view.reset()
+      setItems([])
     } catch (reason) {
       if (!controller.signal.aborted) setError(/VERSION_CONFLICT|ELEMENT_NOT_UNIQUE|ENOENT/.test(String(reason)) ? t("annotations.changed") : String(reason))
     } finally {
@@ -136,12 +160,14 @@ export function MotionAnnotations({ studio, project, session, onDraft, onExit }:
       anchorRect={anchor} menuRef={menuRef} instant={Boolean(reduce)} kind="file" label={t("filePreview.selectionMenuLabel")}
       openInputActionId="annotate" actions={[{
         id: "annotate", label: t("annotations.action"), icon: <MessageSquarePlusIcon />,
-        input: { placeholder: t("annotations.placeholder"), confirmLabel: t("annotations.save"), onConfirm: confirm },
+        input: { placeholder: t("annotations.placeholder"), confirmLabel: t("annotations.save"), onDraft: remember, onConfirm: confirm },
       }]} />
     <AnnotationBar className="@max-[640px]/workbench:bottom-14"
-      items={items.map(item => ({ ...item, label: item.element.label + " · " + elementTime(item.element.seconds) }))}
+      items={items.map(item => ({ ...item,
+        finish: item.unfinished ? () => update(items.map(note => note.id === item.id ? { ...note, unfinished: false } : note)) : undefined,
+        label: item.element.label + " · " + elementTime(item.element.seconds) }))}
       view={view} onClose={onExit} onClear={clear} onAdd={add} busy={busy} error={error}
-      onRemove={id => { setItems(current => current.filter(note => note.id !== id)); setError("") }}
-      onEdit={(id, question) => setItems(current => current.map(note => note.id === id ? { ...note, question } : note))} />
+      onRemove={id => { update(items.filter(note => note.id !== id)); setError("") }}
+      onEdit={(id, question) => update(items.map(note => note.id === id ? { ...note, question } : note))} />
   </>
 }

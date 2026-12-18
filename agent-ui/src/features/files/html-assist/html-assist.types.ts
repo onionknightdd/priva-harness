@@ -62,6 +62,7 @@ export type HtmlAssistCommand = Envelope & (
   | { type: "draft"; nodeId: string | null }
   | { type: "items"; nodeIds: string[] }
   | { type: "capture"; requestId: string; nodeId: string }
+  | { type: "restore"; requestId: string; locators: HtmlElementLocator[] }
   | { type: "validate"; requestId: string; locators: HtmlElementLocator[] }
   | { type: "reveal"; requestId: string; locator: HtmlElementLocator }
 )
@@ -74,6 +75,7 @@ export type HtmlAssistEvent = Envelope & (
   | { type: "focus-menu" }
   | { type: "geometry"; nodes: { nodeId: string; box: HtmlElementBox | null }[] }
   | { type: "invalid"; nodeIds: string[]; reason: HtmlInvalidReason }
+  | { type: "restored"; requestId: string; locators: (HtmlElementLocator | null)[] }
   | { type: "validation"; requestId: string; results: { nodeId: string; valid: boolean; reason?: HtmlInvalidReason }[] }
   | { type: "revealed"; requestId: string; nodeId: string; box: HtmlElementBox }
   | { type: "error"; requestId?: string; message: string }

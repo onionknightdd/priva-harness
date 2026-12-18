@@ -13,13 +13,13 @@ export const PREVIEW_MIN_WIDTH = 360
 // Include the panel separator and the two edges of the file browser.
 export const FILE_SPLIT_MIN_WIDTH = TREE_MIN_WIDTH + PREVIEW_MIN_WIDTH + 3
 
-export function useTreePanelVisibility(narrow: boolean) {
+export function useTreePanelVisibility(narrow: boolean, initiallyVisible = true) {
   const treePanelRef = usePanelRef()
   const treePaneContentRef = React.useRef<HTMLDivElement>(null)
   const lastWidth = React.useRef<number | null>(null)
   const manualWidth = React.useRef(false)
   const animation = React.useRef<{ stop: () => void } | null>(null)
-  const [treeVisible, setTreeVisible] = React.useState(true)
+  const [treeVisible, setTreeVisible] = React.useState(initiallyVisible)
   const [instant, setInstant] = React.useState(false)
   const [transitioning, setTransitioning] = React.useState(false)
 

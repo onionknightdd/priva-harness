@@ -121,7 +121,7 @@ export function HtmlAssistOverlay({ state, iframeRef, menuRef }: {
           id: "ask-agent", label: t("annotations.action"), icon: <MessageCircleCodeIcon aria-hidden="true" />,
           input: {
             placeholder: t("annotations.placeholder"), confirmLabel: t("annotations.save"),
-            onOpen: state.capture, onConfirm: state.confirm,
+            onOpen: state.capture, onDismiss: state.assist?.pauseInput, onDraft: question => state.assist?.remember(question), onConfirm: state.confirm,
           },
         }]} />
       {!enabled && assist?.error && <p role="alert" className="absolute inset-x-3 bottom-3 rounded-md border border-border bg-popover p-2 text-xs text-popover-foreground shadow-selection-actions">{assist.error}</p>}

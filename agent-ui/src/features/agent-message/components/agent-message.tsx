@@ -142,7 +142,10 @@ export function AgentMessage({
   const { setView, history, details } = useSessionView()
   const isEmpty = messages.length === 0 && activeSession === null
   const showDetails = !isEmpty && details.available
-  const inlineDetails = showDetails && details.open && details.mode === "inline"
+  const workspaceDocked = open && !isMobile
+  // Switch both column offsets in the same commit, before the header
+  // measures the docked width and updates the details popover.
+  const inlineDetails = !workspaceDocked && showDetails && details.open && details.mode === "inline"
   const plan = useMemo(() => foldThreadTaskPlan(messages), [messages])
   const git = useProjectGitStatus({
     cwd: runCwd, conversationKey, isStreaming,
@@ -270,11 +273,11 @@ export function AgentMessage({
     )}
     <section
       ref={sectionRef}
-      data-workspace-docked={open && !isMobile ? "" : undefined}
+      data-workspace-docked={workspaceDocked ? "" : undefined}
       data-details-inline={inlineDetails || undefined}
       data-details-instant={details.instant || undefined}
       aria-label={t("agentMessage.contentLabel")}
-      className={cn("group/session @container/agent-message flex min-h-0 flex-1 flex-col overflow-hidden pr-5 pb-4 pl-4", hidden && "hidden")}
+      className={cn("@container/agent-message flex min-h-0 flex-1 flex-col overflow-hidden pr-5 pb-4 pl-4", hidden && "hidden")}
       style={{ marginTop: -AGENT_CHAT_HEADER_HEIGHT, paddingTop: AGENT_CHAT_HEADER_HEIGHT }}
     >
       <div className="relative min-h-0 flex-1">

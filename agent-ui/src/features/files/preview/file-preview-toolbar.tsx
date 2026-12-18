@@ -28,21 +28,45 @@ import type {
 import { writeClipboardText } from "@/lib/clipboard"
 import { SPRING_LAYOUT } from "@/lib/ease"
 import { cn } from "@/lib/utils"
+import { DraftBadge, DraftTokens } from "@/features/drafts/drafts"
+import { downloadDraft } from "@/features/drafts/download-draft"
+import { useDraftCounts, useDraftStore, useFileScope } from "@/features/drafts/draft-context"
 import { FileAssistToggle } from "../element-assist/file-assist-controls"
 
+function FileDraftTokens({ file, dirty }: { file: PreviewFile; dirty: boolean }) {
+  const counts = useDraftCounts(useFileScope(), file.path, dirty)
+  return <DraftTokens {...counts} />
+}
+
+function FileTabHint({ file, dirty, children }: { file: PreviewFile; dirty: boolean; children: React.ReactElement }) {
+  return (
+    <TooltipHint
+      contentClassName="border bg-popover text-popover-foreground shadow-md **:data-[slot=tooltip-arrow]:bg-popover"
+      content={
+        <span className="flex min-w-0 flex-col items-start gap-1.5">
+          {file.path}
+          <FileDraftTokens file={file} dirty={dirty} />
+        </span>
+      }
+    >
+      {children}
+    </TooltipHint>
+  )
+}
+
 function FileLabel({ file, dirty, parent }: { file: PreviewFile; dirty: boolean; parent?: string }) {
-  const { t } = useTranslation()
+  const { notes, edits } = useDraftCounts(useFileScope(), file.path, dirty)
   const dot = file.name.lastIndexOf(".")
   const split = dot > 0 && file.name.length - dot <= 12 ? dot : file.name.length
   return (
     <>
       <FileTypeIcon name={file.name} path={file.path} />
-      {dirty && <span aria-label={t("filePreview.officeEditor.unsaved")} role="img" className="size-1.5 shrink-0 rounded-full bg-primary" />}
       <span className="flex min-w-0">
         <span className="truncate">{file.name.slice(0, split)}</span>
         <span className="shrink-0">{file.name.slice(split)}</span>
       </span>
       {parent && <span className="max-w-20 truncate text-muted-foreground">{parent}</span>}
+      {notes + edits > 0 && <DraftBadge count={notes + edits} />}
     </>
   )
 }
@@ -74,8 +98,8 @@ export function FilePreviewToolbar({
   fileTabsId: string
   files: PreviewFile[]
   mode: FilePreviewMode | null
-  onCloseAll: () => void
-  onFileClose: (fileId: string) => void
+  onCloseAll: (keep?: boolean) => void
+  onFileClose: (fileId: string, keep?: boolean) => void
   onDownload: (file: PreviewFile) => void
   onActiveFileChange: (fileId: string) => void
   onLastFileClose?: () => void
@@ -144,15 +168,28 @@ export function FilePreviewToolbar({
     }
   }
 
+  const store = useDraftStore()
+  const scope = useFileScope()
+  const orphan = store && activeFile?.status === "error"
+    ? store.getSnapshot().entries.find(entry => entry.scope === scope && entry.path === activeFile.path && entry.count)
+    : undefined
+  const downloadLabel = t(orphan ? "drafts.download" : "filePreview.download")
   const handleDownload = () => {
     if (!activeFile) return
+    if (orphan && store) {
+      void store.read(orphan).then(body => {
+        if (!body) throw Error("Draft removed")
+        return downloadDraft(orphan, body)
+      }).catch(() => store.report("read"))
+      return
+    }
     onDownload(activeFile)
     announce(t("filePreview.downloadStarted"))
   }
 
-  const close = (file?: PreviewFile) => {
-    if (file) onFileClose(file.id)
-    else onCloseAll()
+  const close = (file?: PreviewFile, keep = false) => {
+    if (file) onFileClose(file.id, keep)
+    else onCloseAll(keep)
     requestAnimationFrame(() => {
       const current = tabArea.current?.querySelector<HTMLElement>('[aria-selected="true"], [data-file-switcher]')
       if (current) current.focus({ preventScroll: true })
@@ -215,13 +252,15 @@ export function FilePreviewToolbar({
         ) : narrow ? (
           <div className="flex min-w-0 items-center">
             <DropdownMenu>
-              <DropdownMenuTrigger
-                render={<Button data-file-switcher="" id={tabId(activeFile)} aria-label={labelFor(activeFile)} variant="ghost" size="sm"
-                  className="min-w-0 shrink gap-1.5 px-1.5 text-xs font-normal" />}
-              >
-                <FileLabel file={activeFile} dirty={dirtyIds.includes(activeFile.id)} />
-                <ChevronDownIcon />
-              </DropdownMenuTrigger>
+              <FileTabHint file={activeFile} dirty={dirtyIds.includes(activeFile.id)}>
+                <DropdownMenuTrigger
+                  render={<Button data-file-switcher="" id={tabId(activeFile)} aria-label={labelFor(activeFile)} variant="ghost" size="sm"
+                    className="min-w-0 shrink gap-1.5 px-1.5 text-xs font-normal" />}
+                >
+                  <FileLabel file={activeFile} dirty={dirtyIds.includes(activeFile.id)} />
+                  <ChevronDownIcon />
+                </DropdownMenuTrigger>
+              </FileTabHint>
               <DropdownMenuContent align="start" className="w-72 max-w-[calc(100vw-2rem)]">
                 <DropdownMenuRadioGroup aria-label={t("filePreview.openFiles")} value={activeFile.id} onValueChange={onActiveFileChange}>
                   {files.map((file) => (
@@ -231,6 +270,7 @@ export function FilePreviewToolbar({
                           <FileLabel file={file} dirty={dirtyIds.includes(file.id)} />
                         </span>
                         <span className="wrap-anywhere text-muted-foreground">{file.path}</span>
+                        <FileDraftTokens file={file} dirty={dirtyIds.includes(file.id)} />
                       </span>
                     </DropdownMenuRadioItem>
                   ))}
@@ -245,7 +285,7 @@ export function FilePreviewToolbar({
             <TabsList aria-label={t("filePreview.openFiles")} className="h-10 gap-1 border-b-2">
               {files.map((file) => (
                 <div key={file.id} data-file-preview-tab className="group/file-tab relative inline-flex h-full shrink-0 items-center">
-                  <TooltipHint content={file.path}>
+                  <FileTabHint file={file} dirty={dirtyIds.includes(file.id)}>
                     <TabsTrigger
                       id={tabId(file)}
                       aria-label={labelFor(file)}
@@ -257,7 +297,7 @@ export function FilePreviewToolbar({
                       <FileLabel file={file} dirty={dirtyIds.includes(file.id)}
                         parent={duplicates.has(file.name) ? file.path.split("/").at(-2) : undefined} />
                     </TabsTrigger>
-                  </TooltipHint>
+                  </FileTabHint>
                   {closeButton(file)}
                 </div>
               ))}
@@ -300,8 +340,8 @@ export function FilePreviewToolbar({
           {!narrow && canCopy && <TooltipHint content={copyLabel}>
             <Button variant="ghost" size="icon-sm" aria-label={copyLabel} onClick={handleCopy}>{copyIcon}</Button>
           </TooltipHint>}
-          {!narrow && canDownload && <TooltipHint content={t("filePreview.download")}>
-            <Button variant="ghost" size="icon-sm" aria-label={t("filePreview.download")} onClick={handleDownload}><DownloadIcon /></Button>
+          {!narrow && canDownload && <TooltipHint content={downloadLabel}>
+            <Button variant="ghost" size="icon-sm" aria-label={downloadLabel} onClick={handleDownload}><DownloadIcon /></Button>
           </TooltipHint>}
           {(moreActions || files.length > 1) && (
             <DropdownMenu>
@@ -310,7 +350,7 @@ export function FilePreviewToolbar({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-auto">
                 {narrow && canCopy && <DropdownMenuItem onClick={handleCopy}>{copyIcon}{copyLabel}</DropdownMenuItem>}
-                {narrow && canDownload && <DropdownMenuItem onClick={handleDownload}><DownloadIcon />{t("filePreview.download")}</DropdownMenuItem>}
+                {narrow && canDownload && <DropdownMenuItem onClick={handleDownload}><DownloadIcon />{downloadLabel}</DropdownMenuItem>}
                 {moreActions && files.length > 1 && <DropdownMenuSeparator />}
                 {files.length > 1 && <DropdownMenuItem onClick={() => dirtyIds.length ? setPendingClose({ all: true }) : close()}>
                   <XIcon />{t("filePreview.closeAll")}
@@ -336,6 +376,10 @@ export function FilePreviewToolbar({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("filePreview.officeEditor.keepEditing")}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => {
+              if (pendingClose) close("file" in pendingClose ? pendingClose.file : undefined, true)
+              setPendingClose(null)
+            }}>{t("drafts.keep")}</AlertDialogAction>
             <AlertDialogAction variant="destructive" onClick={() => {
               if (pendingClose) close("file" in pendingClose ? pendingClose.file : undefined)
               setPendingClose(null)

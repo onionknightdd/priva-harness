@@ -1,3 +1,4 @@
+import { useRecordDraft } from "@/features/drafts/use-record-draft"
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { AlertCircleIcon, ArrowUpRightIcon, CameraIcon, CheckIcon, ChevronRightIcon, FolderOpenIcon, ImportIcon,
   LayersIcon, LoaderCircleIcon, MessageSquarePlusIcon, PencilRulerIcon, PlusIcon, RefreshCwIcon, XIcon } from "lucide-react"
@@ -115,10 +116,17 @@ export function Workbench({ home, visible, target, onConsume, onDraft }: Props) 
     setError(label("pendingEdit"))
     return true
   }, [local, setError, label])
+  const recovery = useRecordDraft<{ local: LocalEdit; picks: Selection[]; space: Space; tool: Tool }>("design",
+    key && JSON.stringify([session.cwd, key]), (value, changed) => {
+      if (changed) { setError(label("stale")); return }
+      setLocal(value.local); setPicks(value.picks); setSpace(value.space); setTool(value.tool); setPanel("details")
+    }, { base: project?.draft?.id ?? project?.head.id })
   const editLocal = useCallback((edit?: LocalEdit) => {
+    if (edit) recovery.save({ local: edit, picks, space, tool })
+    else recovery.clear()
     setLocal(edit)
     setError("")
-  }, [setError])
+  }, [setError, picks, space, tool, recovery])
 
   const onDialog = useCallback((name: DialogName) => {
     if (guardPreview()) return

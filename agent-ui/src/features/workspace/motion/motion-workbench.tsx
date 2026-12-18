@@ -1,3 +1,4 @@
+import { useDraftStore, useFileScope } from "@/features/drafts/draft-context"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { CheckIcon, ChevronDownIcon, CircleAlertIcon, ClapperboardIcon, FolderOpenIcon, HistoryIcon, ImportIcon, LoaderCircleIcon, MessageSquarePlusIcon, XIcon } from "lucide-react"
@@ -26,6 +27,8 @@ type Props = {
 type Versions = { versions: Version[]; nextCursor?: string }
 
 export function MotionWorkbench({ session: home, visible, target, onConsume, onDraft, initialPath }: Props) {
+  const drafts = useDraftStore()
+  const scope = useFileScope()
   const [session, setSession] = useState(home)
   const [browsing, setBrowsing] = useState(false)
   const standalone = session.provider === "standalone"
@@ -233,6 +236,7 @@ export function MotionWorkbench({ session: home, visible, target, onConsume, onD
     const next = standalone && directory && directory !== session.cwd ? { provider: "standalone" as const, cwd: directory } : session
     if (!next.cwd) throw new Error(label("chooseDirectory"))
     const project = await call<Detail>(next, "create_project", { title, requirements: title, templateId, requestId: crypto.randomUUID() })
+    drafts?.remove({ scope, kind: "form", path: "motion-create" })
     if (next !== session) return switchWorkspace(next, { id: project.projectId, files })
     await loadProjects()
     await open(project.projectId)
@@ -246,6 +250,7 @@ export function MotionWorkbench({ session: home, visible, target, onConsume, onD
         const updated = await post<{ title: string }>("rename", session, {
           key: seat.key, projectId: currentProject.id, expectedTitle: currentProject.title, title: change.title,
         })
+        drafts?.remove({ scope, kind: "form", path: "motion-rename:" + currentProject.id })
         setProjects(all => all.map(p => p.id === currentProject.id ? { ...p, title: updated.title } : p))
         setPanel(undefined)
         return

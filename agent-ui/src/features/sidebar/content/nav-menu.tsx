@@ -19,6 +19,9 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "@/components/ui/sidebar"
+import { useDraftRoute, useDraftTotal } from "@/features/drafts/draft-context"
+import { UNSCOPED } from "@/features/drafts/draft-store"
+import { DraftBadge } from "@/features/drafts/drafts"
 import type { AppView } from "@/lib/app-view"
 import { collapsePanel } from "@/lib/surfaces"
 
@@ -52,6 +55,9 @@ function NavMenuItem({
   const [submenuOpen, setSubmenuOpen] = React.useState(
     hasActiveSubmenuItem
   )
+  const { session, chat } = useDraftRoute()
+  const unbound = useDraftTotal(UNSCOPED)
+  const showDrafts = (!chat || session !== UNSCOPED) && item.items?.some(child => child.view === "file-browser")
   const iconAnimationHandlers = item.disabled ? {} : {
     onMouseEnter: () => iconRef.current?.startAnimation(),
     onMouseLeave: () => iconRef.current?.stopAnimation(),
@@ -105,7 +111,10 @@ function NavMenuItem({
         </span>
       )}
       {hasSubmenu && (
-        <ChevronRightIcon className="ml-auto transition-transform duration-200 group-data-open/collapsible:rotate-90" />
+        <span className="ml-auto inline-flex shrink-0 items-center gap-2">
+          {showDrafts && !submenuOpen && <DraftBadge scope={UNSCOPED} count={unbound} className="ring-sidebar" />}
+          <ChevronRightIcon className="size-4 transition-transform duration-200 group-data-open/collapsible:rotate-90" />
+        </span>
       )}
     </>
   )
@@ -161,6 +170,9 @@ function NavMenuItem({
                 <span className="min-w-0 truncate">
                   {t(subItem.titleKey)}
                 </span>
+                {showDrafts && submenuOpen && subItem.view === "file-browser" && (
+                  <DraftBadge scope={UNSCOPED} count={unbound} className="ml-auto ring-sidebar" />
+                )}
                 {subItem.disabled && (
                   <span className="shrink-0 text-xs text-muted-foreground">
                     ({t("common.comingSoon")})

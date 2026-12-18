@@ -3,6 +3,11 @@
 import { lazy, Suspense, useMemo } from "react"
 import { useTranslation } from "react-i18next"
 
+import { useSidebar } from "@/components/ui/sidebar"
+import { DraftBadge } from "@/features/drafts/drafts"
+import { useDraftTotal, useFileScope } from "@/features/drafts/draft-context"
+import { UNSCOPED } from "@/features/drafts/draft-store"
+import { useOptionalWorkspaceFiles } from "./workspace-files-context"
 import { ExpandableTabs } from "@/components/motion/expandable-tabs"
 
 import { WorkspaceWhiteboardView } from "./views/workspace-whiteboard-view"
@@ -36,6 +41,16 @@ function WorkspaceModuleContent({
   return <WorkspacePlaceholderView moduleId={moduleId} />
 }
 
+function FilesBadge() {
+  const scope = useFileScope()
+  const count = useDraftTotal(scope)
+  const files = useOptionalWorkspaceFiles()
+  const { isMobile, openMobile, open } = useSidebar()
+  const visible = (isMobile ? openMobile : open) && (scope === UNSCOPED || files?.viewingDrafts)
+  if (!visible || !count) return null
+  return <DraftBadge count={count} scope={scope} className="mt-0.5 -mr-1 ml-1 self-start" />
+}
+
 export function WorkspaceTabs({
   activeId,
   onActiveIdChange,
@@ -46,6 +61,8 @@ export function WorkspaceTabs({
   onMinimumWidthChange?: (width: number) => void
 }) {
   const { t } = useTranslation()
+  const files = useOptionalWorkspaceFiles()
+  const hasDrafts = useDraftTotal(useFileScope()) > 0
 
   // Stable item elements let React bail out of the kept-mounted file browser
   // when only the active tab (or the shell around it) changes.
@@ -61,6 +78,7 @@ export function WorkspaceTabs({
           keepMounted: module.id === "files" || module.id === "motion" || module.id === "creativity-3d",
           label: module.disabled ? `${label} (${t("common.comingSoon")})` : label,
           icon: <Icon aria-hidden="true" />,
+          badge: module.id === "files" ? <FilesBadge /> : null,
           content: (
             <div className="flex h-full min-h-0 flex-col overflow-hidden">
               <WorkspaceModuleContent moduleId={module.id} />
@@ -77,12 +95,18 @@ export function WorkspaceTabs({
       value={activeId}
       ariaLabel={t("workspace.tabs.listLabel")}
       onMinimumWidthChange={onMinimumWidthChange}
+      onReselect={id => {
+        if (id === "files" && files && hasDrafts) {
+          files.resumeDrafts()
+        }
+      }}
       onValueChange={(id) => {
         if (id && isWorkspaceModuleId(id)) {
           onActiveIdChange(id)
         }
       }}
       className="h-full"
+      classNames={{ bar: "max-md:mr-12 max-md:w-auto max-md:overflow-x-auto max-md:overscroll-x-contain max-md:pr-1.5 max-md:[scrollbar-width:none]" }}
     />
   )
 }

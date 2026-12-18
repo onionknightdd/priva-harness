@@ -1,3 +1,4 @@
+import { safeEndpoint, useRecordDraft } from "@/features/drafts/use-record-draft"
 import * as React from "react"
 import { PlayIcon, UploadIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
@@ -90,6 +91,21 @@ function McpEditorForm({ query, projects, detail, open, onOpenChange, onSaved }:
   const [env, setEnv] = React.useState(JSON.stringify(initial.env ?? {}, null, 2))
   const [advanced, setAdvanced] = React.useState(Boolean(detail && ((!initial.command && !initial.url) || mcpHeaderRows(initial.headers) === null)))
   const [raw, setRaw] = React.useState(JSON.stringify(initial, null, 2))
+  // Deliberately exclude credentials, environment, free-form arguments and raw JSON.
+  type SafeFields = { name: string; command?: string; url?: string; transport: typeof transport; scopeTarget: string; customDirectory: string }
+  const recovery = useRecordDraft<SafeFields>("mcp", JSON.stringify([query.harness, query.cwd, detail?.id]),
+    value => {
+      if (!detail) setName(value.name)
+      if (value.command !== undefined) setCommand(value.command)
+      if (value.url !== undefined) setUrl(value.url)
+      setTransport(value.transport)
+      setScopeTarget(value.scopeTarget)
+      setCustomDirectory(value.customDirectory)
+    }, { scope: "resources" })
+  const remember = (patch: Partial<SafeFields>) => {
+    const next = { name, command, url, transport, scopeTarget, customDirectory, ...patch }
+    recovery.save({ ...next, url: safeEndpoint(next.url), command: /^[\w./-]*$/.test(next.command) ? next.command : undefined })
+  }
   const [busy, setBusy] = React.useState<"save" | "test" | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const [testResult, setTestResult] = React.useState<McpCapabilities | null>(null)
@@ -123,6 +139,7 @@ function McpEditorForm({ query, projects, detail, open, onOpenChange, onSaved }:
         if (version === testVersion.current) setTestResult(result)
       } else {
         const saved = detail ? await resourceRequest<McpDetail>(`mcp/${detail.id}`, query, jsonRequest("PATCH", { definition: config })) : await resourceRequest<McpDetail>("mcp", context, jsonRequest("POST", { name, definition: config, scope }))
+        recovery.clear()
         onOpenChange(false); onSaved(saved.id, context.cwd)
       }
     } catch (reason) { if (version === testVersion.current) setError(errorMessage(reason)) } finally { setBusy(null) }
@@ -149,14 +166,14 @@ function McpEditorForm({ query, projects, detail, open, onOpenChange, onSaved }:
   return <Dialog open={open} onOpenChange={(value) => { if (!busy) onOpenChange(value) }}><DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
     <DialogHeader><DialogTitle>{t(detail ? "resources.edit" : "resources.add")}</DialogTitle><DialogDescription>{t("resources.nextTurn")}</DialogDescription></DialogHeader>
     <form className="space-y-4" onChange={clearTestResult} onSubmit={(event) => { event.preventDefault(); void submit("save") }}>
-      {!detail && <ResourceScopeField target={scopeTarget} customDirectory={customDirectory} projects={projects} disabled={Boolean(busy)} onTargetChange={(value) => { setScopeTarget(value); clearTestResult() }} onDirectoryChange={(value) => { setCustomDirectory(value); clearTestResult() }} />}
-      <div className="grid gap-4 sm:grid-cols-2"><FormField label={t("resources.name")}><Input value={name} onChange={(event) => setName(event.target.value)} required disabled={Boolean(detail)} autoComplete="off" /></FormField>
-        <FormField label={t("resources.transport")}><ResourceCombobox value={transport} disabled={advanced || Boolean(busy)} onValueChange={(value) => { setTransport(value); clearTestResult() }} options={query.harness === "pi" ? MCP_TRANSPORTS.filter((item) => item.value !== "sse") : MCP_TRANSPORTS} /></FormField></div>
+      {!detail && <ResourceScopeField target={scopeTarget} customDirectory={customDirectory} projects={projects} disabled={Boolean(busy)} onTargetChange={(value) => { setScopeTarget(value); remember({ scopeTarget: value }); clearTestResult() }} onDirectoryChange={(value) => { setCustomDirectory(value); remember({ customDirectory: value }); clearTestResult() }} />}
+      <div className="grid gap-4 sm:grid-cols-2"><FormField label={t("resources.name")}><Input value={name} onChange={(event) => { setName(event.target.value); remember({ name: event.target.value }) }} required disabled={Boolean(detail)} autoComplete="off" /></FormField>
+        <FormField label={t("resources.transport")}><ResourceCombobox value={transport} disabled={advanced || Boolean(busy)} onValueChange={(value) => { setTransport(value); remember({ transport: value }); clearTestResult() }} options={query.harness === "pi" ? MCP_TRANSPORTS.filter((item) => item.value !== "sse") : MCP_TRANSPORTS} /></FormField></div>
       {!advanced && (transport === "stdio" ? <>
-        <FormField label={t("resources.command")}><Input value={command} onChange={(event) => setCommand(event.target.value)} placeholder="npx" required autoComplete="off" /></FormField>
+        <FormField label={t("resources.command")}><Input value={command} onChange={(event) => { setCommand(event.target.value); remember({ command: event.target.value }) }} placeholder="npx" required autoComplete="off" /></FormField>
         <FormField label={t("resources.commandArgs")}><Input className="font-mono text-xs" value={args} onChange={(event) => setArgs(event.target.value)} spellCheck={false} /></FormField>
         <FormField label={t("resources.env")}><Textarea className="font-mono text-xs" value={env} onChange={(event) => setEnv(event.target.value)} spellCheck={false} /></FormField>
-      </> : <><FormField label={t("resources.url")}><Input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://example.com/mcp" required autoComplete="off" /></FormField><McpHeaderFields rows={headers} onChange={(rows) => { setHeaders(rows); clearTestResult() }} disabled={Boolean(busy)} /></>)}
+      </> : <><FormField label={t("resources.url")}><Input value={url} onChange={(event) => { setUrl(event.target.value); remember({ url: event.target.value }) }} placeholder="https://example.com/mcp" required autoComplete="off" /></FormField><McpHeaderFields rows={headers} onChange={(rows) => { setHeaders(rows); clearTestResult() }} disabled={Boolean(busy)} /></>)}
       <Button type="button" variant="ghost" size="sm" onClick={() => toggleAdvanced(!advanced)} aria-pressed={advanced}>{advanced ? t("resources.configuration") : t("resources.advanced")}</Button>
       {advanced && <FormField label={t("resources.advanced")}><Textarea value={raw} onChange={(event) => setRaw(event.target.value)} className="min-h-60 font-mono text-xs" spellCheck={false} /></FormField>}
       <p className="text-xs text-muted-foreground">{t("resources.advancedHint")}</p>

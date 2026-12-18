@@ -1,3 +1,4 @@
+import { useRecordDraft } from "@/features/drafts/use-record-draft"
 import { useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { CheckIcon, ChevronDownIcon, FilmIcon, FolderOpenIcon, MessageSquarePlusIcon, MessagesSquareIcon, LoaderCircleIcon, PencilIcon, PlusIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react"
@@ -35,6 +36,7 @@ export function ProjectMenu({ projects, current, busy, action, deleteBlocked, er
   const input = useRef<HTMLInputElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
   const [draft, setDraft] = useState("")
+  const recovery = useRecordDraft<string>("form", action === "rename" && current ? "motion-rename:" + current.id : undefined, setDraft)
   const title = draft.trim()
   const canSave = !busy && !!title && title !== current?.title
   const dismiss = (open: boolean) => { if (!open && !busy) onPanel() }
@@ -85,7 +87,7 @@ export function ProjectMenu({ projects, current, busy, action, deleteBlocked, er
         }}>
           <label className="grid min-w-0 gap-1.5 text-xs font-medium">{label("name")}
             <Input ref={input} required maxLength={100} value={draft} disabled={busy}
-              onFocus={event => event.currentTarget.select()} onChange={event => setDraft(event.target.value)} />
+              onFocus={event => event.currentTarget.select()} onChange={event => { setDraft(event.target.value); recovery.save(event.target.value) }} />
           </label>
           {feedback}
           <DialogFooter className="flex-row justify-end">

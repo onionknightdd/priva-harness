@@ -41,6 +41,13 @@ scroll surface [data-file-tree-scroll]
       └─ windowed rows      position: absolute, top = index × 27
 ```
 
+The first layout locates the scroll surface before rendering rows. A restored
+selection sets the initial scroll offset so the first window contains the
+selected path. A host without a scroll surface renders the full list.
+Flattening operates on paths, and Headless Tree resolves item methods on
+demand. One context menu serves the list and targets the row that received
+the event, independently of the selected file.
+
 Rows are memoized on their current expansion, focus, selection, search,
 loading, item data, sibling position, list index and pinned state. Headless
 Tree item instances are mutable, so memoizing only the instance would leave
@@ -209,6 +216,8 @@ edge, the vertical gradient that ends at that edge, and the rows a closing
 folder keeps on screen. Windowing checks use a 600-file folder: the mounted row count, the first and
 last rows, a pinned folder above its scrolling children, the focused row kept
 outside the window, and keyboard navigation scrolling its target into view.
+A cold mount with 600 files checks the total rows created, including rows
+discarded before paint, and verifies the context menu on a neighboring file.
 Append `?dark=1` for dark mode. It also
 compares cached measurements with the previous DOM algorithm for 36 combinations
 of fonts, names and slot widths, including CJK, emoji and whitespace.
