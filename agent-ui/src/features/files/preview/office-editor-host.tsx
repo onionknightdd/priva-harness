@@ -21,7 +21,9 @@ type Session = {
   dirty: boolean
 }
 
-function SessionEditor({ session, setDirty }: { session: Session; setDirty: (path: string, dirty: boolean) => void }) {
+function SessionEditor({ session, setDirty, onRelease }: {
+  session: Session; setDirty: (path: string, dirty: boolean) => void; onRelease?: () => void
+}) {
   // Moving the portal's stable DOM container preserves the engine and its Worker
   // when a drawer, file tab or responsive layout removes the old display slot.
   const [container] = React.useState(() => {
@@ -39,7 +41,8 @@ function SessionEditor({ session, setDirty }: { session: Session; setDirty: (pat
   return createPortal(
     <PreviewRendererBoundary>
       <React.Suspense fallback={<PreviewRequestState loading />}>
-        <FileScope.Provider value={session.scope}><OfficeFileEditor file={session.file} active={Boolean(slot)} onDirtyChange={reportDirty} onSaved={slot?.onSaved ?? noActiveSlot} /></FileScope.Provider>
+        <FileScope.Provider value={session.scope}><OfficeFileEditor file={session.file} active={Boolean(slot)} onDirtyChange={reportDirty}
+          onRelease={onRelease} onSaved={slot?.onSaved ?? noActiveSlot} /></FileScope.Provider>
       </React.Suspense>
     </PreviewRendererBoundary>, container,
   )
@@ -52,7 +55,7 @@ export function EditorSessions({ children }: React.PropsWithChildren) {
     setSessions((current) => {
       const existing = current.find((session) => session.id === id)
       if (!existing) return [...current, { id, scope, file, slots: [slot], dirty: false }]
-      return current.map((session) => session === existing ? { ...session, slots: [...session.slots, slot] } : session)
+      return [...current.filter(session => session !== existing), { ...existing, slots: [...existing.slots, slot] }]
     })
     return () => setSessions((current) => current.flatMap((session) => {
       if (session.id !== id) return [session]
@@ -85,7 +88,14 @@ export function EditorSessions({ children }: React.PropsWithChildren) {
   return (
     <OfficeEditorContext.Provider value={value}>
       {children}
-      {sessions.map((session) => <SessionEditor key={session.id} session={session} setDirty={setDirty} />)}
+      {sessions.map((session, index) => {
+        // Keep the two most recent editors warm. Older or large hidden documents
+        // may release their worker only after their exact snapshot is acknowledged.
+        const cold = index < sessions.length - 2 || (session.file.size ?? 0) >= 32 * 1024 * 1024
+        const release = cold && !session.slots.length
+          ? () => setSessions(current => current.filter(item => item !== session)) : undefined
+        return <SessionEditor key={session.id} session={session} setDirty={setDirty} onRelease={release} />
+      })}
     </OfficeEditorContext.Provider>
   )
 }

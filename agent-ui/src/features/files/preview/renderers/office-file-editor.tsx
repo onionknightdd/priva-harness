@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/button"
 import type { PreviewFile } from "@/features/files/model/file.types"
 import { officeEditorZh } from "@/i18n/locales/office-editor"
-import { readFileContent, SandboxFilesApiError, saveFileContent } from "@/lib/api/sandbox-files"
+import { SandboxFilesApiError, saveFileContent } from "@/lib/api/sandbox-files"
 import { useDraftStore, useFileScope } from "@/features/drafts/draft-context"
 import { OfficeRecovery } from "./office-recovery"
 import { PreviewRequestState } from "../preview-request-state"
@@ -14,11 +14,12 @@ import { PreviewRequestState } from "../preview-request-state"
 type OfficeFileEditorProps = {
   file: PreviewFile
   active?: boolean
+  onRelease?: () => void
   onDirtyChange: (dirty: boolean) => void
   onSaved: () => void
 }
 
-export function OfficeFileEditor({ file, active = true, onDirtyChange, onSaved }: OfficeFileEditorProps) {
+export function OfficeFileEditor({ file, active = true, onDirtyChange, onSaved, onRelease }: OfficeFileEditorProps) {
   const { t, i18n } = useTranslation()
   const { resolvedTheme } = useTheme()
   const [controller] = React.useState(createViewerController)
@@ -31,10 +32,9 @@ export function OfficeFileEditor({ file, active = true, onDirtyChange, onSaved }
   React.useEffect(() => {
     const request = new AbortController()
     const recovery = new OfficeRecovery(store, { scope, path: file.path, kind: "office" }, controller, onDirtyChange)
-    readFileContent(file.path, request.signal).then(async original => {
-      const content = await recovery.open(original, file.name)
+    recovery.open(file.name, request.signal).then(content => {
       if (request.signal.aborted) return
-      setConflict(content.etag !== original.etag)
+      setConflict(content.conflict)
       setSource({ ...content, recovery })
     }).catch((error: Error) => {
       if (!request.signal.aborted) setLoadError(error.message)
@@ -49,8 +49,17 @@ export function OfficeFileEditor({ file, active = true, onDirtyChange, onSaved }
   }, [controller, file.name, file.path, onDirtyChange, scope, store])
 
   React.useEffect(() => {
-    if (!active) void source?.recovery.capture()
+    if (!source) return
+    source.recovery.active = active
+    if (!active) source.recovery.capture()
   }, [active, source])
+
+  React.useEffect(() => {
+    if (active || !source || !store || !onRelease) return
+    const release = () => { if (source.recovery.canRelease()) onRelease() }
+    release()
+    return store.subscribe(release)
+  }, [active, source, store, onRelease])
 
   if (!source) return <PreviewRequestState loading={!loadError} error={loadError} />
 

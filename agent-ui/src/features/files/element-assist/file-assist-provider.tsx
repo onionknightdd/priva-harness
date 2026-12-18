@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next"
 import { isElementFileAnnotation, type FileAnnotation, type FileAnnotationInput, type ElementFileAnnotation, type PdfFileAnnotation } from "@/features/agent-message/file-annotation"
 import { useDraftRoute, useDraftSelector, useDraftStore, useFileScope } from "@/features/drafts/draft-context"
 import { persistAnnotations } from "./annotation-recovery"
+import { storedSelection } from "@/features/drafts/annotation-edits"
 import { useAnnotationView, type AnnotationView } from "@/features/annotations/use-annotation-view"
 import { canEditOfficeFile, canShowAgentAssist, type FilePreviewMode, type PreviewFile } from "@/features/files/model/file.types"
 import { isCsvSource } from "../preview/renderers/spreadsheet-source"
@@ -79,7 +80,7 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
   const route = useDraftRoute()
   const path = activeFile?.path
   const target = React.useMemo(() => ({ scope: owner, kind: "annotations" as const, path: path ?? "" }), [owner, path])
-  const revision = useDraftSelector(entries => entries.find(entry => entry.scope === owner && entry.kind === "annotations" && entry.path === path)?.revision)
+  const revision = useDraftSelector(() => store?.find(target)?.revision)
   const lastWrite = React.useRef<string | undefined>(undefined)
   const [mismatch, setMismatch] = React.useState(false)
   const [sessions, setSessions] = React.useState<Record<string, FileSession>>({})
@@ -139,8 +140,11 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
     setSessions((current) => Object.fromEntries(Object.entries(current).map(([id, session]) => [
       id, { ...session, nextIndex: 1, items: [] },
     ])))
-    return () => { delivery.current = null }
-  }, [active, activeFile?.id, activeFile?.content, scopeRevision, activeFile?.renderSource, invalidateDelivery, mode, reset, setDraft])
+    return () => {
+      delivery.current = null
+      store?.flushInput(target)
+    }
+  }, [active, activeFile?.id, activeFile?.content, scopeRevision, activeFile?.renderSource, invalidateDelivery, mode, reset, setDraft, store, target])
 
   React.useEffect(() => {
     const openIds = new Set(files.map((file) => file.id))
@@ -181,10 +185,19 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
         setMismatch(true)
         setError(t("drafts.changed"))
         setStarted(true)
-        setSessions(current => ({ ...current, [currentId]: data }))
+        sessionsRef.current = { ...sessionsRef.current, [currentId]: data }
+        setSessions(sessionsRef.current)
         return
       }
-      setSessions(current => ({ ...current, [currentId]: data }))
+      // The live popover still owns this input. Its number may have moved
+      // after merging a selection made while the previous notes were loading.
+      const live = data.items.find(item => item.annotation.selectionId === input.current?.annotation.selectionId)
+      if (live && input.current) {
+        input.current = { ...input.current, annotation: live.annotation }
+        data = { ...data, items: data.items.filter(item => item !== live), nextIndex: live.annotation.index }
+      }
+      sessionsRef.current = { ...sessionsRef.current, [currentId]: data }
+      setSessions(sessionsRef.current)
       setStarted(true)
       const partial = data.items.find(item => item.unfinished)
       if (partial) locate(partial.annotation.selectionId, true)
@@ -192,18 +205,27 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
     return () => { cancelled = true }
   }, [store, target, currentId, active, supported, missing, activeFile?.status, mode, revision, base, locate, t])
 
-  const persist = React.useCallback((value: FileSession) => {
+  const persist = React.useCallback((value: FileSession, editing?: SavedFileSelection) => {
     if (!store || !target.path || mismatch) return
-    persistAnnotations(store, target, value, mode, base)
-    lastWrite.current = store.find(target)?.revision
+    const previous = lastWrite.current
+    const ready = store.getSnapshot().ready && store.find(target)?.revision === previous
+    const commit = () => {
+      persistAnnotations(store, target, value, mode, base)
+      if (activeRef.current?.path === target.path) lastWrite.current = store.find(target)?.revision
+    }
+    if (ready && !editing) { commit(); return }
+    if (!value.items.length) { store.cancelInput(target); return }
+    const changes = ready && editing ? [editing] : value.items
+    store.stageInput({ target, previous, mode: mode ?? undefined, base, revision: value.revision,
+      items: changes.map(storedSelection) }, ready ? commit : undefined)
   }, [store, target, mismatch, mode, base])
 
-  const change = React.useCallback((update: (value: FileSession) => FileSession) => {
+  const change = React.useCallback((update: (value: FileSession) => FileSession, editing?: string) => {
     if (!currentId || mismatch) return
     const next = update(sessionsRef.current[currentId] ?? { revision: "", nextIndex: 1, items: [] })
     sessionsRef.current = { ...sessionsRef.current, [currentId]: next }
     setSessions(sessionsRef.current)
-    persist(next)
+    persist(next, editing ? next.items.find(item => item.annotation.selectionId === editing) : undefined)
   }, [currentId, mismatch, persist])
 
   const pauseInput = () => {
@@ -225,7 +247,7 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
     }
     if (!annotation) return
     input.current = { annotation, position, question, unfinished: true }
-    persist({ ...current, nextIndex: current.nextIndex + 1, items: [...current.items, input.current] })
+    persist({ ...current, nextIndex: current.nextIndex + 1, items: [...current.items, input.current] }, input.current)
   }
 
   const rebindHtml = (locators: Map<string, HtmlElementTarget["locator"]>) => {
@@ -275,27 +297,29 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
     setClearEpoch((epoch) => epoch + 1)
     if (!fileId) return
     input.current = null
-    store?.remove(target)
+    if (store?.find(target)?.revision === lastWrite.current) store?.remove(target)
+    else store?.cancelInput(target)
     lastWrite.current = undefined
     setMismatch(false)
     setSessions(current => ({ ...current, [fileId]: { revision: current[fileId]?.revision ?? "", nextIndex: 1, items: [] } }))
   }, [invalidateDelivery, reset, setDraft, store, target])
   const addSelection = (annotation: NativeAnnotation, position: NativePosition, question: string) => {
     if (!native || !activeFile || annotation.filePath !== activeFile.path) return
+    const selectionId = input.current?.annotation.selectionId ?? crypto.randomUUID()
     input.current = null
     invalidateDelivery()
     reset()
     setStarted(true)
     setError(null)
     change(session => {
-      const item = { annotation: { ...annotation, selectionId: crypto.randomUUID(), index: session.nextIndex }, position, question }
+      const item = { annotation: { ...annotation, selectionId, index: session.nextIndex }, position, question }
       return { ...session, nextIndex: session.nextIndex + 1, items: [...session.items, item] }
     })
   }
   const edit = (id: string, question: string) => {
     invalidateDelivery()
     change(session => ({ ...session, items: session.items.map(item => item.annotation.selectionId === id
-      ? { ...item, question, destination: undefined } : item) }))
+      ? { ...item, question, destination: undefined } : item) }), id)
   }
   const finish = (id: string) => {
     change(session => ({ ...session, items: session.items.map(item => item.annotation.selectionId === id
@@ -314,13 +338,14 @@ export function FileAssistProvider({ active = true, activeFile, files, mode, chi
     invalidateDelivery()
     reset()
     setError(null)
+    const selectionId = input.current?.annotation.selectionId ?? crypto.randomUUID()
     input.current = null
     change(session => {
       const annotation: ElementFileAnnotation = {
         ...structuredClone(draft),
         filePath: file.path,
         fileRevision: session.revision,
-        selectionId: crypto.randomUUID(),
+        selectionId,
         index: session.nextIndex,
         selectedText: draft.text,
       }

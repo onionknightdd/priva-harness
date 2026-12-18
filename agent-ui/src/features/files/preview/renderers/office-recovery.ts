@@ -1,8 +1,23 @@
 import { DocumentClient, type ViewerController } from "@p10node/office-engine"
 import type { DraftStore, DraftTarget } from "@/features/drafts/draft-store"
+import { readFileContent, readOfficeRevision, SandboxFilesApiError } from "@/lib/api/sandbox-files"
 
 type Cell = { sheet: number; r: number; c: number; input: string }
 type Position = { sheet?: string; page?: number; cell?: Cell }
+
+// Pack only one complete document at a time. A currently edited file goes
+// ahead of queued work from hidden panels.
+const captures: Array<() => Promise<void>> = []
+let packing = false
+async function drainCaptures() {
+  if (packing) return
+  packing = true
+  try {
+    while (captures.length) await captures.shift()!()
+  } finally {
+    packing = false
+  }
+}
 
 // A cell being typed lives in the view until Enter. Committing it to the live
 // worker during a snapshot would interrupt the selection and undo history.
@@ -26,9 +41,13 @@ export async function unpackOfficeDraft(snapshot: Blob, name: string) {
 }
 
 export class OfficeRecovery {
+  active = true
   private client?: DocumentClient
   private changes = 0
   private lastSaved = 0
+  private lastCaptured = 0
+  private checkpoint?: string
+  private lastView = ""
   private timer?: ReturnType<typeof setTimeout>
   private busy = false
   private cell?: Cell
@@ -39,15 +58,43 @@ export class OfficeRecovery {
   constructor(private store: DraftStore | null, private target: DraftTarget,
     private controller: ViewerController, private dirty: (flag: boolean) => void) {}
 
-  async open(source: { blob: Blob; etag: string }, name: string) {
-    const snapshot = await this.store?.read(this.target)
-    const base = this.store?.find(this.target)?.base
-    this.etag = base ?? source.etag
-    if (!snapshot || !base) return source
-    const { position, blob } = await unpackOfficeDraft(snapshot, name)
-    this.position = position
-    this.changes++
-    return { blob, etag: base }
+  private get view() { return { ...this.target, kind: "office-view" as const } }
+
+  async open(name: string, signal: AbortSignal) {
+    const store = this.store
+    if (store && !store.getSnapshot().ready) await store.init()
+    const { path } = this.target
+    while (store?.find(this.target)) {
+      signal.throwIfAborted()
+      const [version, etag, view] = await Promise.all([
+        store.readVersion(this.target), readOfficeRevision(path, signal).catch((error: unknown) => {
+          // A deleted or newly oversized original must not prevent exporting
+          // the recoverable copy. Saving still requires the original ETag.
+          if (error instanceof SandboxFilesApiError && (error.status === 404 || error.status === 413)) return null
+          throw error
+        }),
+        store.json<Position & { revision: string }>(this.view),
+      ])
+      if (!version || version.entry.revision !== store.find(this.target)?.revision) continue
+      const { base, revision } = version.entry
+      if (!base) throw Error("Missing Office draft revision")
+      const { position, blob } = await unpackOfficeDraft(version.body, name)
+      if (revision !== store.find(this.target)?.revision) continue
+      this.position = view?.revision === revision ? view : position
+      this.lastView = JSON.stringify({ page: this.position.page, sheet: this.position.sheet })
+      this.etag = base
+      this.checkpoint = revision
+      this.lastCaptured = ++this.changes
+      return { blob, etag: base, conflict: base !== etag }
+    }
+    const source = await readFileContent(path, signal)
+    this.etag = source.etag
+    return { ...source, conflict: false }
+  }
+
+  canRelease() {
+    return !!this.checkpoint && this.changes === this.lastCaptured &&
+      this.store?.isSynced(this.target, this.checkpoint)
   }
 
   attach = (client: DocumentClient) => {
@@ -115,29 +162,58 @@ export class OfficeRecovery {
     this.lastSaved = version
     if (this.changes === version) {
       this.position = undefined
+      this.checkpoint = undefined
       this.store?.remove(this.target)
       this.dirty(false)
-    } else void this.capture()
+    } else {
+      // A save may finish after a more recent snapshot. Its base must now be
+      // the ETag returned by that save even when no additional keystroke follows.
+      this.lastCaptured = version
+      void this.capture()
+    }
   }
 
-  capture = async () => {
+  capture = () => {
     clearTimeout(this.timer)
     this.timer = undefined
     if (!this.store || this.busy || !this.client || this.disposed || this.changes === this.lastSaved) return
+    if (this.changes === this.lastCaptured) {
+      const view = this.currentView()
+      const value = JSON.stringify(view)
+      if (this.checkpoint && value !== this.lastView) {
+        this.lastView = value
+        this.store.save(this.view, { ...view, revision: this.checkpoint }, {}, 1500)
+      }
+      return
+    }
     this.busy = true
+    if (this.active) captures.unshift(() => this.pack())
+    else captures.push(() => this.pack())
+    void drainCaptures()
+  }
+
+  private currentView() {
+    const { page, outline } = this.controller.snapshot()
+    return { page: page?.current, sheet: outline?.kind === "sheets" ? outline.items.find(item => item.current)?.id : undefined }
+  }
+
+  private async pack() {
     const version = this.changes
     try {
-      const { page, outline } = this.controller.snapshot()
-      const position: Position = { page: page?.current, cell: this.cell,
-        sheet: outline?.kind === "sheets" ? outline.items.find(item => item.current)?.id : undefined }
+      if (this.disposed || !this.client || !this.store || version === this.lastSaved) return
+      const view = this.currentView()
+      const position: Position = { ...view, cell: this.cell }
       const payload = new TextEncoder().encode(JSON.stringify(position))
       const size = new DataView(new ArrayBuffer(4))
       size.setUint32(0, payload.length)
       const bytes = await this.client.call("save")
       if (this.disposed || this.lastSaved >= version) return
       this.store.save(this.target, new Blob([size.buffer, payload, bytes]), { count: 1, base: this.etag, mode: "office" }, 2000)
+      this.lastView = JSON.stringify(view)
+      this.checkpoint = this.store.find(this.target)?.revision
+      this.lastCaptured = version
     } catch {
-      if (!this.disposed) this.store.report("capture")
+      if (!this.disposed) this.store?.report("capture")
     } finally {
       this.busy = false
       if (this.changes !== version && !this.timer && !this.disposed) void this.capture()

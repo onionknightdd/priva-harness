@@ -1,4 +1,5 @@
 // Isolated workbench, Runner and conversation. Only the model provider is a fixture.
+import { buffer } from "node:stream/consumers"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
@@ -117,7 +118,8 @@ try {
   const waitForDraft = async (kind, owner, match) => {
     for (let i = 0; i < 110; i++) {
       const found = (await store.list()).entries.find(e => e.kind === kind && e.scope === owner)
-      const body = found && await store.read(found.revision)
+      const stream = found && await store.read(found.revision)
+      const body = stream && await buffer(stream)
       if (body && match(found, body)) return found
       await pause(100)
     }
@@ -284,13 +286,25 @@ try {
   const expected = await page.$eval(".de-fx-input", el => el.value)
   assert.match(expected, /draft/)
   await page.keyboard.press("Enter")
-  await waitForDraft("office","workspace", d=> d.count === 1)
+  const checkpoint = await waitForDraft("office","workspace", d=> d.count === 1)
   assert.deepEqual(await readFile(join(folder,"budget.xlsx")), original)
   await page.browserContext().close()
   page = await start()
+  const originalRequests = []
+  page.on("request", req => {
+    if (req.url().includes("/sandbox/files/content?")) originalRequests.push(req.method())
+  })
   await unbound(1)
   await page.waitForSelector('.de-fx-input')
   await page.waitForFunction(value => document.querySelector(".de-fx-input")?.value === value, {}, expected)
+  assert.ok(originalRequests.includes("HEAD") && !originalRequests.includes("GET"))
+  const background = await page.browserContext().newPage()
+  await background.bringToFront()
+  await pause(2400)
+  await page.bringToFront()
+  await background.close()
+  assert.equal((await store.list()).entries.find(d => d.kind === "office")?.revision, checkpoint.revision)
+  console.log("Restoring and hiding an unchanged Office draft skips the original download and snapshot upload")
   const tabs = await page.$$eval("[data-file-switcher],[role=tab]", tabs => tabs.map(t=>t.ariaLabel))
   assert.ok(tabs.some(t => t?.includes("budget.xlsx") && t.includes("Unsaved changes")))
   await checkBadge("[data-file-switcher]", 1)
@@ -382,6 +396,54 @@ try {
   await page.waitForFunction(()=>!document.querySelector("[data-annotation-add]")?.disabled)
   await waitForDraft("annotations",scopeB,(_,body)=> !JSON.parse(body).items[0].unfinished)
   console.log("PDF restored on page two with editable unfinished selection, explicit confirmation passed")
+  await page.browserContext().close()
+
+  // Hold a real draft response until a second note has been confirmed and
+  // would normally have synced. Keep the original in the store throughout.
+  const unboundDrafts = (await store.list()).entries.filter(entry => entry.scope === "workspace")
+  for (const entry of unboundDrafts) await store.remove(entry.revision)
+  await writeFile(path, "Ship the release\nReview pending items\n")
+  const currentBase = (await api.inject({url:"/api/sandbox/files/preview?path="+encodeURIComponent(path)})).json().revision
+  const delayed = randomUUID()
+  await store.write({ space, scope:"workspace", kind:"annotations", path, count:1, mode:"source", revision:delayed, base:currentBase },
+    null, Buffer.from(JSON.stringify({ revision:"", nextIndex:2, items:[item] })))
+  page = await start()
+  await page.setRequestInterception(true)
+  const held = []
+  page.on("request", req => {
+    if (req.url().endsWith("/drafts/" + delayed)) held.push(req)
+    else void req.continue()
+  })
+  await unbound()
+  const line = 'code[data-source-line="2"]'
+  await page.waitForSelector(line, { visible:true })
+  if (await page.$('[aria-label="Hide file tree"]')) await page.$eval('[aria-label="Hide file tree"]',el=>el.click())
+  await pause(450)
+  const rect = await page.$eval(line, node => {
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    const box = range.getBoundingClientRect()
+    return { x:box.left+1, y:box.top+box.height/2, right:box.right-1 }
+  })
+  await page.mouse.move(rect.x,rect.y)
+  await page.mouse.down()
+  await page.mouse.move(rect.right,rect.y,{steps:10})
+  await page.mouse.up()
+  const add = '[data-selection-action-id="ask-agent"]'
+  await page.waitForSelector(add, { visible:true })
+  await page.click(add)
+  await page.waitForSelector("[data-selection-action-input]", { visible:true })
+  await page.click("[data-selection-action-input]")
+  await page.keyboard.sendCharacter("Second comment")
+  await page.keyboard.press("Enter")
+  await pause(1000)
+  assert.equal((await store.list()).entries.find(d=>d.scope==="workspace" && d.kind==="annotations")?.revision, delayed)
+  assert.ok(held.length)
+  await Promise.all(held.map(req=>req.continue()))
+  await waitForDraft("annotations","workspace", (entry, body) => entry.count === 2 &&
+    JSON.parse(body).items.map(item=>item.question).join("|") === "Needs review|Second comment")
+  await page.waitForFunction(() => document.querySelectorAll("[data-annotation-pin]").length === 2)
+  console.log("A new note during a delayed recovery preserves both selections")
   assert.deepEqual(errors, [])
 } catch (error) {
   if(page) console.log(await page.evaluate(()=>document.body.innerText.slice(-900)))

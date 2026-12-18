@@ -112,6 +112,10 @@ function contentRevision(response: Response) {
   return etag
 }
 
+export async function readOfficeRevision(path: string, signal: AbortSignal) {
+  return contentRevision(await request(withPath("/content", path), { method: "HEAD", signal }))
+}
+
 export async function readFileContent(path: string, signal: AbortSignal) {
   const response = await request(withPath("/content", path), { signal })
   return { etag: contentRevision(response), blob: await response.blob() }

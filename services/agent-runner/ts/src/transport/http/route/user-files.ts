@@ -51,9 +51,18 @@ export const userFileRoutes: FastifyPluginCallback<UserFileRoutesOptions> = (
   fastify.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: fileSystem.maxUploadBytes },
     (_request, body, callback) => callback(null, body))
 
-  fastify.get<{ Querystring: PathQuery }>(
+  fastify.head<{ Querystring: PathQuery }>(
     `${FILE_ROUTE_PREFIX}/content`,
     { schema: downloadFileSchema },
+    async (request, reply) => {
+      const revision = await fileSystem.officeRevision(request.query.path)
+      return await reply.header('ETag', `"${revision}"`).header('Cache-Control', 'no-store').send()
+    },
+  )
+
+  fastify.get<{ Querystring: PathQuery }>(
+    `${FILE_ROUTE_PREFIX}/content`,
+    { schema: downloadFileSchema, exposeHeadRoute: false },
     async (request, reply) => {
       const { content, revision } = await fileSystem.readOfficeFile(request.query.path)
       return await reply.header('ETag', `"${revision}"`).header('Cache-Control', 'no-store')

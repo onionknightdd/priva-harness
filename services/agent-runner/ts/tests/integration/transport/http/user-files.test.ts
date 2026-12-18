@@ -174,6 +174,10 @@ describe('/api/sandbox/files', () => {
     expect(opened.statusCode).toBe(200)
     expect(opened.headers.etag).toBe(revision)
     expect(opened.rawPayload).toEqual(original)
+    const metadata = await server.inject({ method: 'HEAD', url })
+    expect(metadata.statusCode).toBe(200)
+    expect(metadata.headers.etag).toBe(revision)
+    expect(metadata.rawPayload).toHaveLength(0)
 
     const headers = { 'content-type': 'application/octet-stream', 'if-match': revision }
     const candidates = [Buffer.from([0xfe, 0]), Buffer.from([0x00, 0xfd])]

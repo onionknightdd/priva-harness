@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { buffer } from 'node:stream/consumers'
 import Fastify from 'fastify'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { DraftHeader, DraftIndex } from '../../../../src/core/contract/draft-store.js'
@@ -60,6 +61,43 @@ describe('personal sandbox drafts', () => {
     await expect(readFile(orphan)).rejects.toMatchObject({ code: 'ENOENT' })
     expect(await readFile(join(dir, 'other'), 'utf8')).toBe('unrelated')
     expect(await readFile(join(dir, header.revision))).toEqual(Buffer.from([1, 0, 255]))
+  })
+
+  it('does not block the index during an upload and keeps an open reader on its original bytes', async () => {
+    const store = new FileDraftStore(dir)
+    await put(header)
+    const stream = await store.read(header.revision)
+    if (!stream) throw Error('Missing draft')
+    let unblock!: () => void
+    const gate = new Promise<void>(resolve => { unblock = resolve })
+    let started!: () => void
+    const reading = new Promise<void>(resolve => { started = resolve })
+    async function* chunks() {
+      yield Buffer.from('first')
+      started()
+      await gate
+      yield Buffer.from('last')
+    }
+    const next = { ...header, revision: randomUUID() }
+    const write = store.write(next, header.revision, chunks())
+    await reading
+    try {
+      expect((await list()).entries[0]?.revision).toBe(header.revision)
+    } finally {
+      unblock()
+    }
+    expect(await write).toBe(true)
+    expect(await buffer(stream)).toEqual(Buffer.from([1, 0, 255]))
+    expect((await app.inject({ url: url + '/' + next.revision })).body).toBe('firstlast')
+    expect((await app.inject({ url })).json()).toMatchObject({ limit: 1024, usedBytes: 9 })
+  })
+
+  it('allows the Office envelope at the file limit and rejects an oversized payload without replacing it', async () => {
+    const snapshot = Buffer.concat([Buffer.from([0, 0, 0, 2]), Buffer.from('{}'), Buffer.alloc(1024)])
+    expect((await put(header, null, snapshot)).statusCode).toBe(204)
+    const next = { ...header, revision: randomUUID() }
+    expect((await put(next, header.revision, Buffer.concat([snapshot, Buffer.alloc(1)]))).statusCode).toBe(413)
+    expect((await list()).entries[0]?.revision).toBe(header.revision)
   })
 
   it('serializes competing saves and ignores late deletes and stale retries', async () => {

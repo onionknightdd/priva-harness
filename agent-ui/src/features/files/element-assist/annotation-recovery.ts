@@ -1,4 +1,6 @@
-import { UNSCOPED, type DraftStore, type DraftTarget } from "@/features/drafts/draft-store"
+import { storedSelection } from "@/features/drafts/annotation-edits"
+import { UNSCOPED, type DraftStore, type DraftTarget, type DraftEntry } from "@/features/drafts/draft-store"
+import { parseMessageSelections } from "@/features/agent-message/message-select-action"
 import { formatFileAnnotation } from "@/features/agent-message/file-annotation"
 import type { FileSession, SavedFileSelection } from "./file-assist-provider"
 import type { FilePreviewMode } from "../model/file.types"
@@ -6,41 +8,82 @@ import type { FilePreviewMode } from "../model/file.types"
 export function persistAnnotations(store: DraftStore, target: DraftTarget, session: FileSession,
   mode: FilePreviewMode | null, base?: string) {
   if (!session.items.length) { store.remove(target); return }
-  const items = session.items.map(item => {
-    if (!item.position || !("range" in item.position)) return item
-    const { range } = item.position
-    const code = range.startContainer.parentElement?.closest("code[data-source-line]")
-    let column = 0
-    if (code) {
-      const prefix = range.cloneRange()
-      prefix.selectNodeContents(code)
-      prefix.setEnd(range.startContainer, range.startOffset)
-      column = prefix.toString().length
-    }
-    return { ...item, position: { column } }
-  })
+  const items = session.items.map(storedSelection)
   store.save(target, { ...session, items }, { mode: mode ?? undefined, base, count: items.length })
 }
 
-// Acknowledgement belongs to one run and the exact references handed off to
-// it. New notes created while that run was queued must survive.
-export async function acknowledgeNotes(store: DraftStore, destination: string, text: string) {
-  if (!text.includes("file_annotation") && !text.includes("[OpenMotion]")) return
-  for (const entry of store.getSnapshot().entries) {
-    if (entry.scope !== destination && entry.scope !== UNSCOPED) continue
-    if (entry.kind === "model" || entry.kind === "motion") {
+type Handoff = { entry: DraftEntry; session?: FileSession; sent?: Map<string, string> }
+
+// Capture the IDs at queue time. An identical selection added while the model
+// request is waiting must never be consumed by the older receipt.
+export async function prepareNotes(store: DraftStore, destination: string, text: string) {
+  const handoffs: Handoff[] = []
+  if (!text.includes("file_annotation") && !text.includes("[OpenMotion]")) return handoffs
+  const paths = new Set<string>()
+  const models = new Set<string>()
+  const projects = new Set<string>()
+  for (const part of parseMessageSelections(text)) {
+    if (part.type === "motion_project") projects.add(part.project.projectId)
+    if (part.type !== "file_annotation") continue
+    const files = part.annotation.kind === "model" ? models : paths
+    files.add(part.annotation.filePath)
+  }
+  const candidates: DraftEntry[] = []
+  const scopes = new Set([destination, UNSCOPED])
+  for (const scope of scopes) {
+    for (const [kind, files] of [["annotations", paths], ["model", models]] as const) {
+      for (const path of files) {
+        const target = { scope, kind, path }
+        if (kind === "annotations") store.flushInput(target)
+        const entry = store.find(target)
+        if (entry) candidates.push(entry)
+      }
+    }
+  }
+  if (projects.size) {
+    for (const entry of store.getSnapshot().entries) {
+      if (entry.kind !== "motion" || !scopes.has(entry.scope)) continue
+      const [, project] = JSON.parse(entry.path) as [string, string]
+      if (projects.has(project)) candidates.push(entry)
+    }
+  }
+  for (const entry of candidates) {
+    if (store.find(entry)?.revision !== entry.revision) continue
+    if (entry.kind !== "annotations") {
       const draft = await store.json<{ handoff?: string; destination?: string }>(entry)
-      if (draft?.handoff && draft.destination === destination && text.includes(draft.handoff) &&
-        store.find(entry)?.revision === entry.revision) store.remove(entry)
+      if (draft?.handoff && draft.destination === destination && text.includes(draft.handoff)) handoffs.push({ entry })
       continue
     }
-    if (entry.kind !== "annotations") continue
     const session = await store.json<FileSession>(entry)
     if (!session || store.find(entry)?.revision !== entry.revision) continue
-    const items = session.items.filter(item => item.destination !== destination ||
-      !text.includes(formatFileAnnotation(item.annotation)))
-    if (items.length < session.items.length) {
-      persistAnnotations(store, entry, { ...session, items }, entry.mode ?? null, entry.base)
+    const sent = new Map<string, string>()
+    for (const item of session.items) {
+      if (item.destination === destination && text.includes(formatFileAnnotation(item.annotation))) {
+        sent.set(item.annotation.selectionId, item.question)
+      }
+    }
+    if (sent.size) handoffs.push({ entry, session, sent })
+  }
+  return handoffs
+}
+
+export async function acknowledgeNotes(store: DraftStore, destination: string, handoffs: Handoff[]) {
+  for (const { entry, sent, session } of handoffs) {
+    const current = store.find(entry)
+    if (!current) continue
+    if (!sent) {
+      if (current.revision === entry.revision) store.remove(entry)
+      continue
+    }
+    store.flushInput(current)
+    const revision = store.find(entry)?.revision
+    const latest = revision === entry.revision && !store.hasInput(entry)
+      ? session : await store.json<FileSession>(entry)
+    if (!latest || store.find(entry)?.revision !== revision) continue
+    const items = latest.items.filter(item => item.destination !== destination ||
+      !sent.has(item.annotation.selectionId) || sent.get(item.annotation.selectionId) !== item.question)
+    if (items.length < latest.items.length) {
+      persistAnnotations(store, entry, { ...latest, items }, current.mode ?? null, current.base)
     }
   }
 }

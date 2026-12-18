@@ -14,15 +14,15 @@ import { DraftStore, sessionScope, UNSCOPED } from "./draft-store"
 function DraftStatus({ store }: { store: DraftStore }) {
   const { t } = useTranslation()
   const issue = React.useSyncExternalStore(store.subscribe, () => store.getSnapshot().issue, () => undefined)
-  const conflict = store.conflict
+  const blocked = store.blocked
   const download = async () => {
-    const conflict = store.conflict
-    if (!conflict?.body) return
-    await downloadDraft(conflict.header, conflict.body).catch(() => store.report("read"))
+    const item = store.blocked
+    if (!item?.body) return
+    await downloadDraft(item.header, item.body).catch(() => store.report("read"))
   }
   return issue ? <div role="alert" className="fixed bottom-3 left-1/2 z-50 max-w-[90vw] -translate-x-1/2 rounded-xl border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md">
     {t(`drafts.${issue}`)}
-    {issue === "conflict" && conflict?.body && <Button variant="link" size="xs" type="button" className="ml-2" onClick={() => void download()}>{t("drafts.download")}</Button>}
+    {blocked?.body && <Button variant="link" size="xs" type="button" className="ml-2" onClick={() => void download()}>{t("drafts.download")}</Button>}
   </div> : null
 }
 

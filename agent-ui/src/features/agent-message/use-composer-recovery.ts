@@ -1,7 +1,7 @@
 import * as React from "react"
 import { useDraftRoute, useDraftStore } from "@/features/drafts/draft-context"
 import { UNSCOPED } from "../drafts/draft-store"
-import { acknowledgeNotes } from "../files/element-assist/annotation-recovery"
+import { acknowledgeNotes, prepareNotes } from "../files/element-assist/annotation-recovery"
 import type { SlashCommand } from "@/lib/api/slash-commands"
 import type { MessageAttachment } from "./message-attachment"
 import type { useComposerAttachments } from "./use-composer-attachments"
@@ -15,7 +15,7 @@ export function useComposerRecovery(text: string, setText: React.Dispatch<React.
   const { session } = useDraftRoute()
   const scope = session === UNSCOPED ? "new:" + harness : session
   const target = React.useMemo(() => ({ scope, kind: "composer" as const, path: "" }), [scope])
-  const pending = React.useRef(new Map<string, { scope: string; destination: string; text: string; files: MessageAttachment[] }>())
+  const pending = React.useRef(new Map<string, { scope: string; destination: string; text: string; files: MessageAttachment[]; notes: ReturnType<typeof prepareNotes> }>())
   const [ready, setReady] = React.useState("")
   const last = React.useRef("")
   const previous = React.useRef(scope)
@@ -60,7 +60,8 @@ export function useComposerRecovery(text: string, setText: React.Dispatch<React.
 
   const queue = React.useCallback((runId: string, content: string, files: MessageAttachment[]) => {
     if (!store) return
-    pending.current.set(runId, { scope, destination: session, text: content, files })
+    const notes = prepareNotes(store, session, content).catch(() => { store.report("read"); return [] })
+    pending.current.set(runId, { scope, destination: session, text: content, files, notes })
     store.save({ scope, kind: "outbox", path: runId }, { text: content, uploads: files, slash: null }, {}, 0)
   }, [scope, session, store])
   const received = (runId: string) => {
@@ -68,7 +69,7 @@ export function useComposerRecovery(text: string, setText: React.Dispatch<React.
     if (!store || !command) return
     pending.current.delete(runId)
     store.remove({ scope: command.scope, kind: "outbox", path: runId })
-    void acknowledgeNotes(store, command.destination, command.text).catch(() => store.report("read"))
+    void command.notes.then(notes => acknowledgeNotes(store, command.destination, notes)).catch(() => store.report("read"))
   }
   const failed = React.useCallback((runId: string) => {
     const command = pending.current.get(runId)

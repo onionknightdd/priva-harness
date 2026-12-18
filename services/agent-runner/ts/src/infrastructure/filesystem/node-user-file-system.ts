@@ -27,7 +27,6 @@ import {
   sep,
 } from 'node:path'
 import { Readable } from 'node:stream'
-import { buffer as readBuffer } from 'node:stream/consumers'
 import { pipeline } from 'node:stream/promises'
 
 import { isModelFile } from '../../core/resource/model-file.js'
@@ -316,10 +315,14 @@ export class NodeUserFileSystem implements UserFileSystem {
     }
   }
 
+  async officeRevision(requestedPath: string) {
+    return (await this.officeSnapshot(await this.officePath(requestedPath), constants.O_RDONLY)).revision
+  }
+
   async readOfficeFile(requestedPath: string): Promise<{ content: Buffer; revision: string }> {
-    const file = await this.officePath(requestedPath)
-    const { content } = await this.officeSnapshot(file, constants.O_RDONLY)
-    return { content, revision: contentRevision(content) }
+    const chunks: Buffer[] = []
+    const { revision } = await this.officeSnapshot(await this.officePath(requestedPath), constants.O_RDONLY, chunks)
+    return { content: Buffer.concat(chunks), revision }
   }
 
   async replaceOfficeFile(requestedPath: string, content: Buffer, revision: string): Promise<string> {
@@ -338,7 +341,7 @@ export class NodeUserFileSystem implements UserFileSystem {
             throw new UserFileError('revision-mismatch', 'The file location changed. Reopen it before saving.')
           }
           const current = await this.officeSnapshot(file, constants.O_RDWR)
-          if (contentRevision(current.content) !== revision) {
+          if (current.revision !== revision) {
             throw new UserFileError('revision-mismatch', 'The file changed on disk. Reopen it before saving.')
           }
           await staged.chmod(current.mode & 0o777)
@@ -371,14 +374,21 @@ export class NodeUserFileSystem implements UserFileSystem {
     return file
   }
 
-  private async officeSnapshot(file: string, access: number): Promise<{ content: Buffer; mode: number }> {
+  private async officeSnapshot(file: string, access: number, chunks?: Buffer[]) {
     const { handle, stats } = await this.openRegularFile(file, access)
     try {
       this.checkOfficeSize(stats.size)
-      // Bound allocation even when a different process grows the file during a read.
-      const content = await readBuffer(handle.createReadStream({ autoClose: false, end: this.maxUploadBytes }))
-      this.checkOfficeSize(content.length)
-      return { content, mode: stats.mode }
+      // HEAD and If-Match need the same strong ETag as GET, without retaining the original.
+      const hash = createHash('sha256')
+      let bytes = 0
+      for await (const chunk of handle.createReadStream({ autoClose: false, end: this.maxUploadBytes })) {
+        const block = chunk as Buffer
+        bytes += block.length
+        this.checkOfficeSize(bytes)
+        hash.update(block)
+        chunks?.push(block)
+      }
+      return { revision: hash.digest('hex'), mode: stats.mode }
     } finally {
       await handle.close()
     }

@@ -2347,9 +2347,11 @@ Unbound  empty    [Workspace 3] -> [Files (2 notes) (1 edit)] -> [Files 3]
          in chat  [Data and Usage 3] -> [File Browser 3] -> [a.pdf 2] [b.xlsx 1]
 File     [b.xlsx 3] -- hover / mobile menu --> (2 notes) (1 edit)
 
-Edit -> IndexedDB (pending) -> Runner /api/sandbox/drafts -> runtimeHome/drafts
-                                      |
-Another browser <- GET by revision <- GET index (scope, path, count, base)
+Annotation -> IndexedDB input -> merge by selection ID -+
+Office edit -> one Worker snapshot per changed version -+-> pending -> PUT (max 2)
+                                                                        |
+GET index -> active file -> GET draft by revision <-------------- sandbox index
+                         -> HEAD Office original (ETag)
 ```
 
 - 从会话里编辑时，按 Harness、会话 ID 和文件路径隔离。空状态和独立文件浏览器
@@ -2383,10 +2385,24 @@ Another browser <- GET by revision <- GET index (scope, path, count, base)
   工程自动保存和原生应用各自的存档机制继续使用。恢复后不自动发送消息或运行操作。
   密钥、认证头、环境变量、原始配置、命令参数和本机文件选择器对象不写入草稿。
 - 复用每个用户的持久化沙箱。首屏只读索引，打开对应内容时才请求正文。本机
-  IndexedDB 只记录尚待确认的写入，按沙箱标识隔离。服务器对同一条草稿核对上一版
-  revision，旧请求不能覆盖新版本。离线时显示提示，联网后重试。另一设备只能看到
-  已同步的版本。Office 通过 Worker 定期生成快照，切换文件或页面隐藏时也触发采集，
-  强制退出可能丢失最后一次采集后的输入。
+  IndexedDB 只记录尚待确认的写入，按沙箱标识隔离。批注输入期间只记录变更项，
+  每 400ms 合并一次，确认、切换文件或页面隐藏时提前合并。旧正文尚未返回时，
+  新批注单独记录，等原件版本和预览模式匹配后才按选区 ID 合并、重新编号。
+  加入发送队列时只读取被引用文件的对应草稿。收到回执后按目标会话、选区 ID
+  和评论内容核对，不清理排队后新增或改写的条目。
+- Office 恢复并行请求草稿和原件 `HEAD /api/sandbox/files/content`。ETag 与
+  GET 的 SHA-256 一致。草稿正文始终与同一 revision 的原始 ETag 配对，索引变更时
+  重新读取。使用 Worker 串行生成快照，优先处理活跃编辑器。已暂存的内容切换时
+  不重复打包，页码和工作表变化独立存为 `office-view`。通常保留最近两个编辑器，
+  更早的编辑器及 32 MiB 起的大文件在后台且对应版本已同步时释放。再次打开从快照
+  恢复内容和阅读位置，释放后无法保留引擎内的撤销记录。强制退出仍可能丢失
+  最后一次采集后的 Office 输入。
+- `/api/sandbox/drafts` 索引返回单文件上限 `limit`、草稿字节数 `bytes` 和合计
+  `usedBytes`。Office 快照可另带 4 字节长度与至多 64 KiB 的位置、单元格输入信息。
+  服务端流式收发正文，写入临时文件后锁定索引并校验上一版 revision。只有成功提交
+  后才回收旧正文。客户端最多同时同步两项，网络失败按 5 至 60 秒退避重试。
+  冲突、超限、空间不足或请求被拒时暂停该版本的自动上传，保留本机副本并提供下载。
+  另一设备只能看到已同步的版本。
 
 ### 文件选区操作
 
@@ -4208,7 +4224,9 @@ Excel 输入中的单元格。浏览器还检查从摘要展开时面板宽度�
 减少动态效果、Workspace 反复折叠、会话角标悬停让位、
 未绑定提示在侧栏中转移、标签合计及桌面和手机的 Token 分项。文件浏览器的
 `use-file-browser.test.tsx` 检查恢复时只读取激活文件、切换和关闭相邻标签的加载
-行为、目录请求去重和目录较慢时的预览权限。聊天发送回执通过前端单元测试验证。
+行为、目录请求去重和目录较慢时的预览权限。浏览器还覆盖草稿慢响应时新增批注、
+Office 恢复只请求原件版本和未修改时隐藏页面。前端单元测试覆盖回执精确清理、
+跨设备版本切换、上传并发、永久失败暂停。后端测试验证流式读写、锁范围和体积边界。
 
 ### 3D Creativity 与原生窗口
 

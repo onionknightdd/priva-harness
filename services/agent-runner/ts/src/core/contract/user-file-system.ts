@@ -26,6 +26,7 @@ export interface UserFileSystem {
   inspectFile(path: string): Promise<UserFileInfo>
   inspectOfficeFile(path: string): Promise<UserFileInfo>
   previewFile(path: string): Promise<UserFilePreview>
+  officeRevision(path: string): Promise<string>
   readOfficeFile(path: string): Promise<{ content: Buffer; revision: string }>
   replaceOfficeFile(path: string, content: Buffer, revision: string): Promise<string>
   /**
