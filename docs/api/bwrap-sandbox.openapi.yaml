@@ -1,0 +1,872 @@
+openapi: 3.1.1
+info:
+  title: bwrap 隔离层 HTTP 接口草案
+  version: 0.3.0-draft
+  description: |
+    供评审，尚未实现。见 docs/architecture/bwrap-sandbox.md。
+    创建时固定 retain_content。同一次启动内的命令共享常驻 bwrap。停止时 true 保留工作区，false 销毁沙箱。
+    无论哪种策略，命令参数、执行结果、事件和原始输出均保留至沙箱实际销毁完成后 30 天。
+    所有操作校验身份和资源归属，非所属资源返回 404。列表游标绑定身份和父资源。
+    销毁后仍可用原 ID 读取执行记录，保留期结束后返回 404。记录响应使用 Cache-Control: no-store。
+servers:
+  - url: /api/isolation/v1
+security:
+  - bearerAuth: []
+paths:
+  /sandboxes:
+    post:
+      operationId: createSandbox
+      summary: 分配工作区并固定内容保留策略
+      description: 仅创建时传入 retain_content，之后不可修改。同一幂等键改变策略返回 409。沙箱销毁后保留期内重放原请求返回 410。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateSandbox' }
+            example: { profile: linux-offline, retain_content: true, ttl_seconds: 3600, idle_timeout_seconds: 300 }
+      responses:
+        '201':
+          description: 新建时为 stopped，generation 为 0。销毁前重试返回原沙箱当前状态
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sandbox' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      operationId: listSandboxes
+      summary: 列出当前身份的沙箱，不含已销毁沙箱
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: 按创建时间倒序
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Sandbox' }
+                  next_cursor: { $ref: '#/components/schemas/NextCursor' }
+        default: { $ref: '#/components/responses/Error' }
+  /sandboxes/{sandbox_id}:
+    parameters:
+      - $ref: '#/components/parameters/SandboxId'
+    get:
+      operationId: getSandbox
+      summary: 获取沙箱详情，不启动、不续期、不重置空闲时间
+      description: 销毁完成后 30 天内原所有者收到 410，期间仍可读取执行记录。
+      responses:
+        '200': { $ref: '#/components/responses/Sandbox' }
+        '410': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      operationId: renewSandbox
+      summary: 在到期前延长沙箱使用期限
+      description: |
+        只接受绝对 UTC 时间。相同时间重试保持不变，不得缩短或超过创建后 24 小时。
+        同步调整 purge_at，不允许修改 retain_content，不启动环境，不刷新空闲计时或命令超时。
+        运行中需确认执行节点已接受新期限。无法确认时返回 503，客户端用相同目标时间重试。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RenewSandbox' }
+            example: { expires_at: '2026-12-18T09:00:00Z' }
+      responses:
+        '200':
+          description: 已续期，返回新的 expires_at 和 purge_at
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Sandbox'
+                  - properties: { status: { enum: [stopped, starting, running, stopping] } }
+        '410': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: destroySandbox
+      summary: 停止全部进程并销毁工作区，跳过只读期，保留执行记录
+      description: 两种策略均适用。从销毁完成时起保留执行参数、结果和输出 30 天。
+      responses:
+        '202':
+          description: 清理中，可通过 GET 查询或重复 DELETE
+        '204':
+          description: 沙箱已销毁。30 天内重复删除仍返回 204，不重置记录的截止时间
+        default: { $ref: '#/components/responses/Error' }
+  /sandboxes/{sandbox_id}/start:
+    parameters:
+      - $ref: '#/components/parameters/SandboxId'
+    post:
+      operationId: startSandbox
+      summary: 启动或获取本代常驻环境
+      description: |
+        无请求体，禁止覆盖创建策略。从 stopped 启动才增加 generation。并发启动合并。
+        轮询 GET 沙箱并核对代号，只有 running 可提交命令。已受理的启动失败也按固定策略回收。
+        重放同键不会启动下一代，若已停机返回 200 和当前状态，若已换代返回 409。
+        停机中或工作区被占用时返回 409。到期或删除时返回 410。
+        请求携带保留策略或其他请求体时返回 422。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: 本代正在启动
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Sandbox'
+                  - properties: { status: { const: starting } }
+        '200':
+          description: 已经运行，或幂等重试对应的同一代已停止
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Sandbox'
+                  - properties: { status: { enum: [running, stopped] }, generation: { minimum: 1 } }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /sandboxes/{sandbox_id}/stop:
+    parameters:
+      - $ref: '#/components/parameters/SandboxId'
+    post:
+      operationId: stopSandbox
+      summary: 按创建时的策略停止指定代的常驻环境
+      description: |
+        仅提交 generation，旧代返回 409。可打断启动。retain_content 为 true 时停机后可再次启动。
+        false 时销毁整个沙箱，包括尚未首次启动时显式停止的情况。请先下载工作区文件。
+        轮询 GET 沙箱，stopped 表示已停机，410 sandbox_gone 表示已销毁。两者均保留执行记录。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StopSandbox' }
+            example: { generation: 1 }
+      responses:
+        '202':
+          description: 正在停止，按策略进入 stopping 或 deleting
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Sandbox'
+                  - oneOf:
+                      - properties: { status: { const: stopping }, retain_content: { const: true } }
+                      - properties: { status: { const: deleting }, retain_content: { const: false } }
+        '200':
+          description: 已停止
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Sandbox'
+                  - properties: { status: { const: stopped }, retain_content: { const: true } }
+        '204':
+          description: 一次性沙箱已销毁，30 天内重试同代停止成功，不延长记录保留期
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /sandboxes/{sandbox_id}/entries:
+    parameters:
+      - $ref: '#/components/parameters/SandboxId'
+    get:
+      operationId: listEntries
+      summary: 列出一层目录，不跟随链接
+      description: 允许在 stopped、无活跃命令的 running 和只读保留期 expired 中使用。文件操作互斥。
+      parameters:
+        - name: path
+          in: query
+          description: 省略时列出工作区根目录
+          schema: { $ref: '#/components/schemas/RelativePath' }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: 返回可寻址的普通文件和目录，相对于工作区根目录
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Entry' }
+                  next_cursor: { $ref: '#/components/schemas/NextCursor' }
+        default: { $ref: '#/components/responses/Error' }
+  /sandboxes/{sandbox_id}/files:
+    parameters:
+      - $ref: '#/components/parameters/SandboxId'
+      - name: path
+        in: query
+        required: true
+        schema: { $ref: '#/components/schemas/RelativePath' }
+    put:
+      operationId: uploadFile
+      summary: 流式上传一个普通文件
+      description: |
+        仅允许在 stopped 或无活跃命令的 running 中使用。传输互斥，提交前重新校验期限。
+        必须且只能提供一个条件头。If-None-Match 取星号用于新建，If-Match 取强 ETag 用于替换。
+        必要时创建父目录。完整接收后原子提交。缺少条件返回 428，条件不成立返回 412，两者并存返回 422。
+      parameters:
+        - name: If-None-Match
+          in: header
+          schema: { type: string, const: '*' }
+        - name: If-Match
+          in: header
+          schema: { $ref: '#/components/schemas/ETag' }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        '201': { $ref: '#/components/responses/StoredFile' }
+        '200': { $ref: '#/components/responses/StoredFile' }
+        '412': { $ref: '#/components/responses/Error' }
+        '428': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      operationId: downloadFile
+      summary: 从已校验的文件描述符下载普通文件
+      description: 允许在 stopped、无活跃命令的 running 和只读保留期 expired 中使用。删除中断传输。
+      responses:
+        '200':
+          description: 未转换的文件字节流
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Content-Length:
+              required: true
+              schema: { type: integer, minimum: 0 }
+            Content-Disposition:
+              required: true
+              schema: { type: string, pattern: '^attachment' }
+            X-Content-Type-Options:
+              required: true
+              schema: { type: string, const: nosniff }
+            Cache-Control:
+              required: true
+              schema: { type: string, const: no-store }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteFile
+      summary: 删除当前版本的单个普通文件
+      description: 仅允许在 stopped 或无活跃命令的 running 中使用。文件操作互斥。
+      parameters:
+        - name: If-Match
+          in: header
+          required: true
+          schema: { $ref: '#/components/schemas/ETag' }
+      responses:
+        '204':
+          description: 已删除
+        '412': { $ref: '#/components/responses/Error' }
+        '428': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /sandboxes/{sandbox_id}/executions:
+    parameters:
+      - $ref: '#/components/parameters/SandboxId'
+    post:
+      operationId: startExecution
+      summary: 在指定代的常驻环境中启动一条命令
+      description: |
+        仅 running 可受理。启动编号不匹配、状态冲突或有文件传输时返回 409，超过并发限额返回 429。
+        非终态命令阻止空闲停机，不延长有效期。断开连接不会取消已受理的执行。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StartExecution' }
+            example:
+              generation: 1
+              argv: [sort, '-u', '-o', result.txt, input.txt]
+              timeout_ms: 30000
+      responses:
+        '202':
+          description: 已受理，销毁前重试返回同一执行的当前状态。销毁后返回 410，请改用历史接口
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Execution'
+                  - properties: { sandbox_destroyed_at: { type: 'null' } }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      operationId: listExecutions
+      summary: 用原沙箱 ID 列出所有启动代的执行摘要
+      description: 按记录归属鉴权，沙箱销毁后可读 30 天。读取不会延长保留期。
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: 按创建时间倒序。命令参数、输出正文从详情读取
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ExecutionSummary' }
+                  next_cursor: { $ref: '#/components/schemas/NextCursor' }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /sandboxes/{sandbox_id}/executions/{execution_id}:
+    parameters:
+      - $ref: '#/components/parameters/SandboxId'
+      - $ref: '#/components/parameters/ExecutionId'
+    get:
+      operationId: getExecution
+      summary: 读取原始参数、执行结果、输出预览和保留期限
+      description: 销毁后仍可按原 ID 读取终态记录。超过 30 天或记录不属于调用者时返回 404。
+      parameters:
+        - name: wait_ms
+          in: query
+          description: 最长等待毫秒数，结束时提前返回。等待到期不终止执行。
+          schema: { type: integer, minimum: 0, maximum: 25000, default: 0 }
+      responses:
+        '200': { $ref: '#/components/responses/Execution' }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /sandboxes/{sandbox_id}/executions/{execution_id}/output:
+    parameters:
+      - $ref: '#/components/parameters/SandboxId'
+      - $ref: '#/components/parameters/ExecutionId'
+    get:
+      operationId: downloadExecutionOutput
+      summary: 下载执行记录中的 stdout 或 stderr 原始字节
+      description: |
+        命令终结后可读，包括销毁后 30 天内。不访问工作区，不受详情 64 KiB 预览长度限制。
+        空流返回零字节。若采集不完整，仍返回已获取的字节，并在 X-Output-Complete 标记。
+      parameters:
+        - name: stream
+          in: query
+          required: true
+          schema: { type: string, enum: [stdout, stderr] }
+      responses:
+        '200':
+          description: 指定流的原始内容
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            X-Output-Complete:
+              required: true
+              description: 与详情的 output_complete 一致，表示本条命令的两个流是否都采集完整
+              schema: { type: boolean }
+            Content-Disposition:
+              required: true
+              schema: { type: string, pattern: '^attachment' }
+            X-Content-Type-Options:
+              required: true
+              schema: { type: string, const: nosniff }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /sandboxes/{sandbox_id}/executions/{execution_id}/events:
+    parameters:
+      - $ref: '#/components/parameters/SandboxId'
+      - $ref: '#/components/parameters/ExecutionId'
+    get:
+      operationId: streamExecution
+      summary: 重放并订阅已捕获输出和终态
+      parameters:
+        - name: Last-Event-ID
+          in: header
+          description: 续读此序号之后的事件，省略时从首条开始
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '200':
+          description: |
+            每次执行从 1 编号，stdout 和 stderr 的 data 为含 text 字符串的 JSON 对象。
+            finished 包含 status、truncated、output_complete 和适用的 exit_code、failure_code 或 cancel_reason，随后关闭流。
+            沙箱销毁后仍可重放，达到 history_expires_at 时停止读取。
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            text/event-stream:
+              schema: { type: string }
+              example: |
+                id: 1
+                event: stdout
+                data: {"text":"2 result.txt\n"}
+
+                id: 2
+                event: finished
+                data: {"status":"exited","exit_code":0,"truncated":false,"output_complete":true}
+
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /sandboxes/{sandbox_id}/executions/{execution_id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/SandboxId'
+      - $ref: '#/components/parameters/ExecutionId'
+    post:
+      operationId: cancelExecution
+      summary: 幂等地停止单条命令的进程树，不停止本代其他命令
+      description: 只针对原 execution_id。已销毁的沙箱只开放记录读取接口，取消返回 410。
+      responses:
+        '202':
+          description: 正在停止，继续查询执行直到终态
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Execution'
+                  - properties: { status: { const: stopping } }
+        '200':
+          description: 已结束，返回原终态
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Execution'
+                  - properties:
+                      status: { enum: [exited, cancelled, failed, timed_out] }
+                      sandbox_destroyed_at: { type: 'null' }
+        '410': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      description: 在身份、操作和父资源内唯一，同键同请求取回原 ID，同键不同请求返回 409
+      schema: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._-]+$' }
+    SandboxId:
+      in: path
+      name: sandbox_id
+      required: true
+      schema: { $ref: '#/components/schemas/SandboxId' }
+    ExecutionId:
+      in: path
+      name: execution_id
+      required: true
+      schema: { $ref: '#/components/schemas/ExecutionId' }
+    Limit:
+      in: query
+      name: limit
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    Cursor:
+      in: query
+      name: cursor
+      schema: { type: string, minLength: 1 }
+  headers:
+    NoStore:
+      required: true
+      schema: { type: string, const: no-store }
+    Location:
+      required: true
+      description: 可查询该资源的相对 URI
+      schema: { type: string, format: uri-reference }
+    ETag:
+      required: true
+      schema: { $ref: '#/components/schemas/ETag' }
+  responses:
+    Sandbox:
+      description: 当前沙箱快照。调用方须核对 generation 和 status
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Sandbox' }
+          example:
+            id: sbx_01KXYZ
+            status: running
+            generation: 1
+            profile: linux-offline
+            retain_content: true
+            created_at: '2026-12-18T07:00:00Z'
+            expires_at: '2026-12-18T08:00:00Z'
+            purge_at: '2026-12-18T09:00:00Z'
+            idle_timeout_seconds: 300
+            idle_deadline_at: '2026-12-18T07:07:00Z'
+            stop_reason: null
+            active_execution_ids: []
+    StoredFile:
+      description: 已提交的文件。ETag 为带双引号的 sha256
+      headers:
+        ETag: { $ref: '#/components/headers/ETag' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/StoredFile' }
+    Execution:
+      description: 当前执行快照。程序非零退出仍返回执行对象
+      headers:
+        Cache-Control: { $ref: '#/components/headers/NoStore' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Execution' }
+          example:
+            id: exe_01KDEF
+            sandbox_id: sbx_01KXYZ
+            generation: 1
+            argv: [wc, '-l', result.txt]
+            cwd: null
+            timeout_ms: 30000
+            status: exited
+            created_at: '2026-12-18T07:01:30Z'
+            finished_at: '2026-12-18T07:01:31Z'
+            exit_code: 0
+            stdout: "2 result.txt\n"
+            stderr: ''
+            truncated: false
+            output_complete: true
+            sandbox_destroyed_at: '2026-12-18T09:00:03Z'
+            history_expires_at: '2027-01-17T09:00:03Z'
+    Error:
+      description: |
+        401 未认证，403 操作无权限，404 不存在或非所属资源，409 状态、启动编号、占用或幂等冲突，
+        410 操作已过期或沙箱已删除，412 条件不成立，413 超过文件限额，422 输入错误，428 缺少写入条件，
+        429 配额不足，503 隔离环境不可用。详见设计稿。
+      headers:
+        Retry-After:
+          description: 限流或服务暂时不可用时的建议等待秒数
+          schema: { type: integer, minimum: 0 }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorBody' }
+  schemas:
+    SandboxId:
+      type: string
+      pattern: '^sbx_[A-Za-z0-9_-]+$'
+    ExecutionId:
+      type: string
+      pattern: '^exe_[A-Za-z0-9_-]+$'
+    NextCursor:
+      type: [string, 'null']
+      minLength: 1
+    Profile:
+      type: string
+      const: linux-offline
+      description: 基础 Linux 工具，仅允许独立命名空间内的回环通信。建议同时最多两条命令
+    IdleTimeout:
+      type: integer
+      minimum: 1
+      maximum: 86400
+      default: 300
+      description: 就绪且没有非终态命令时的停机倒计时秒数，查询、传输和日志订阅不刷新
+    RuntimeGeneration:
+      type: integer
+      minimum: 1
+      description: 每次从 stopped 受理启动时分配。重启后旧编号不能用于新命令
+    RetainContent:
+      type: boolean
+      description: |
+        创建时必填且不可变。true 停机保留工作区，到期进入只读期。false 手动停止、空闲回收或到期时销毁沙箱。
+        不影响本次运行中命令之间共享文件，也不改变销毁后 30 天的执行记录保留期。
+    CreateSandbox:
+      type: object
+      additionalProperties: false
+      required: [profile, retain_content]
+      properties:
+        profile: { $ref: '#/components/schemas/Profile' }
+        retain_content: { $ref: '#/components/schemas/RetainContent' }
+        ttl_seconds: { type: integer, minimum: 1, maximum: 86400, default: 3600 }
+        idle_timeout_seconds: { $ref: '#/components/schemas/IdleTimeout' }
+    RenewSandbox:
+      type: object
+      additionalProperties: false
+      required: [expires_at]
+      properties:
+        expires_at: { type: string, format: date-time, pattern: 'Z$' }
+    StopSandbox:
+      type: object
+      additionalProperties: false
+      required: [generation]
+      properties:
+        generation: { type: integer, minimum: 0, description: 从沙箱详情获取的当前代号 }
+    Sandbox:
+      type: object
+      additionalProperties: false
+      required: [id, status, profile, retain_content, generation, created_at, expires_at, purge_at,
+                 idle_timeout_seconds, idle_deadline_at, stop_reason, active_execution_ids]
+      properties:
+        id: { $ref: '#/components/schemas/SandboxId' }
+        status: { type: string, enum: [stopped, starting, running, stopping, expired, deleting] }
+        profile: { $ref: '#/components/schemas/Profile' }
+        retain_content: { $ref: '#/components/schemas/RetainContent' }
+        generation:
+          type: integer
+          minimum: 0
+          description: 首次启动前为 0。停止后保留最近的代号
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        purge_at:
+          type: string
+          format: date-time
+          description: 计划销毁工作区的时间。true 为 expires_at 加 1 小时，false 等于 expires_at。实际销毁可提前
+        idle_timeout_seconds: { $ref: '#/components/schemas/IdleTimeout' }
+        idle_deadline_at:
+          type: [string, 'null']
+          format: date-time
+          description: 只有运行中且没有活跃执行时才有值，实际停机时间还受 expires_at 限制
+        stop_reason:
+          type: [string, 'null']
+          enum: [null, user_request, idle_timeout, start_failed, runtime_lost, expired, deleted]
+        active_execution_ids:
+          type: array
+          uniqueItems: true
+          maxItems: 2
+          items: { $ref: '#/components/schemas/ExecutionId' }
+      allOf:
+        - if:
+            properties: { retain_content: { const: false } }
+          then:
+            properties:
+              status: { enum: [stopped, starting, running, deleting] }
+              generation: { maximum: 1 }
+            if:
+              properties: { status: { const: stopped } }
+            then:
+              properties: { generation: { const: 0 } }
+        - if:
+            properties: { status: { enum: [starting, running, stopping] } }
+          then:
+            properties: { generation: { minimum: 1 } }
+        - if:
+            anyOf:
+              - properties: { status: { enum: [stopped, starting, expired] } }
+              - properties: { generation: { const: 0 } }
+          then:
+            properties: { active_execution_ids: { maxItems: 0 } }
+        - if:
+            properties:
+              status: { const: running }
+              active_execution_ids: { maxItems: 0 }
+          then:
+            properties: { idle_deadline_at: { type: string } }
+          else:
+            properties: { idle_deadline_at: { type: 'null' } }
+        - oneOf:
+            - properties:
+                status: { enum: [starting, running] }
+                stop_reason: { type: 'null' }
+            - properties:
+                status: { const: stopped }
+                generation: { const: 0 }
+                stop_reason: { type: 'null' }
+            - properties:
+                status: { enum: [stopped, stopping] }
+                generation: { minimum: 1 }
+                stop_reason: { enum: [user_request, idle_timeout, start_failed, runtime_lost] }
+            - properties:
+                status: { enum: [stopping, expired] }
+                stop_reason: { const: expired }
+            - properties:
+                status: { const: deleting }
+                stop_reason: { enum: [deleted, expired] }
+            - properties:
+                status: { const: deleting }
+                retain_content: { const: false }
+                stop_reason: { const: user_request }
+            - properties:
+                status: { const: deleting }
+                generation: { minimum: 1 }
+                retain_content: { const: false }
+                stop_reason: { enum: [idle_timeout, start_failed, runtime_lost] }
+    RelativePath:
+      type: string
+      minLength: 1
+      pattern: '^(?!\.{1,2}(?:/|$))[^/\\\x00]+(?:/(?!\.{1,2}(?:/|$))[^/\\\x00]+)*$'
+      description: 已解码的工作区相对路径。还需在文件系统层阻止链接和挂载点穿越
+      examples: [input.txt, input/data.csv]
+    ETag:
+      type: string
+      pattern: '^"[0-9a-f]{64}"$'
+    StoredFile:
+      type: object
+      additionalProperties: false
+      required: [path, size_bytes, sha256]
+      properties:
+        path: { $ref: '#/components/schemas/RelativePath' }
+        size_bytes: { type: integer, minimum: 0 }
+        sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+    Entry:
+      type: object
+      additionalProperties: false
+      required: [path, type]
+      properties:
+        path: { $ref: '#/components/schemas/RelativePath' }
+        type: { type: string, enum: [file, directory] }
+        size_bytes: { type: integer, minimum: 0 }
+      if:
+        properties: { type: { const: file } }
+      then: { required: [size_bytes] }
+      else: { not: { required: [size_bytes] } }
+    Argv:
+      type: array
+      minItems: 1
+      maxItems: 256
+      prefixItems:
+        - { type: string, minLength: 1, maxLength: 4096, pattern: '^[^\x00]+$' }
+      items: { type: string, maxLength: 4096, pattern: '^[^\x00]*$' }
+      description: 程序及参数按原始数组保存，沙箱销毁后仍保留 30 天。不要传入密钥
+    ExecutionTimeout:
+      type: integer
+      minimum: 1
+      maximum: 3600000
+      default: 30000
+    StartExecution:
+      type: object
+      additionalProperties: false
+      required: [generation, argv]
+      properties:
+        generation: { $ref: '#/components/schemas/RuntimeGeneration' }
+        argv: { $ref: '#/components/schemas/Argv' }
+        cwd: { $ref: '#/components/schemas/RelativePath' }
+        timeout_ms: { $ref: '#/components/schemas/ExecutionTimeout' }
+    ExecutionFields:
+      type: object
+      required: [id, sandbox_id, generation, status, created_at, sandbox_destroyed_at, history_expires_at]
+      properties:
+        id: { $ref: '#/components/schemas/ExecutionId' }
+        sandbox_id: { $ref: '#/components/schemas/SandboxId' }
+        generation: { $ref: '#/components/schemas/RuntimeGeneration' }
+        status:
+          type: string
+          enum: [starting, running, stopping, exited, cancelled, timed_out, failed]
+        created_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        sandbox_destroyed_at:
+          type: [string, 'null']
+          format: date-time
+          description: 沙箱实际销毁完成时间，完成前为 null
+        history_expires_at:
+          type: [string, 'null']
+          format: date-time
+          description: sandbox_destroyed_at 加 30 × 24 小时，销毁前为 null。读取和重试均不延期
+        exit_code:
+          type: integer
+          minimum: 0
+          maximum: 255
+          description: 调度进程收集的本条命令退出码，适用于 exited
+        cancel_reason:
+          type: string
+          enum: [user_request, sandbox_stopped, sandbox_expired, sandbox_deleted]
+        failure_code:
+          type: string
+          enum: [launch_failed, resource_limit, worker_lost, output_limit, output_capture_failed, internal_error]
+      allOf:
+        - if:
+            properties: { sandbox_destroyed_at: { type: 'null' } }
+          then:
+            properties: { history_expires_at: { type: 'null' } }
+          else:
+            properties:
+              history_expires_at: { type: string }
+              status: { enum: [exited, cancelled, failed, timed_out] }
+        - if:
+            properties: { status: { enum: [starting, running, stopping] } }
+          then: { not: { required: [finished_at] } }
+          else: { required: [finished_at] }
+        - if:
+            properties: { status: { const: exited } }
+          then: { required: [exit_code] }
+          else: { not: { required: [exit_code] } }
+        - if:
+            properties: { status: { const: failed } }
+          then: { required: [failure_code] }
+          else: { not: { required: [failure_code] } }
+        - if:
+            properties: { status: { const: cancelled } }
+          then: { required: [cancel_reason] }
+          else: { not: { required: [cancel_reason] } }
+    ExecutionSummary:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/ExecutionFields'
+      unevaluatedProperties: false
+    Execution:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/ExecutionFields'
+        - if:
+            properties: { status: { enum: [starting, running, stopping] } }
+          then:
+            properties: { output_complete: { type: 'null' } }
+          else:
+            properties: { output_complete: { type: boolean } }
+        - if:
+            properties: { status: { const: exited } }
+          then:
+            properties: { output_complete: { const: true } }
+        - if:
+            required: [failure_code]
+            properties: { failure_code: { enum: [output_limit, output_capture_failed] } }
+          then:
+            properties: { output_complete: { const: false } }
+      required: [argv, cwd, timeout_ms, stdout, stderr, truncated, output_complete]
+      properties:
+        argv: { $ref: '#/components/schemas/Argv' }
+        cwd:
+          description: 使用的相对工作目录。null 表示工作区根目录
+          oneOf:
+            - $ref: '#/components/schemas/RelativePath'
+            - type: 'null'
+        timeout_ms: { $ref: '#/components/schemas/ExecutionTimeout' }
+        stdout: { type: string, description: 标准输出前 64 KiB 的 UTF-8 预览 }
+        stderr: { type: string, description: 标准错误前 64 KiB 的 UTF-8 预览 }
+        truncated: { type: boolean, description: 任一预览超过长度上限。原始字节由输出下载接口提供 }
+        output_complete:
+          type: [boolean, 'null']
+          description: 终态前为 null。终态后表示两个流是否都完整采集，与预览截短独立
+      unevaluatedProperties: false
+    ErrorBody:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [type, code, message, request_id]
+          properties:
+            type:
+              type: string
+              enum: [invalid_request, authentication, permission, not_found, conflict, rate_limit, unavailable, internal]
+            code: { type: string, minLength: 1 }
+            message: { type: string, minLength: 1 }
+            param: { type: string }
+            request_id: { type: string, pattern: '^req_[A-Za-z0-9_-]+$' }
